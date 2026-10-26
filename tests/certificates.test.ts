@@ -9,7 +9,9 @@ import type { WebContents } from 'electron';
 import type { BrowserTab } from '../src/shared';
 import { Certificates } from '../src/main/certificates';
 
-test('TLS decisions bind endpoint, leaf, error and session, with single-use pending answers', t => {
+const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+
+test('TLS decisions bind endpoint, leaf, error and session, with single-use pending answers', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-certificates-'));
   const certificate = (name: string) => {
     const path = join(directory, name);
@@ -30,19 +32,31 @@ test('TLS decisions bind endpoint, leaf, error and session, with single-use pend
     contents.emit('certificate-error', { preventDefault() { prevented = true; } }, url, failure, cert, (allow: boolean) => results.push(allow), main);
     assert.equal(prevented, true); return results;
   };
-  assert.deepEqual(request(undefined, undefined, undefined, false), [false]);
+  const resource = request(undefined, undefined, undefined, false);
+  assert.deepEqual(resource, []);
+  await tick();
+  assert.deepEqual(resource, [false]);
   const pending = request();
   assert.deepEqual(pending, []);
   const id = tab.certificate!.id;
   assert.equal(policy.answer(id, true), true);
   assert.deepEqual(pending, [true]);
   assert.equal(policy.answer(id, true), false);
-  assert.deepEqual(request('https://example.invalid:443/other', a, error, false), [true]);
-  assert.deepEqual(request('wss://example.invalid/socket', a, error, false), [true]);
-  assert.deepEqual(request('https://example.invalid:444/', a, error, false), [false]);
-  assert.deepEqual(request('https://other.invalid/', a, error, false), [false]);
-  assert.deepEqual(request(undefined, b, error, false), [false]);
-  assert.deepEqual(request(undefined, a, 'net::ERR_CERT_DATE_INVALID', false), [false]);
+  const approved = request('https://example.invalid:443/other', a, error, false);
+  const socket = request('wss://example.invalid/socket', a, error, false);
+  const refused = [
+    request('https://example.invalid:444/', a, error, false),
+    request('https://other.invalid/', a, error, false),
+    request(undefined, b, error, false),
+    request(undefined, a, 'net::ERR_CERT_DATE_INVALID', false),
+    request(undefined, a, 'net::ERR_CERT_REVOKED', false),
+    request(undefined, { data: 'invalid' }, error, false),
+  ];
+  assert.deepEqual([approved, socket, ...refused], [[], [], [], [], [], [], [], []]);
+  await tick();
+  assert.deepEqual(approved, [true]);
+  assert.deepEqual(socket, [true]);
+  assert.deepEqual(refused, [[false], [false], [false], [false], [false], [false]]);
   assert.deepEqual(request(undefined, a, 'net::ERR_CERT_REVOKED'), [false]);
   assert.deepEqual(request(undefined, { data: 'invalid' }), [false]);
   const replaced = request(undefined, b);
@@ -72,10 +86,12 @@ test('TLS decisions bind endpoint, leaf, error and session, with single-use pend
   fresh.attach(otherTab, other as WebContents, () => {});
   const unapproved: boolean[] = [];
   other.emit('certificate-error', { preventDefault() {} }, 'https://example.invalid/', error, a, (allow: boolean) => unapproved.push(allow), false);
+  assert.deepEqual(unapproved, []);
+  await tick();
   assert.deepEqual(unapproved, [false]); fresh.close();
 });
 
-test('A refused resource certificate waits on its tab until answered, and Proceed approves it and reloads the page', t => {
+test('A refused resource certificate waits on its tab until answered, and Proceed approves it and reloads the page', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-certificates-'));
   const path = join(directory, 'resource');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'ed25519', '-nodes', '-keyout', path + '.key', '-out', path, '-days', '1', '-subj', '/CN=example.invalid'], { stdio: 'ignore' });
@@ -89,16 +105,17 @@ test('A refused resource certificate waits on its tab until answered, and Procee
   const contents = new EventEmitter();
   policy.attach(tab, contents as WebContents, () => { reloads++; });
   const error = 'net::ERR_CERT_AUTHORITY_INVALID';
-  const request = (url: string, main = false) => {
+  const request = async (url: string, main = false) => {
     const results: boolean[] = [];
     contents.emit('certificate-error', { preventDefault() {} }, url, error, cert, (allow: boolean) => results.push(allow), main);
+    await tick();
     return results;
   };
-  assert.deepEqual(request('https://api.invalid:8443/data'), [false]);
+  assert.deepEqual(await request('https://api.invalid:8443/data'), [false]);
   const blocked = shown()!;
   assert.equal(blocked.origin, 'https://api.invalid:8443');
   assert.equal(tab.certificate, undefined);
-  assert.deepEqual(request('https://other.invalid/data'), [false]);
+  assert.deepEqual(await request('https://other.invalid/data'), [false]);
   assert.equal(shown(), blocked);
   assert.deepEqual([...routed], [blocked.id]);
 
@@ -106,27 +123,27 @@ test('A refused resource certificate waits on its tab until answered, and Procee
   assert.equal(shown(), undefined);
   assert.equal(tab.error, undefined);
   assert.equal(muted.has(tab.id), true);
-  assert.deepEqual(request('https://other.invalid/data'), [false]);
+  assert.deepEqual(await request('https://other.invalid/data'), [false]);
   assert.equal(shown(), undefined);
   muted.delete(tab.id);
-  assert.deepEqual(request('wss://api.invalid:8443/socket'), [false]);
+  assert.deepEqual(await request('wss://api.invalid:8443/socket'), [false]);
   assert.equal(shown(), undefined);
-  assert.deepEqual(request('https://other.invalid/data'), [false]);
+  assert.deepEqual(await request('https://other.invalid/data'), [false]);
   assert.equal(shown()?.origin, 'https://other.invalid');
   contents.emit('did-fail-load', {}, -3, '', 'https://example.invalid/', true);
   assert.equal(shown()?.origin, 'https://other.invalid');
   contents.emit('did-fail-load', {}, -105, '', 'https://example.invalid/', true);
   assert.equal(shown(), undefined);
   assert.equal(routed.size, 0);
-  assert.deepEqual(request('https://other.invalid/data'), [false]);
+  assert.deepEqual(await request('https://other.invalid/data'), [false]);
   contents.emit('did-navigate');
   assert.equal(shown(), undefined);
   assert.equal(routed.size, 0);
 
-  assert.deepEqual(request('https://api.invalid:8443/data'), [false]);
+  assert.deepEqual(await request('https://api.invalid:8443/data'), [false]);
   const again = shown()!;
   contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'https://page.invalid/' });
-  const navigating = request('https://page.invalid/', true);
+  const navigating = await request('https://page.invalid/', true);
   assert.ok(tab.certificate);
   assert.equal(policy.answer(again.id, true), true);
   assert.equal(reloads, 0);
@@ -138,11 +155,11 @@ test('A refused resource certificate waits on its tab until answered, and Procee
   assert.equal(policy.answer(page()!.id, true), true);
   assert.deepEqual(navigating, [true]);
   contents.emit('did-navigate');
-  assert.deepEqual(request('https://api.invalid:8443/again'), [true]);
-  assert.deepEqual(request('https://api.invalid:8444/data'), [false]);
+  assert.deepEqual(await request('https://api.invalid:8443/again'), [true]);
+  assert.deepEqual(await request('https://api.invalid:8444/data'), [false]);
   assert.equal(policy.answer(shown()!.id, true), true);
   assert.equal(reloads, 1);
-  assert.deepEqual(request('https://api.invalid:8445/data'), [false]);
+  assert.deepEqual(await request('https://api.invalid:8445/data'), [false]);
   assert.ok(shown());
   contents.emit('destroyed');
   assert.equal(shown(), undefined);

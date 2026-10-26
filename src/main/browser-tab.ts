@@ -74,6 +74,13 @@ export class BrowserTabController {
       if (entry.closed) return;
       this.renderOwner(); this.changed();
     });
+    // A page's new window takes the keyboard as it starts, even in a tab out of view, which hands it back to the tab on
+    // show, or else to the application page, once that focus change has finished.
+    view.webContents.on('focus', () => setImmediate(() => {
+      if (!view.webContents || view.webContents.isDestroyed() || !view.webContents.isFocused() || view.getVisible() || this.owner.window.isDestroyed()) return;
+      const shown = entry.tabs.get(entry.info.activeTab ?? '');
+      if (shown?.view.getVisible()) shown.view.webContents.focus(); else this.owner.window.webContents.focus();
+    }));
     view.webContents.on('render-process-gone', (_event, details) => {
       const restarting = this.restarting;
       this.restarting = this.hung = false;

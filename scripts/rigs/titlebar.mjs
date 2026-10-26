@@ -85,7 +85,7 @@ await withDirectory('titlebar', async (directory, cleanup) => {
   await drag(Math.round((await overlay()).width / 2), 20, 8, 5);
   await expect.poll(async () => { const after = await bounds(); return after.x !== before.x || after.y !== before.y; }).toBe(true);
   const moved = await bounds();
-  await drag(Math.round(moved.width / 2), moved.height + 2, 0, 4);
+  await drag(Math.round(moved.width / 2), moved.height - 1, 0, 4);
   await expect.poll(async () => (await bounds()).height).toBeGreaterThan(moved.height);
   console.log('Native minimize, maximize and restore work, and the title bar drags the window and its edge resizes it.');
 

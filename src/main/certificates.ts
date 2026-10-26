@@ -22,7 +22,8 @@ export class Certificates {
   attach(tab: BrowserTab, contents: WebContents, reload: () => void) {
     contents.on('certificate-error', (event, address, error, certificate, callback, mainFrame) => {
       event.preventDefault();
-      if (!errors.has(error) || address.length > 8192 || certificate.data.length > 65536) { callback(false); return; }
+      const decide = mainFrame ? callback : (allow: boolean) => setImmediate(callback, allow);
+      if (!errors.has(error) || address.length > 8192 || certificate.data.length > 65536) { decide(false); return; }
       let info: CertificateChallenge;
       try {
         const url = new URL(address);
@@ -30,11 +31,11 @@ export class Certificates {
         url.protocol = 'https:';
         const leaf = new X509Certificate(certificate.data);
         info = { id: randomUUID(), url: address, origin: url.origin, error, fingerprint: createHash('sha256').update(leaf.raw).digest('hex'), subject: leaf.subject.slice(0, 1024), issuer: leaf.issuer.slice(0, 1024), validFrom: leaf.validFrom, validTo: leaf.validTo };
-      } catch { callback(false); return; }
+      } catch { decide(false); return; }
       const key = `${info.fingerprint}:${error}`;
-      if (this.approved.get(info.origin) === key) { callback(true); return; }
+      if (this.approved.get(info.origin) === key) { decide(true); return; }
       if (!mainFrame) {
-        callback(false);
+        decide(false);
         // A tab shows one blocked resource at a time, and none while its own page waits on a warning.
         if (this.muted.has(tab.id) || tab.certificate || tab.blockedCertificate || this.dismissed.get(tab.id)?.has(`${info.origin} ${key}`)) return;
         this.pending.set(info.id, { tab, key, certificate: info, reload });
@@ -43,8 +44,8 @@ export class Certificates {
         this.changed();
         return;
       }
-      if (!address.startsWith('https:') || this.navigation.get(tab.id) !== requestURL(address) || this.muted.has(tab.id) || tab.certificate) { callback(false); return; }
-      this.pending.set(info.id, { tab, key, certificate: info, callback });
+      if (!address.startsWith('https:') || this.navigation.get(tab.id) !== requestURL(address) || this.muted.has(tab.id) || tab.certificate) { decide(false); return; }
+      this.pending.set(info.id, { tab, key, certificate: info, callback: decide });
       this.route(info.id, true);
       tab.certificate = info;
       this.changed();

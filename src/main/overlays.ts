@@ -12,12 +12,14 @@ export class Overlays {
   private views = new Map<OverlayName, WebContentsView>();
   /** `created` is told of each overlay's document as it opens. */
   constructor(private window: BrowserWindow, private created?: (contents: Electron.WebContents) => void) {
-    // While a dialog is open over the pages the keyboard is its own: the application page takes focus when the window is
-    // activated or clicked, and hands it back once that focus change has finished.
-    window.webContents.on('focus', () => setImmediate(() => {
+    // While a dialog is open over the pages the keyboard is its own: the view that last had focus takes it back when the
+    // window is activated, and the application page takes it when clicked; each hands it back once that change has finished.
+    const reclaim = () => setImmediate(() => {
       const modal = this.views.get('modal');
       if (modal?.getVisible() && !modal.webContents.isDestroyed()) modal.webContents.focus();
-    }));
+    });
+    window.on('focus', reclaim);
+    window.webContents.on('focus', reclaim);
   }
   /** Whether a dialog is open over the pages. */
   holdsModal() {

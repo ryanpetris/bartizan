@@ -14,9 +14,10 @@ await withDirectory('capture', async (directory, cleanup) => {
       addEventListener('keydown', event => { keys.push(event.key); });
       document.querySelector('button').onclick = async () => {
         try {
+          // Pointer lock needs activation before fullscreen consumes it.
+          await document.body.requestPointerLock();
           await document.documentElement.requestFullscreen();
           await navigator.keyboard.lock();
-          await document.body.requestPointerLock();
           window.captured = true;
         } catch (error) { window.captureError = String(error); }
       };
@@ -161,7 +162,8 @@ await withDirectory('capture', async (directory, cleanup) => {
   };
   const capture = async () => {
     await focusPage();
-    await evaluate('window.captured = false; window.captureError = null; document.querySelector("button").click();');
+    await evaluate('window.captured = false; window.captureError = null; document.querySelector("button").focus();');
+    execFileSync('xdotool', ['key', 'Return']);
     await expect.poll(() => evaluate('window.captureError || window.captured')).toBe(true);
     await expect.poll(fullscreen).toBe(true);
     await expect.poll(() => application.evaluate(({ BrowserWindow }, url) => {

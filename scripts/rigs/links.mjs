@@ -485,7 +485,7 @@ await withDirectory('links', async (directory, cleanup) => {
   await controlClick();
   await toolsState(tabs => tabs.length === 2);
   await controlClick();
-  let tabs = await toolsState(tabs => tabs.length === 3);
+  let tabs = await toolsState(tabs => tabs.length === 3 && tabs.every(tab => tab.url === pageLink && !tab.loading));
   assert.deepEqual(tabs.map(tab => tab.url), [pageLink, pageLink, pageLink]);
   assert.equal((await app.state()).workspaces.find(w => w.id === tools).activeTab, firstTab.id);
   assert.equal(await pageFocused(), true);

@@ -15,7 +15,7 @@ export default defineConfig(({ mode }) => ({
         },
         formats: ['cjs'],
       },
-      rollupOptions: { output: { entryFileNames: '[name].cjs', chunkFileNames: 'chunks/[name]-[hash].cjs' } },
+      rolldownOptions: { output: { entryFileNames: '[name].cjs', chunkFileNames: 'chunks/[name]-[hash].cjs' } },
     },
     plugins: [{
       name: 'bartizan-program-text',
@@ -36,7 +36,7 @@ export default defineConfig(({ mode }) => ({
     build: {
       sourcemap: mode === 'development',
       lib: { entry: resolve('src/main/preload.ts'), formats: ['cjs'] },
-      rollupOptions: { output: { entryFileNames: 'preload.cjs', inlineDynamicImports: true } },
+      rolldownOptions: { output: { entryFileNames: 'preload.cjs', codeSplitting: false } },
     },
   },
   renderer: {
