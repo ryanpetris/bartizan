@@ -1,8 +1,8 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { withDirectory, startSshd, sshProfile, launch } from './lib/harness.mjs';
+import { withDirectory, startSshd, sshProfile, launch, freePort } from './lib/harness.mjs';
 
 await withDirectory('reconnect', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
@@ -28,8 +28,14 @@ await withDirectory('reconnect', async (directory, cleanup) => {
   await api('input', exited, 'exit 0\n');
   await waitState(s => s.terminals.find(t => t.id === exited)?.status === 'closed');
   const ambiguous = await api('newTerminal', id);
+  const refusalText = 'mux_client_request_session: session request failed: Session open refused by peer';
+  await api('input', ambiguous, "printf 'mux_client_request_session: %s\\n' 'session request failed: Session open refused by peer'\n");
+  await expect.poll(() => output(ambiguous)).toContain(refusalText);
   await api('input', ambiguous, 'exit 255\n');
-  await waitState(s => s.terminals.find(t => t.id === ambiguous)?.status === 'closed');
+  const shellExit = await waitState(s => s.terminals.find(t => t.id === ambiguous)?.status === 'closed');
+  assert.equal(shellExit.terminals.find(t => t.id === ambiguous).exitCode, 255);
+  assert.equal(shellExit.terminals.find(t => t.id === ambiguous).failure, undefined);
+  assert.equal(shellExit.connections.find(c => c.id === id).failure, undefined);
   // Disconnect returns once the transport has ended and its final state has been sent.
   await api('disconnect', id);
   assert.equal((await app.state()).connections.find(c => c.id === id).exitCode, undefined);
@@ -120,4 +126,102 @@ await withDirectory('reconnect', async (directory, cleanup) => {
   await expect(page.locator('.home-button')).toHaveAttribute('aria-current', 'page');
   assert.deepEqual(errors, []);
   console.log('Closing a connection selects its following neighbor, then its preceding neighbor, then Home.');
+
+  await page.evaluate(() => {
+    window.rigErrorLog = { current: [], history: [] };
+    window.bartizan.onEvent(event => { if (event.type === 'errors') window.rigErrorLog = event.log; });
+  });
+  const saved = await readFile(config, 'utf8');
+  const refusedPort = await freePort();
+  const badPort = saved.replace(`port: ${sshd.port}`, `port: ${refusedPort}`);
+  await writeFile(config, badPort);
+  await api('reloadConfig');
+  const refused = await api('connect', { profileId: 'rig' });
+  const failed = await waitState(s => s.connections.some(c => c.id === refused && c.status === 'closed' && c.failure), 'initial SSH refusal');
+  const initial = failed.terminals.find(t => t.connectionId === refused).id;
+  assert.equal(failed.terminals.find(t => t.id === initial).failure, undefined);
+  assert.equal(failed.connections.find(c => c.id === refused).failure, 'Connection refused');
+  await expect.poll(() => output(initial)).toContain('Connection refused');
+  const badge = page.locator('#error-count');
+  const refusalErrors = () => page.evaluate(id => {
+    const ssh = entries => entries.filter(entry => entry.source === 'ssh' && entry.connectionId === id);
+    return { current: ssh(window.rigErrorLog.current), history: ssh(window.rigErrorLog.history) };
+  }, refused);
+  await expect(badge).toHaveText('1');
+  const firstFailure = await refusalErrors();
+  assert.equal(firstFailure.history.length, 1);
+  assert.deepEqual(firstFailure.current, firstFailure.history);
+  assert.equal(firstFailure.current[0].message, 'Connection refused');
+  assert.equal(firstFailure.current[0].count, 1);
+  await api('reconnect', refused);
+  await expect.poll(async () => (await refusalErrors()).history.length).toBe(2);
+  const secondFailure = await refusalErrors();
+  assert.ok(secondFailure.history[0].resolvedAt);
+  assert.deepEqual(secondFailure.current, [secondFailure.history[1]]);
+  assert.equal(secondFailure.current[0].count, 1);
+  await writeFile(config, 'version: [');
+  await assert.rejects(api('reloadConfig'));
+  await expect(badge).toHaveText('2');
+  await writeFile(config, saved);
+  await api('reloadConfig');
+  await expect(badge).toHaveText('1');
+  assert.deepEqual(await refusalErrors(), secondFailure);
+  const incoming = () => (sshd.log().match(/Connection from /g) ?? []).length;
+  const before = incoming();
+  const retries = await page.evaluate(id => Promise.all([
+    window.bartizan.reconnect(id), window.bartizan.reconnect(id), window.bartizan.connect({ profileId: 'rig' }),
+  ]), refused);
+  assert.deepEqual(retries, [refused, refused, refused]);
+  const retried = await waitState(s => s.terminals.some(t => t.id === initial && t.status === 'connected'), 'retained initial terminal to connect');
+  assert.equal(retried.connections.find(c => c.id === refused).failure, undefined);
+  assert.deepEqual(retried.terminals.map(t => t.id), [initial]);
+  assert.equal(incoming(), before + 1);
+  await expect(badge).toBeHidden();
+  await api('input', initial, "printf 'INITIAL_%s\\n' RETRIED\n");
+  await expect.poll(() => output(initial)).toMatch(/Connection refused[\s\S]*INITIAL_RETRIED/);
+  await api('disconnect', refused);
+  assert.equal((await app.state()).connections.find(c => c.id === refused).failure, undefined);
+  const recovered = await refusalErrors();
+  assert.deepEqual(recovered.current, []);
+  assert.deepEqual(recovered.history.map(entry => entry.count), [1, 1]);
+  assert.ok(recovered.history.every(entry => entry.resolvedAt));
+  await writeFile(config, badPort);
+  await api('reloadConfig');
+  await api('reconnect', refused);
+  await expect(badge).toHaveText('1');
+  await api('removeConnection', refused);
+  await expect(badge).toBeHidden();
+  console.log('Each refusal adds one Errors entry and keeps the original terminal. Retry and removal clear the badge. Concurrent retries start one transport.');
+
+  const forwardingDirectory = join(directory, 'forwarding');
+  await mkdir(forwardingDirectory);
+  const forwarding = await startSshd(forwardingDirectory, { config: 'MaxSessions 0\n' });
+  cleanup(forwarding.stop);
+  await writeFile(config, saved + `  forwarding:\n${sshProfile(forwarding)}`);
+  await api('reloadConfig');
+  const owner = await api('connect', { profileId: 'forwarding' });
+  const channelRefusal = await waitState(s => s.terminals.some(t => t.connectionId === owner && t.status === 'closed'), 'refused shell channel');
+  assert.equal(channelRefusal.connections.find(c => c.id === owner).status, 'connected');
+  assert.equal(channelRefusal.connections.find(c => c.id === owner).failure, undefined);
+  const denied = channelRefusal.terminals.find(t => t.connectionId === owner);
+  assert.equal(denied.exitCode, 255);
+  assert.equal(denied.failure, 'Could not open terminal');
+  await expect.poll(() => output(denied.id)).toContain(refusalText);
+  assert.equal((await output(denied.id)).split(refusalText).length - 1, 1);
+  await app.chooseConnection(owner);
+  await terminal(denied.id).click();
+  await expect(page.locator('.terminal-strip-label')).toHaveText('Terminal failed');
+  await api('settings', { theme: 'console' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'console');
+  const dangerBackground = await terminal(denied.id).evaluate(row => {
+    const probe = row.appendChild(document.createElement('i'));
+    probe.style.backgroundColor = 'var(--danger)';
+    const background = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return background;
+  });
+  await expect(terminal(denied.id)).toHaveCSS('background-color', dangerBackground);
+  await expect(badge).toBeHidden();
+  await api('disconnect', owner);
+  console.log('A refused SSH shell channel marks the terminal failed. A shell printing the same text and exiting 255 does not.');
 });

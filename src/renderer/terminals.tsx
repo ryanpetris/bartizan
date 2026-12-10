@@ -4,7 +4,8 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { terminalInputInterrupted, type TerminalSession } from '../shared';
-import { api, store, run, connectionOf, dialogOpen, onFocusRequest, setTerminalTitle, terminalName } from './store';
+import { api, store, run, connectionOf, dialogOpen, onFocusRequest, setTerminalTitle, terminalName, terminalState, reconnect, reconnectPending, reconnectTerminal, failed, focusView } from './store';
+import { Button } from './ui';
 import { terminalFontFamily, loadFontStyles } from './fonts';
 import { operatorJoiner } from './ligatures';
 import { activeTheme } from './themes';
@@ -38,7 +39,23 @@ type Entry = {
   discarded?: boolean;
   /** Output written to xterm that it has yet to parse. */
   unparsed: number;
+  /** The cursor is hidden while the terminal is closed, so it does not look ready for input. */
+  cursorHidden?: boolean;
 };
+const hideCursor = '\x18\x1b[?25l';
+/**
+ * Hides a closed terminal's cursor once its output so far is parsed. A program cut off in the alternate screen, or with
+ * mouse reporting on, leaves the terminal there; the normal screen holds the scrollback, and selecting text needs the
+ * mouse back.
+ */
+function settleClosed(entry: Entry) {
+  entry.terminal.write(hideCursor, () => {
+    if (!entry.cursorHidden) return;
+    const { terminal } = entry;
+    const reset = `${terminal.buffer.active.type === 'alternate' ? '\x1b[?1049l' : ''}${terminal.modes.mouseTrackingMode === 'none' ? '' : '\x1b[?1000l'}`;
+    if (reset) terminal.write(reset);
+  });
+}
 const entries = new Map<string, Entry>();
 const retired = new Set<string>();
 const pending = new Map<string, string[]>();
@@ -78,6 +95,8 @@ function writeOutput(entry: Entry, data: string) {
     if (!early && epoch === transportEpoch) acknowledge(entry.session.id, data.length);
   });
   entry.discarded = false;
+  // Output that arrives after a terminal closed, such as a reset before its report, would otherwise show the cursor again.
+  if (entry.cursorHidden) entry.terminal.write(hideCursor);
 }
 export function detached() {
   transportEpoch++;
@@ -541,21 +560,76 @@ function visibleEntry() {
 const host = document.createElement('div');
 host.className = 'terminal-host';
 applyTheme();
+/**
+ * The strip over a terminal that is not connected, and how it reconnects: with its connection when that has closed,
+ * which starts again only the terminals the connection cut off, or alone on a connection that is up. It does not
+ * reconnect while its connection is reconnecting.
+ */
+function stripOf(terminal: TerminalSession) {
+  const state = terminalState(terminal),
+    connection = connectionOf(terminal.connectionId);
+  if (state.status === 'connected') return;
+  if (state.status === 'connecting') return { status: state.status, label: 'Connecting', failed: false };
+  if (connection?.status === 'closed')
+    return {
+      status: state.status,
+      label: failed(connection) ? 'Connection failed' : 'Connection closed',
+      failed: failed(connection),
+      retry: reconnectPending(connection.id) ? undefined : () => reconnect(connection.id),
+    };
+  return {
+    status: state.status,
+    label: failed(state) ? 'Terminal failed' : 'Terminal closed',
+    failed: failed(state),
+    retry: connection?.status === 'connected' ? () => reconnectTerminal(terminal) : undefined,
+  };
+}
+/**
+ * The terminal in view, with a strip above it while it is not connected. The strip stays in the accessibility tree
+ * while the terminal is connected, so that its label is announced from the first change; the label is announced as it
+ * changes for the same terminal, but not when another terminal comes into view.
+ */
 export function Terminals() {
-  const ref = useRef<HTMLElement>(null);
+  const ref = useRef<HTMLElement>(null),
+    frame = useRef<HTMLDivElement>(null),
+    announced = useRef<string>(undefined);
   useLayoutEffect(() => {
-    ref.current!.append(host);
+    frame.current!.append(host);
     return () => {
       host.remove();
     };
   }, []);
-  const session = current();
+  const session = current(),
+    strip = session && stripOf(session),
+    retry = strip?.retry,
+    quiet = announced.current !== session?.id;
   useLayoutEffect(() => {
     update();
     ref.current!.hidden = !session;
+    announced.current = session?.id;
   });
   return (
-    <section ref={ref} className="view terminal-view" aria-labelledby="view-title" />
+    <section ref={ref} className="view terminal-view" aria-labelledby="view-title">
+      <div className="terminal-strip" data-shown={strip ? '' : undefined} data-failed={strip?.failed ? '' : undefined}>
+        {strip && <span className="status-dot" data-status={strip.status} data-failed={strip.failed ? '' : undefined} aria-hidden="true" />}
+        <p className="terminal-strip-label" role="status" aria-live={quiet ? 'off' : 'polite'}>
+          {strip?.label}
+        </p>
+        {retry && (
+          <Button
+            icon="reload"
+            data-tooltip="Reconnect"
+            onClick={() => {
+              retry();
+              focusView();
+            }}
+          >
+            Reconnect
+          </Button>
+        )}
+      </div>
+      <div ref={frame} className="terminal-frame" />
+    </section>
   );
 }
 
@@ -605,6 +679,12 @@ function update() {
   for (const session of store.state.terminals) {
     const entry = entries.get(session.id) ?? create(session);
     entry.session = session;
+    const ended = session.status === 'closed';
+    if (ended !== Boolean(entry.cursorHidden)) {
+      entry.cursorHidden = ended;
+      if (ended) settleClosed(entry);
+      else entry.terminal.write('\x1b[?25h');
+    }
     syncFont(entry);
     syncLigatures(entry);
     if (!effectiveWebgl(session)) {

@@ -182,6 +182,23 @@ await withDirectory('integration', async (directory, cleanup) => {
   }
   console.log('Closing and resizing terminals during authentication passed.');
   await testAuthenticationTransportLoss(app);
+  await page.evaluate(() => {
+    window.rigSshHistory = [];
+    window.rigSshHistoryOff = window.bartizan.onEvent(event => {
+      if (event.type === 'errors') window.rigSshHistory = event.log.history.filter(entry => entry.source === 'ssh');
+    });
+  });
+  const cancelled = await api('connect', { profileId: 'ask' });
+  const awaitingKey = await waitState(s => s.challenges.some(c => c.connectionId === cancelled));
+  await api('answer', awaitingKey.challenges.find(c => c.connectionId === cancelled).id, null);
+  const stopped = await waitState(s => s.connections.some(c => c.id === cancelled && c.status === 'closed'));
+  assert.equal(stopped.connections.find(c => c.id === cancelled).failure, undefined);
+  assert.equal(stopped.terminals.find(t => t.connectionId === cancelled).failure, undefined);
+  await api('removeConnection', cancelled);
+  assert.equal(await page.evaluate(id => {
+    window.rigSshHistoryOff();
+    return window.rigSshHistory.some(entry => entry.connectionId === id);
+  }, cancelled), false);
   const rejected = await api('connect', { profileId: 'ask' });
   const rejectedState = await waitState(s => s.challenges.some(c => c.connectionId === rejected));
   await api('answer', rejectedState.challenges.find(c => c.connectionId === rejected).id, 'no');

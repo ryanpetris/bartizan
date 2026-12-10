@@ -243,14 +243,14 @@ export function terminalName(terminal: TerminalSession) {
 }
 /** Each browser session has its own colour. */
 export const sessionColor = ({ color }: Pick<Workspace, 'color'>) => color === undefined ? undefined : `var(--session-${color % 9})`;
-export const statusText = (item: Pick<Connection, 'status' | 'exitCode'>) =>
+export const statusText = (item: Pick<Connection, 'status' | 'exitCode' | 'failure'>) =>
   item.status === 'connecting'
     ? 'Connecting'
     : item.status === 'connected'
       ? 'Connected'
-      : item.exitCode
-        ? `Closed · exit ${item.exitCode}`
-        : 'Closed';
+      : `${item.failure ? 'Failed' : 'Closed'}${item.exitCode ? ` · exit ${item.exitCode}` : ''}`;
+/** Whether a connection or terminal ended with a failure and is still closed. */
+export const failed = (item: Pick<Connection, 'status' | 'failure'>) => item.status === 'closed' && Boolean(item.failure);
 /** Drops numbers and titles of terminals that no longer exist and numbers new terminals in state order. */
 export function renumber() {
   const ids = new Set(store.state.terminals.map((terminal) => terminal.id));
@@ -522,13 +522,17 @@ export function focusConnection(id: string) {
     },
   );
 }
-/** Shows a connection as `revisit` does, keeping a selection that already belongs to it; it opens nothing. */
-function showConnection(id: string) {
+/**
+ * Shows a connection as `revisit` does, keeping a selection that already belongs to it, unless another selection has
+ * been made since `token`; it opens nothing.
+ */
+function showConnection(id: string, token = choice) {
   whenPresent(
     (state) => state.connections.some((c) => c.id === id),
     () => {
       if (selectionConnection(store.selection) !== id) revisit(id);
     },
+    token,
   );
 }
 /** Opens a tab in a browser session and shows it once state includes the tab, unless another selection is made first. */
@@ -580,9 +584,45 @@ export function openTerminal(connectionId: string) {
     connectionId,
   );
 }
-/** Reconnects a closed connection in place and shows it without opening a terminal. */
+const reconnecting = new Set<string>(),
+  restarts = new Set<string>();
+/** Tracks the request itself. State events report what happens to the connection or terminal after it starts. */
+function trackRetry(requests: Set<string>, id: string, connectionId: string, work: () => Promise<unknown>) {
+  if (requests.has(id)) return;
+  requests.add(id);
+  render();
+  void run('session', work(), connectionId).finally(() => {
+    requests.delete(id);
+    render();
+  });
+}
+export const reconnectPending = (connectionId: string) => reconnecting.has(connectionId);
+/**
+ * Reconnects a closed connection in place, which starts again the terminals it cut off, and shows it without opening a
+ * terminal unless another selection is made first. A connection takes one request at a time.
+ */
 export function reconnect(connectionId: string) {
-  return run('session', api.reconnect(connectionId).then(showConnection), connectionId);
+  if (connectionOf(connectionId)?.status !== 'closed') return;
+  const token = choice;
+  trackRetry(reconnecting, connectionId, connectionId, () => api.reconnect(connectionId).then((id) => showConnection(id, token)));
+}
+/** Starts a closed terminal again. A terminal takes one request at a time. */
+export function reconnectTerminal(terminal: TerminalSession) {
+  const { id, connectionId } = terminal;
+  if (store.state.terminals.find((t) => t.id === id)?.status !== 'closed') return;
+  trackRetry(restarts, id, connectionId, () => api.reconnectTerminal(id));
+}
+/**
+ * How a terminal stands. A closed one counts as connecting while a reconnect that starts it again is under way: its
+ * own, or its connection's when the connection cut it off rather than it ending by itself.
+ */
+export function terminalState(terminal: TerminalSession): Pick<TerminalSession, 'status' | 'exitCode' | 'failure'> {
+  if (terminal.status !== 'closed') return terminal;
+  const { connectionId } = terminal,
+    interrupted = terminal.exitCode === undefined && !terminal.failure;
+  if (restarts.has(terminal.id) || (interrupted && (reconnecting.has(connectionId) || connectionOf(connectionId)?.status === 'connecting')))
+    return { status: 'connecting' };
+  return terminal;
 }
 /** How many of a connection's terminals, VNC tabs and browser sessions are open. */
 export const liveItems = (connectionId: string) =>

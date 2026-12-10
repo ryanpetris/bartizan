@@ -44,7 +44,7 @@ export class ConnectionController {
   private disposed = false;
   constructor(id: string, private overrides: Spec, profileId: string | undefined, private configuration: Configuration,
     private directory: string, private askpass: Askpass, private askpassHelper: string, private publish: () => void,
-    private data: (id: string, chunk: string) => void, private diagnostic: (message: string, connectionId: string, label: string) => void,
+    private data: (id: string, chunk: string) => void, private sshFailure: (message: string | undefined, connectionId: string, label: string) => void,
     private receive: (message: HelperMessage) => void, private terminalIndex: Map<string, TerminalController>) {
     this.spec = resolveSpec(configuration.catalog, profileId, overrides);
     this.info = { id, profileId, label: this.spec.label ?? profileId ?? this.spec.host!, host: this.spec.host!, username: this.spec.username, status: 'closed', terminal: {}, processes: [] };
@@ -106,34 +106,41 @@ export class ConnectionController {
     if (this.disposed) throw new Error('Connection is removed');
     if (this.info.status !== 'closed') throw new Error('Disconnect before reconnecting');
     await this.ended;
+    if (this.info.status !== 'closed') return;
     this.configure(this.configuration.catalog);
     const spec = resolveSpec(this.configuration.catalog, this.info.profileId, this.overrides);
-    Object.assign(this.info, { host: spec.host!, username: spec.username, status: 'connecting', exitCode: undefined });
-    const initial = initialTerminal ? this.allocateTerminal() : undefined;
+    Object.assign(this.info, { host: spec.host!, username: spec.username, status: 'connecting', exitCode: undefined, failure: undefined });
+    this.sshFailure(undefined, this.info.id, this.info.label);
+    const initial = initialTerminal && !this.terminals.size ? this.allocateTerminal() : undefined;
+    if (initial) initial.reconnectOnConnect = true;
     let diagnosticTerminal = initial;
     const transport = this.transport = new SshConnection(spec, this.info.id, this.directory, this.askpass, this.askpassHelper,
       () => {
         diagnosticTerminal = undefined;
         this.info.status = 'connected'; this.integration.sync(this.spec.remote_sessions ?? this.configuration.catalog.settings.remoteSessionIntegration); this.browsers?.sync();
-        if (initial && this.terminals.has(initial.info.id) && initial.info.status !== 'closed') initial.start(transport);
         for (const terminal of this.terminals.values()) if (terminal.reconnectOnConnect) this.startTerminal(terminal);
         for (const vnc of this.vncs.values()) if (vnc.reconnectOnConnect) vnc.start(transport);
         for (const browser of this.browsers?.entries.values() ?? []) { const event = browser.info.application?.event; if (event?.type === 'applications.ended' && event.reason !== 'cancelled') browser.application?.retry(true); }
         void this.detect(transport);
         this.changed();
       },
-      code => {
-        if (this.info.status === 'connecting') this.failReconnects(`SSH connection exited with code ${code}`);
-        this.info.status = 'closed'; this.info.exitCode = code;
-        this.disconnected(); this.changed();
+      (exitCode, failure) => {
+        if (exitCode === undefined) return;
+        const connecting = this.info.status === 'connecting';
+        Object.assign(this.info, { status: 'closed', exitCode, failure: failure?.summary });
+        this.disconnected();
+        if (failure) {
+          if (connecting) this.failVncReconnects(failure.summary);
+          this.sshFailure(failure.diagnostic, this.info.id, this.info.label);
+        }
+        this.changed();
       },
       text => {
-        if (!diagnosticTerminal || diagnosticTerminal.info.status === 'closed') diagnosticTerminal = [...this.terminals.values()].find(terminal => terminal.info.status !== 'closed') ?? diagnosticTerminal;
+        if (!diagnosticTerminal || !this.terminals.has(diagnosticTerminal.info.id)) diagnosticTerminal = [...this.terminals.values()].find(terminal => terminal.reconnectOnConnect);
         if (diagnosticTerminal && this.terminals.has(diagnosticTerminal.info.id)) this.data(diagnosticTerminal.info.id, text);
-      },
-      text => { if (!diagnosticTerminal || !this.terminals.has(diagnosticTerminal.info.id)) this.diagnostic(text, this.info.id, this.info.label); });
+      });
     try { await transport.start(); }
-    catch (error) { this.info.status = 'closed'; initial?.close(); this.failReconnects(String(error)); this.disconnected(); this.changed(); throw error; }
+    catch (error) { this.info.status = 'closed'; initial?.close(); this.disconnected(); this.failVncReconnects(String(error)); this.changed(); throw error; }
     this.changed();
   }
   private allocateTerminal(remoteSession?: TerminalSession['remoteSession']) {
@@ -214,8 +221,7 @@ export class ConnectionController {
     }
     terminal.start(this.transport!, command);
   }
-  private failReconnects(message: string) {
-    for (const terminal of this.terminals.values()) if (terminal.reconnectOnConnect) terminal.failure(message);
+  private failVncReconnects(message: string) {
     for (const vnc of this.vncs.values()) if (vnc.reconnectOnConnect) vnc.failure(message);
   }
   newVnc(destination: Partial<VncDestination> = {}) {
@@ -278,7 +284,8 @@ export class ConnectionController {
     this.browsers?.sync();
   }
   async disconnect() {
-    this.info.status = 'closed';
+    Object.assign(this.info, { status: 'closed', exitCode: undefined, failure: undefined });
+    this.sshFailure(undefined, this.info.id, this.info.label);
     this.disconnected(); this.changed();
     await this.transport?.stop();
   }

@@ -189,6 +189,7 @@
   progress { height: 2px; }
   .status-dot { width: 7px; height: 7px; }
   .status-dot[data-status="closed"] { box-shadow: inset 0 0 0 1px var(--text-faint); }
+  .status-dot[data-failed] { background: var(--danger); box-shadow: none; }
   /* Loading shows as a blinking cursor. */
   .spinner { width: 6px; height: 11px; border: 0; border-radius: 0; background: currentColor; animation: console-blink 1s steps(1) infinite; }
 
@@ -285,7 +286,9 @@
   /* A closed terminal or VNC tab is faint, and in a muted inverse when it is the current one. */
   .console-windows .nav-item:is([data-kind="terminal"], [data-kind="vnc"])[data-status="closed"] { color: var(--text-faint); }
   .console-windows .nav-item:is([data-kind="terminal"], [data-kind="vnc"])[data-status="closed"] .nav-label { color: inherit; }
+  .console-windows .nav-item[data-kind="terminal"][data-failed] { color: var(--danger-text); }
   .console-windows .nav-item:is([data-kind="terminal"], [data-kind="vnc"])[data-status="closed"][aria-current="page"] { background: var(--text-muted); color: var(--console-inverse); }
+  .console-windows .nav-item[data-kind="terminal"][data-failed][aria-current="page"] { background: var(--danger); color: var(--on-danger); }
   .console-windows .nav-item:is([data-kind="terminal"], [data-kind="vnc"])[data-status="connecting"] .nav-label { animation: pulse 1.2s ease-in-out infinite; }
   /* Buttons side by side stand half a cell apart. */
   .console-windows .row-actions { top: 0; right: 0; bottom: 0; gap: 0.5ch; align-items: stretch; transform: none; color: var(--text-muted); }
@@ -328,10 +331,12 @@
   .connection-chip .connection-label { max-width: calc(24ch + 1px); color: inherit; font-weight: 400; }
   .connection-chip[data-status="closed"] .connection-titles { color: var(--text-faint); }
   .connection-chip[data-status="closed"] .connection-label { color: inherit; }
+  .connection-chip[data-failed] .connection-titles:not([aria-current]) { color: var(--danger-text); }
   .connection-chip .connection-titles[aria-current="true"] { background: var(--accent); color: var(--on-accent); }
   .connection-chip .connection-titles[aria-current="true"] .connection-label { font-weight: 700; }
   .connection-chip .connection-titles[aria-current="true"] .status-dot { background: currentColor; }
   .connection-chip .connection-titles[aria-current="true"] .status-dot[data-status="closed"] { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
+  .connection-chip .connection-titles[aria-current="true"] .status-dot[data-failed] { background: var(--danger); box-shadow: none; }
   .connection-chip[data-status="closed"] .connection-titles[aria-current="true"] { background: var(--text-muted); color: var(--console-inverse); }
   /* A connection's problem is a cell of its own, which reads the same inside the current connection's. */
   .connection-chip .connection-alert { padding: 0 0.5ch; background: var(--danger); color: var(--on-danger); font-weight: 700; line-height: 16px; }

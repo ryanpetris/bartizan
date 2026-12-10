@@ -190,6 +190,7 @@
 :root[data-theme="tabs"] .connection-chip .connection-label { color: var(--text-muted); font-size: 12.5px; font-weight: 500; }
 :root[data-theme="tabs"] .connection-chip .connection-titles:is(:hover, [aria-current="true"]) .connection-label { color: var(--text-strong); }
 :root[data-theme="tabs"] .connection-chip[data-status="closed"] .connection-titles .connection-label { color: var(--text-faint); }
+:root[data-theme="tabs"] .connection-chip[data-failed] .connection-titles .connection-label { color: var(--danger-text); }
 :root[data-theme="tabs"] .connection-chip:is(.drop-before, .drop-after) { box-shadow: none; }
 :root[data-theme="tabs"] .connection-chip:is(.drop-before, .drop-after)::before { content: ""; position: absolute; top: 6px; bottom: 6px; left: -2px; width: 2px; border-radius: 1px; background: var(--accent); }
 :root[data-theme="tabs"] .connection-chip.drop-after::before { right: -2px; left: auto; }
@@ -245,6 +246,7 @@
 :root[data-theme="tabs"] .tabs-strip .nav-item:is([data-kind="terminal"], [data-kind="vnc"])[data-status="closed"] .nav-icon { position: relative; }
 :root[data-theme="tabs"] .tabs-strip .nav-item:is([data-kind="terminal"], [data-kind="vnc"])[data-status="closed"] .nav-icon .icon { mask-image: radial-gradient(circle at 12.5px 12.5px, transparent 5.25px, #000 5.75px); }
 :root[data-theme="tabs"] .tabs-strip .nav-item:is([data-kind="terminal"], [data-kind="vnc"])[data-status="closed"] .nav-icon::after { content: ""; position: absolute; top: 8.5px; left: 8.5px; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; }
+:root[data-theme="tabs"] .tabs-strip .nav-item[data-kind="terminal"][data-failed] .nav-icon::after { background: currentColor; }
 /* A narrow tab keeps its room for its name: it says a terminal is closed by its icon and its lean alone. */
 :root[data-theme="tabs"] .tabs-strip :is(.row-entry, .tab-items) > .row { container-type: inline-size; }
 @container (max-width: 148px) {

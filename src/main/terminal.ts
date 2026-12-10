@@ -1,5 +1,7 @@
 import * as pty from 'node-pty';
 import { randomUUID } from 'node:crypto';
+import { readFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { channelArgs, sessionError } from './remote-sessions';
 import type { TerminalSession } from '../shared';
 import type { ConnectionController } from './connection';
@@ -35,28 +37,34 @@ export class TerminalController {
     this.reconnectOnConnect = false;
     this.command = command ?? this.command;
     this.info.exitCode = undefined;
+    this.info.failure = undefined;
+    const attempt = randomUUID();
+    const log = join(dirname(transport.socket), attempt + '.log');
     try {
-      const child = this.process = pty.spawn('ssh', [...channelArgs(transport.socket, transport.spec), '-tt', '-e', 'none', '--', transport.spec.host!, ...(this.command ? [this.command] : [])], { name: 'xterm-256color', cols: this.cols, rows: this.rows, env: { ...process.env, LC_ALL: 'C', TERM: 'xterm-256color' } });
-      this.info.attempt = randomUUID();
+      // SSH writes its own diagnostics separately from text printed by the remote shell.
+      const child = this.process = pty.spawn('ssh', [...channelArgs(transport.socket, transport.spec), '-E', log, '-tt', '-e', 'none', '--', transport.spec.host!, ...(this.command ? [this.command] : [])], { name: 'xterm-256color', cols: this.cols, rows: this.rows, env: { ...process.env, LC_ALL: 'C', TERM: 'xterm-256color' } });
+      this.info.attempt = attempt;
       if (this.paused) this.hold(true);
       this.info.status = 'connected';
       let output = '';
       child.onData(chunk => { if (this.process !== child) return; output = (output + chunk).slice(-4096); this.data(this.info.id, chunk); });
-      child.onExit(({ exitCode }) => {
+      const ended = (exitCode: number, diagnostic: string, interrupted = false) => {
         if (this.process !== child) return;
         clearTimeout(this.repaint); this.repaint = undefined;
         clearInterval(this.watch); this.watch = undefined;
-        this.info.status = 'closed'; this.info.exitCode = exitCode; this.info.attempt = undefined; this.process = undefined;
-        this.reconnectOnConnect = false;
+        this.info.status = 'closed'; this.info.exitCode = interrupted ? undefined : exitCode; this.info.attempt = undefined; this.process = undefined;
+        this.reconnectOnConnect = interrupted;
         this.connection.terminalEnded(this);
-        if (exitCode !== 0) {
-          const detail = this.info.remoteSession || exitCode === 255 ? sessionError(output) : '';
-          this.failure(`Terminal exited with code ${exitCode}${detail ? `: ${detail}` : ''}`);
-        }
-        if (this.info.remoteSession && transport.connected) {
+        if (!interrupted && exitCode !== 0) {
+          if (exitCode === 255 && /^mux_client_request_session: session request failed:/m.test(diagnostic)) this.info.failure = 'Could not open terminal';
+          const detail = sessionError(diagnostic || (this.info.remoteSession || exitCode === 255 ? output : ''));
+          this.appendError(`Terminal exited with code ${exitCode}${detail ? `: ${detail}` : ''}`);
+        } else if (!interrupted && diagnostic) this.data(this.info.id, diagnostic);
+        if (!interrupted && this.info.remoteSession && transport.connected) {
           const session = this.info.remoteSession;
-          if (exitCode !== 0 && this.connection.info.remoteSessions) {
-            const error = sessionError(output) || 'Could not attach to session';
+          if (exitCode !== 0) this.info.failure = 'Could not attach to session';
+          if (this.info.failure && this.connection.info.remoteSessions) {
+            const error = sessionError(output + diagnostic) || 'Could not attach to session';
             const listed = this.connection.remoteSessions.get(session.key);
             if (listed) listed.error = error;
             else this.connection.remoteSessions.set(session.key, { ...session, error });
@@ -65,8 +73,19 @@ export class TerminalController {
           void this.connection.sendHelperMessage({ type: 'sessions.refresh' }).catch(() => {});
         }
         this.connection.changed();
+      };
+      child.onExit(({ exitCode }) => {
+        let diagnostic = '';
+        try { if (this.process === child) diagnostic = readFileSync(log, 'utf8'); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+        finally { rmSync(log, { force: true }); }
+        if (this.process !== child) return;
+        if (!transport.connected) ended(exitCode, diagnostic, true);
+        // Both a shell returning 255 and a lost mux master can produce this exit code.
+        else if (exitCode === 255) transport.check(error => ended(exitCode, diagnostic, !transport.connected || Boolean(error && typeof error.code === 'number' && !error.killed)));
+        else ended(exitCode, diagnostic);
       });
-    } catch (error) { this.failure(`Could not open terminal: ${String(error)}`); this.connection.terminalEnded(this); }
+    } catch (error) { this.failure('Could not open terminal', `Could not open terminal: ${String(error)}`); this.connection.terminalEnded(this); }
     this.connection.changed();
   }
   input(data: string, attempt?: string) {
@@ -110,9 +129,13 @@ export class TerminalController {
       this.repaint = setTimeout(() => { this.repaint = undefined; this.process?.resize(this.cols, this.rows); }, 100);
     } else this.process.resize(cols, rows);
   }
-  failure(message: string) {
+  failure(message: string, detail = message) {
     this.reconnectOnConnect = false;
     this.info.status = 'closed';
+    this.info.failure = message;
+    this.appendError(detail);
+  }
+  private appendError(message: string) {
     const text = sessionError(message).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '').replaceAll('\n', '\r\n');
     this.data(this.info.id, `${freshOutput}\x1b[31m${text}\x1b[0m\r\n`);
   }

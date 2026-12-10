@@ -14,6 +14,9 @@ import {
   terminalName,
   sessionColor,
   statusText,
+  failed,
+  terminalState,
+  reconnectTerminal,
   openTerminal,
   openBrowser,
   openApplication,
@@ -174,6 +177,7 @@ function Row({
   tooltip?: string;
   'aria-description'?: string;
   'data-status'?: string;
+  'data-failed'?: string;
   'data-state'?: string;
   'data-workspace'?: string;
 }) {
@@ -211,11 +215,13 @@ function Row({
   );
 }
 const closeTerminal = (terminal: TerminalSession) => void run('session', api.closeTerminal(terminal.id), terminal.connectionId);
-const reconnectTerminal = (terminal: TerminalSession) => void run('session', api.reconnectTerminal(terminal.id), terminal.connectionId);
 /** Whether a terminal or VNC tab has closed while its connection stays connected, so that it can reconnect. */
-const reconnectable = (item: TerminalSession | VncSession) => item.status === 'closed' && connectionOf(item.connectionId)?.status === 'connected';
+const reconnectable = (item: TerminalSession | VncSession) =>
+  ('host' in item ? item : terminalState(item)).status === 'closed' &&
+  connectionOf(item.connectionId)?.status === 'connected';
 function TerminalRow({ terminal }: { terminal: TerminalSession }) {
-  const name = terminalName(terminal);
+  const name = terminalName(terminal),
+    state = terminalState(terminal);
   return (
     <Row
       tag="div"
@@ -223,8 +229,9 @@ function TerminalRow({ terminal }: { terminal: TerminalSession }) {
       id={terminal.id}
       label={name}
       current={store.selection?.kind === 'terminal' && store.selection.id === terminal.id ? 'page' : undefined}
-      meta={reconnectable(terminal) ? 'Closed' : ''}
-      data-status={terminal.status}
+      meta={reconnectable(terminal) ? (failed(state) ? 'Failed' : 'Closed') : ''}
+      data-status={state.status}
+      data-failed={failed(state) ? '' : undefined}
       icon={<Icon name="terminal" />}
       onSelect={() => select({ kind: 'terminal', id: terminal.id })}
       onClose={() => closeTerminal(terminal)}
@@ -702,7 +709,7 @@ export function ItemsMenuButton({ group }: { group: Group }) {
 export function ConnectionName({ connection }: { connection: Group['connection'] }) {
   return (
     <span className="connection-name">
-      <span className="status-dot" role="img" aria-label={statusText(connection)} data-status={connection.status} />
+      <span className="status-dot" role="img" aria-label={statusText(connection)} data-status={connection.status} data-failed={failed(connection) ? '' : undefined} />
       <span className="connection-label">{connection.label}</span>
       {hasCurrent(connection.id) && (
         <span className="connection-alert" role="img" aria-label="Error">
@@ -730,6 +737,7 @@ export function ConnectionChips({ current }: { current?: string }) {
             data-kind="connection"
             data-id={id}
             data-status={connection.status}
+            data-failed={failed(connection) ? '' : undefined}
             {...orderable('connections', id, {
               connectionId: id,
               actions: menuGroups(

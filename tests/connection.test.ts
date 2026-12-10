@@ -72,7 +72,7 @@ test('a connection retains its controller and terminal ownership across transpor
     assert.equal(sessions.get(id), controller);
     assert.equal(controller.terminals.get(terminal.info.id), terminal);
     assert.equal(terminal.info.status, 'closed');
-    await controller.connect(false);
+    await Promise.all([controller.connect(false), controller.connect(false)]);
     assert.equal(attempts.length, 2);
     assert.notEqual(attempts[0], attempts[1]);
     assert.equal(sessions.get(id), controller);

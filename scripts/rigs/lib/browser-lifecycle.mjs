@@ -53,21 +53,23 @@ export async function testDisconnectCleanup(app, id, url) {
 }
 
 export async function testTransportDiagnostics(app, serverPid) {
-  const { page, state, api } = app;
+  const { page, state, api, waitState } = app;
   const children = async pid => (await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8').catch(() => '')).trim().split(/\s+/).filter(Boolean);
   const before = new Set(await children(serverPid));
   const id = await api('connect', { profileId: 'other' });
   await expect.poll(async () => (await state()).connections.find(c => c.id === id)?.status).toBe('connected');
   const peers = (await children(serverPid)).filter(pid => !before.has(pid));
   assert.equal(peers.length, 1);
-  const terminal = (await state()).terminals.find(t => t.connectionId === id).id;
+  const { id: terminal, attempt } = (await state()).terminals.find(t => t.connectionId === id);
   await page.evaluate(({ terminal, id }) => {
     window.rigDiagnostics = []; window.rigTerminal = '';
     window.rigDiagnosticsOff = window.bartizan.onEvent(event => {
-      if (event.type === 'errors') window.rigDiagnostics = event.log.history.filter(entry => entry.source === 'ssh' && entry.connectionId === id).map(entry => entry.message);
+      if (event.type === 'errors') window.rigDiagnostics = event.log.history.filter(entry => entry.source === 'ssh' && entry.connectionId === id).map(({ message, count }) => ({ message, count }));
       if (event.type === 'data' && event.id === terminal) window.rigTerminal += event.data;
     });
   }, { terminal, id });
+  await api('input', terminal, "printf 'BEFORE_%s\\n' DROP\n");
+  await expect.poll(() => page.evaluate(() => window.rigTerminal)).toContain('BEFORE_DROP');
   const { createServer } = await import('node:net');
   const listener = createServer();
   await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
@@ -87,14 +89,28 @@ export async function testTransportDiagnostics(app, serverPid) {
     try { process.kill(Number(pid), 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
   };
   await stopPeer(peers[0]);
-  await expect.poll(async () => (await state()).connections.find(c => c.id === id)?.status).toBe('closed');
-  await expect.poll(() => page.evaluate(() => window.rigDiagnostics.length)).toBe(1);
-  const message = await page.evaluate(() => { window.rigDiagnosticsOff(); return window.rigDiagnostics[0]; });
-  assert.ok(message.length <= 4200);
-  assert.ok(message.split('\n').length <= 4);
-  assert.match(message, /closed|reset|Broken pipe|fatal/i);
+  const dropped = await waitState(s => s.connections.some(c => c.id === id && c.status === 'closed' && c.failure), 'failed SSH master');
+  const summary = dropped.connections.find(c => c.id === id).failure;
+  assert.equal(dropped.terminals.find(t => t.id === terminal).failure, undefined);
+  assert.ok(summary.length <= 128);
+  const diagnostics = () => page.evaluate(() => window.rigDiagnostics);
+  await expect.poll(async () => (await diagnostics()).length).toBe(1);
+  const log = await diagnostics();
+  assert.equal(log[0].count, 1);
+  assert.ok(log[0].message.length <= 4096);
+  assert.ok(log[0].message.split('\n').length <= 4);
+  assert.match(log[0].message, /closed|reset|Broken pipe|fatal/i);
+  const reconnects = await page.evaluate(id => Promise.all([window.bartizan.reconnect(id), window.bartizan.reconnect(id)]), id);
+  assert.deepEqual(reconnects, [id, id]);
+  const resumed = await waitState(s => s.terminals.some(t => t.id === terminal && t.status === 'connected' && t.attempt !== attempt), 'terminal to resume after transport loss');
+  assert.equal(resumed.connections.find(c => c.id === id).failure, undefined);
+  assert.deepEqual(resumed.terminals.filter(t => t.connectionId === id).map(t => t.id), [terminal]);
+  await api('input', terminal, "printf 'AFTER_%s\\n' DROP\n");
+  await expect.poll(() => page.evaluate(() => window.rigTerminal)).toMatch(/BEFORE_DROP[\s\S]*AFTER_DROP/);
+  await api('disconnect', id);
+  assert.deepEqual(await page.evaluate(() => { window.rigDiagnosticsOff(); return window.rigDiagnostics; }), log);
   await api('removeConnection', id);
-  console.log('Browser request failures stay out of application alerts and terminals; transport loss reports one bounded diagnostic.');
+  console.log('Browser request failures stay out of Errors. Transport loss logs once and retry restores the same terminal.');
 }
 
 export async function testAuthenticationTransportLoss(app) {

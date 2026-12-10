@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { API, Connection, RemoteProcess } from '../shared';
-import { api, store, select, connectionOf, endpoint, statusText, onFocusRequest, dialogOpen } from './store';
+import { api, store, select, connectionOf, endpoint, statusText, failed, onFocusRequest, dialogOpen } from './store';
 import { pageName } from './chrome';
 
 type ConnectionDetails = Awaited<ReturnType<API['details']>>;
@@ -64,7 +64,7 @@ function DetailsPage({ connection }: { connection: Connection }) {
       <section aria-labelledby="connection-title">
         <h3 id="connection-title">Connection</h3>
         <dl className="details-list">
-          <div className="details-row"><dt>Status</dt><dd className="details-status"><span className="status-dot" data-status={connection.status} aria-hidden="true" />{statusText(connection)}</dd></div>
+          <div className="details-row"><dt>Status</dt><dd className="details-status" data-failed={failed(connection) ? '' : undefined}><span className="status-dot" data-status={connection.status} data-failed={failed(connection) ? '' : undefined} aria-hidden="true" />{statusText(connection)}</dd></div>
           <div className="details-row"><dt>Host</dt><dd className="mono">{endpoint(connection)}</dd></div>
           {info && <InfoRows fields={rows} info={info.status === connection.status ? info : { ...info, duration: undefined, received: undefined, sent: undefined }} />}
         </dl>

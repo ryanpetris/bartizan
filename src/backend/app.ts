@@ -55,7 +55,9 @@ export async function createBackend(options: BackendOptions) {
   };
   const askpass = new Askpass(changed, changed, (message, id) => reportError('credentials', message, id));
 
-  const sessions = new Sessions(join(options.directory, 'ssh'), askpass, options.helper, changed, (id, data) => { sessions.sent(id, data.length); send({ type: 'data', id, data }); }, (message, id, label) => reportError('ssh', message, id, label), configuration);
+  const sessions = new Sessions(join(options.directory, 'ssh'), askpass, options.helper, changed,
+    (id, data) => { sessions.sent(id, data.length); send({ type: 'data', id, data }); },
+    (message, connectionId, label) => errors.setCurrent(`ssh:${connectionId}`, message === undefined ? undefined : { source: 'ssh', message, connectionId, label }), configuration);
   sessions.messages.listen(event => send({ type: 'helper', ...event }));
   let closed = false;
   let connecting = Promise.resolve();
@@ -167,8 +169,7 @@ export async function createBackend(options: BackendOptions) {
   handle('remove-connection', (id: unknown) => serialize(() => sessions.remove(z.string().parse(id))));
   handle('reconnect', (id: unknown) => serialize(async () => {
     const entry = sessions.entries.get(z.string().parse(id)); if (!entry) throw new Error('Unknown connection');
-    if (entry.info.status !== 'closed') throw new Error('Disconnect before reconnecting');
-    await entry.connect(false);
+    if (entry.info.status !== 'connecting') await entry.connect(false);
     return entry.info.id;
   }));
   handle('helper-message', (id: unknown, message: unknown) => sessions.messages.send(z.string().parse(id), z.object({ type: z.literal('sessions.refresh') }).parse(message)));

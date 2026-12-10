@@ -12,6 +12,7 @@ import { withDirectory, startSshd, sshProfile, waitFor, chooseOption } from './l
 import { checkFontLoading } from './lib/font-loading.mjs';
 import { checkTerminalPaste, largePaste, pasteIntoTerminal } from './lib/terminal-input.mjs';
 import { checkWebAssets } from './lib/web-assets.mjs';
+import { checkTerminalRecovery } from './lib/terminal-recovery.mjs';
 
 async function checkDelayedProfilePreviews(page) {
   await page.locator('.connect').getByRole('button', { name: 'New Profile', exact: true }).click();
@@ -368,7 +369,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
     await fullscreen.click();
     await expect(page.locator('html')).toHaveAttribute('data-fullscreen', 'content');
     assert.equal(await page.evaluate(() => !!document.fullscreenElement), true);
-    await expect(page.getByRole('status')).toHaveText('Press F11 to exit fullscreen');
+    await expect(page.getByRole('status').and(page.locator('.fullscreen-hint'))).toHaveText('Press F11 to exit fullscreen');
     await page.waitForTimeout(4200);
     await expect(page.locator('.fullscreen-hint')).toHaveCount(0);
     await expect(fullscreen).toBeHidden();
@@ -436,6 +437,10 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await expect(page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea')).toBeFocused();
   await api('disconnect', connection);
   await page.waitForFunction(() => window.rigState.connections[0].status === 'closed');
+  await checkTerminalRecovery({
+    page, api, state: () => page.evaluate(() => window.rigState), config, sshd,
+    sizes: [[desktopSize.width, desktopSize.height], [390, 650], [360, 600]], resize: (width, height) => page.setViewportSize({ width, height }), holdReply: true,
+  });
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-appearance', await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   assert.deepEqual(errors, []);

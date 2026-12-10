@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { browserSessionName } from '../shared';
 import { Icon, IconButton, colorStyle } from './ui';
-import { api, run, store, select, showConnect, connectionOf, terminalName, activeTab, sessionColor, statusText, reconnect, vncName } from './store';
+import { api, run, store, select, showConnect, connectionOf, terminalName, activeTab, sessionColor, statusText, failed, reconnect, reconnectTerminal, terminalState, vncName } from './store';
 import { reconnectVnc, vncStatus } from './vnc';
 import { openSettings } from './settings';
 import { openMenu } from './menu';
@@ -10,7 +10,10 @@ import { faviconOf, dropFavicon } from './tab-state';
 
 /** What each page that belongs to no connection's items is called, in the bar over the view and on the page itself. */
 export const pageName = { connect: 'Connect', remote: 'Remote Sessions', details: 'Connection Details' } as const;
-/** What is in view: the selected terminal, VNC tab or browser session, the connection that owns it, and the item whose status describes it. */
+/**
+ * What is in view: the selected terminal, VNC tab or browser session, the connection that owns it, and the item whose
+ * status describes it, which is the connection while that is connecting or has failed.
+ */
 export function viewContext() {
   const selection = store.selection;
   const terminal =
@@ -32,8 +35,8 @@ export function viewContext() {
         : selection?.kind === 'connect'
           ? pageName.connect
           : '';
-  const item = terminal ?? (vnc && { status: vncStatus(vnc), exitCode: vnc.exitCode });
-  const source = owner?.status === 'connecting' || !item ? owner : item;
+  const item = terminal ? terminalState(terminal) : vnc && { status: vncStatus(vnc), exitCode: vnc.exitCode };
+  const source = owner && (owner.status === 'connecting' || failed(owner)) || !item ? owner : item;
   return { terminal, vnc, workspace, owner, name, source };
 }
 export function Brand() {
@@ -82,7 +85,7 @@ export function ContextTitle({ marker = true }: { marker?: boolean }) {
     <>
       {marker && (
         <span className="titlebar-marker" role="img" aria-label={source && statusText(source)} hidden={!owner} style={colorStyle(workspace && sessionColor(workspace))}>
-          {tab && favicon ? <img className="favicon" src={favicon} alt="" draggable={false} onError={() => dropFavicon(tab.id)} /> : workspace ? <Icon name="window" /> : <span className="status-dot" data-status={source?.status} />}
+          {tab && favicon ? <img className="favicon" src={favicon} alt="" draggable={false} onError={() => dropFavicon(tab.id)} /> : workspace ? <Icon name="window" /> : <span className="status-dot" data-status={source?.status} data-failed={source && failed(source) ? '' : undefined} />}
         </span>
       )}
       <div className="titlebar-titles" hidden={!owner && !name}>
@@ -101,6 +104,7 @@ export function ContextTitle({ marker = true }: { marker?: boolean }) {
 /** Fullscreen, and reconnecting what has closed in view. */
 export function ContextActions() {
   const { terminal, vnc, owner } = viewContext();
+  const closedTerminal = terminal && terminalState(terminal).status === 'closed' ? terminal : undefined;
   return (
     <div className="titlebar-actions">
       <FullscreenButton />
@@ -113,8 +117,8 @@ export function ContextActions() {
       <IconButton
         icon="reload"
         label="Reconnect Terminal"
-        hidden={terminal?.status !== 'closed' || owner?.status !== 'connected'}
-        onClick={() => terminal && void run('session', api.reconnectTerminal(terminal.id), terminal.connectionId)}
+        hidden={!closedTerminal || owner?.status !== 'connected'}
+        onClick={() => closedTerminal && reconnectTerminal(closedTerminal)}
       />
       <IconButton
         icon="reload"

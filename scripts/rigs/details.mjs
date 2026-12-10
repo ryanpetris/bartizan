@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withDirectory, startSshd, sshProfile, launch } from './lib/harness.mjs';
+import { checkTerminalRecovery } from './lib/terminal-recovery.mjs';
 
 await withDirectory('details', async (directory, cleanup) => {
   const sshd = await startSshd(directory); cleanup(sshd.stop);
@@ -74,6 +75,13 @@ await withDirectory('details', async (directory, cleanup) => {
   await waitState(s => s.connections[0]?.status === 'connected');
   await expect(details.locator('.details-status')).toHaveText('Connected');
   await expect(details.locator('.process-row')).toHaveCount(0);
+  await checkTerminalRecovery({
+    page, api, state: app.state, config, sshd, sizes: [[1250, 820], [800, 500]],
+    resize: async (width, height) => {
+      await application.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setSize(width, height), [width, height]);
+      await page.waitForFunction(([width, height]) => innerWidth === width && innerHeight === height, [width, height]);
+    },
+  });
   assert.deepEqual(app.errors, []);
-  console.log('Connection details stay pinned across themes, empty sessions and reconnects.');
+  console.log('Connection details stay pinned across themes, empty sessions and reconnects, and terminals show and recover from failed and closed connections.');
 });

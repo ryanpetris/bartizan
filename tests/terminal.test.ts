@@ -94,6 +94,7 @@ test('reconnect errors append red terminal output without clearing history', () 
   terminal.reconnectOnConnect = true;
   terminal.failure('Session not found');
   assert.equal(terminal.info.status, 'closed');
+  assert.equal(terminal.info.failure, 'Session not found');
   assert.equal(terminal.reconnectOnConnect, false);
   assert.match(chunks.join(''), /\x1b\[31mSession not found\x1b\[0m\r\n$/);
   assert.doesNotMatch(chunks.join(''), /\x1b\[(?:2|3)J|\x1bc/);

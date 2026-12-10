@@ -17,7 +17,7 @@ export class Sessions {
   /** Clients receiving terminal output, each acknowledging what it has processed. */
   private clients = new Set<string>();
   constructor(private directory: string, private askpass: Askpass, private askpassHelper: string, private changed: () => void,
-    private data: (id: string, chunk: string) => void, private diagnostic: (message: string, connectionId: string, label: string) => void,
+    private data: (id: string, chunk: string) => void, private sshFailure: (message: string | undefined, connectionId: string, label: string) => void,
     private configuration: Configuration) { mkdirSync(directory, { recursive: true, mode: 0o700 }); }
   get(id: string) {
     const connection = this.entries.get(id);
@@ -75,7 +75,7 @@ export class Sessions {
     const created = !connection;
     if (!connection) {
       connection = new ConnectionController(id, overrides, profileId, this.configuration, this.directory, this.askpass, this.askpassHelper,
-        this.changed, this.data, this.diagnostic, message => this.messages.publish(id, message), this.terminals);
+        this.changed, this.data, this.sshFailure, message => this.messages.publish(id, message), this.terminals);
       connection.chosen = Boolean(target);
       this.entries.set(id, connection);
       this.added?.(connection);
