@@ -14,7 +14,7 @@ export function sshArgs(spec: Spec, knownHosts: string, socksPort?: number, host
   option('GlobalKnownHostsFile', 'none'); option('UpdateHostKeys', false); option('CheckHostIP', false);
   option('StrictHostKeyChecking', pinned || spec.host_keys?.policy === 'strict' ? 'yes' : spec.host_keys?.policy ?? 'ask');
   if (pinned) {
-    option('KnownHostsCommand', `${quoteArgument(hostKeyHelper)} %I %t %K`);
+    option('KnownHostsCommand', `${quoteArgument(hostKeyHelper)} %I %t %K %f`);
     option('VerifyHostKeyDNS', false);
   }
   option('PermitLocalCommand', false);

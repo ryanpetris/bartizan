@@ -1,11 +1,12 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash, X509Certificate } from 'node:crypto';
+import { X509Certificate } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer as httpServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { join } from 'node:path';
+import { WebSocketServer } from 'ws';
 import { launch, sshProfile, startSshd, waitFor, withDirectory } from './lib/harness.mjs';
 
 await withDirectory('tls', async (directory, cleanup) => {
@@ -37,10 +38,9 @@ await withDirectory('tls', async (directory, cleanup) => {
   };
   const fixture = await certificate('fixture'), dated = await certificate('dated'), named = await certificate('named');
   const secure = httpsServer(fixture, handler);
-  secure.on('upgrade', (request, socket) => {
-    const accept = createHash('sha1').update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
-    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
-    socket.write(Buffer.from([0x81, 2, 111, 107]));
+  new WebSocketServer({ server: secure }).on('connection', socket => {
+    socket.on('error', () => {});
+    socket.send('ok');
   });
   const port = await listen(secure), otherPort = await listen(httpsServer(fixture, handler)), crashPort = await listen(httpsServer(fixture, handler));
   const datedPort = await listen(httpsServer(dated, handler)), namedPort = await listen(httpsServer(named, handler));

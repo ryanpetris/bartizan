@@ -1,3 +1,4 @@
+import base64
 import io
 import os
 from pathlib import Path
@@ -8,6 +9,18 @@ from unittest.mock import patch
 
 from check_release_archive import check
 from version import resolve
+
+
+# GNU as and ld build this stripped Linux x86-64 ELF. Its entry point calls exit(0).
+LINUX_X86_64 = base64.b64decode(
+    "f0VMRgIBAQAAAAAAAAAAAAIAPgABAAAAeABAAAAAAABAAAAAAAAAAJgAAAAAAAAAAAAAAEAAOAAB"
+    "AEAAAwACAAEAAAAFAAAAAAAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAgQAAAAAAAACBAAAAAAAAAAAQ"
+    "AAAAAAAAuDwAAAAx/w8FAC5zaHN0cnRhYgAudGV4dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwAAAAEAAAAGAAAA"
+    "AAAAAHgAQAAAAAAAeAAAAAAAAAAJAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAD"
+    "AAAAAAAAAAAAAAAAAAAAAAAAAIEAAAAAAAAAEQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAA"
+    "AAA="
+)
 
 
 class PackagingTests(unittest.TestCase):
@@ -21,11 +34,10 @@ class PackagingTests(unittest.TestCase):
             with patch.dict(os.environ, BARTIZAN_VERSION=value), self.assertRaises(ValueError):
                 resolve()
 
-    def archive(self, path, extra=None, version=b"1.2.3\n", header=None, omit=None):
+    def archive(self, path, extra=None, version=b"1.2.3\n", executable=LINUX_X86_64, omit=None):
         prefix = "bartizan-1.2.3-linux-x64/"
-        elf = b"\x7fELF\x02\x01" + bytes(12) + b"\x3e\x00"
         with tarfile.open(path, "w:gz") as archive:
-            files = {"VERSION": version, "bartizan": header or elf,
+            files = {"VERSION": version, "bartizan": executable,
                      **{name: b"payload" for name in ("resources/app.asar", "chrome-sandbox", "LICENSE",
                                                     "bartizan.desktop", "bartizan.png", "AppRun")}}
             for name, data in files.items():
@@ -56,9 +68,21 @@ class PackagingTests(unittest.TestCase):
                 self.archive(path, extra=member)
                 with self.subTest(name=name), self.assertRaises(ValueError):
                     check(path, "1.2.3")
-            for args in ({"version": b"2.0.0"}, {"header": b"not ELF"}, {"omit": "resources/app.asar"}):
+            for args in ({"version": b"2.0.0"}, {"omit": "resources/app.asar"}):
                 self.archive(path, **args)
                 with self.subTest(args=args), self.assertRaises(ValueError):
+                    check(path, "1.2.3")
+
+    def test_archive_rejects_invalid_elf(self):
+        wrong_machine = LINUX_X86_64[:18] + b"\xb7\x00" + LINUX_X86_64[20:]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "release.tar.gz"
+            for name, executable in (("not ELF", b"not ELF"),
+                                     ("truncated file header", LINUX_X86_64[:20]),
+                                     ("truncated section headers", LINUX_X86_64[:-1]),
+                                     ("wrong architecture", wrong_machine)):
+                self.archive(path, executable=executable)
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Invalid archive member"):
                     check(path, "1.2.3")
 
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pinnedHostKey, publicKeyFingerprint, hostKeyPins } from '../src/core/host-keys';
@@ -16,12 +16,23 @@ test('pinned helper trusts only configured public keys and fails closed', () => 
     execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]);
     const [type, key] = readFileSync(`${file}.pub`, 'utf8').split(' ');
     const fingerprint = execFileSync('ssh-keygen', ['-lf', `${file}.pub`, '-E', 'sha256'], { encoding: 'utf8' }).split(' ')[1];
-    assert.equal(pinnedHostKey([wrong, fingerprint], ['HOSTNAME', type!, key!]), `* ${type} ${key}\n`);
-    assert.equal(pinnedHostKey([fingerprint], ['ORDER', 'NONE', 'NONE']), '');
-    assert.throws(() => pinnedHostKey([wrong], ['HOSTNAME', type!, key!]), /does not match/);
-    for (const args of [['HOSTNAME', type!, 'bad'], ['OTHER', type!, key!], ['HOSTNAME', 'ssh-rsa', key!], ['HOSTNAME', 'ssh-ed25519-cert-v01@openssh.com', key!]]) assert.throws(() => pinnedHostKey([fingerprint], args));
+    const other = join(directory, 'other');
+    execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', other]);
+    const [otherType, otherKey] = readFileSync(`${other}.pub`, 'utf8').split(' ');
+    const otherFingerprint = execFileSync('ssh-keygen', ['-lf', `${other}.pub`, '-E', 'sha256'], { encoding: 'utf8' }).split(' ')[1];
+    const ca = join(directory, 'ca');
+    execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', ca]);
+    execFileSync('ssh-keygen', ['-q', '-s', ca, '-I', 'test', '-h', '-n', 'example.invalid', `${file}.pub`]);
+    const [certType, certKey] = readFileSync(`${file}-cert.pub`, 'utf8').split(' ');
+    const certFingerprint = execFileSync('ssh-keygen', ['-lf', `${file}-cert.pub`, '-E', 'sha256'], { encoding: 'utf8' }).split(' ')[1];
+    assert.equal(pinnedHostKey([wrong, fingerprint], ['HOSTNAME', type!, key!, fingerprint!]), `* ${type} ${key}\n`);
+    assert.equal(pinnedHostKey([fingerprint], ['ORDER', 'NONE', 'NONE', 'NONE']), '');
+    assert.throws(() => pinnedHostKey([wrong], ['HOSTNAME', type!, key!, fingerprint!]), /does not match/);
+    assert.throws(() => pinnedHostKey([fingerprint], ['HOSTNAME', otherType!, otherKey!, otherFingerprint!]), /does not match/);
+    assert.throws(() => pinnedHostKey([fingerprint], ['HOSTNAME', certType!, certKey!, certFingerprint!]));
+    for (const args of [['HOSTNAME', type!, key!], ['HOSTNAME', type!, 'b*d!', fingerprint!], ['OTHER', type!, key!, fingerprint!]]) assert.throws(() => pinnedHostKey([fingerprint], args));
     for (const pins of [[], null, ['MD5:aa']]) assert.throws(() => pinnedHostKey(pins, ['ORDER']));
-    const failed = spawnSync(process.execPath, ['--import', 'tsx', resolve('src/main/host-key-helper.ts'), 'HOSTNAME', type!, key!], { env: { ...process.env, BARTIZAN_HOST_KEY_PINS: JSON.stringify([wrong]) }, encoding: 'utf8' });
+    const failed = spawnSync(process.execPath, ['--import', 'tsx', resolve('src/main/host-key-helper.ts'), 'HOSTNAME', type!, key!, fingerprint!], { env: { ...process.env, BARTIZAN_HOST_KEY_PINS: JSON.stringify([wrong]) }, encoding: 'utf8' });
     assert.equal(failed.status, 1); assert.equal(failed.stdout, ''); assert.match(failed.stderr, /does not match/);
   } finally { rmSync(directory, { recursive: true }); }
 });
@@ -41,7 +52,7 @@ test('pins merge from defaults and override every permissive host trust policy',
       assert.match(effective, /^userknownhostsfile none$/m);
       assert.match(effective, /^globalknownhostsfile none$/m);
       assert.match(effective, /^verifyhostkeydns false$/m);
-      assert.match(effective, /^knownhostscommand .*helper.*%I %t %K$/m);
+      assert.match(effective, /^knownhostscommand .*helper.*%I %t %K %f$/m);
     }
     assert.equal(sshArgs({ host: 'example.invalid', host_keys: { fingerprints: [] } }, '/tmp/trust').some(arg => arg.startsWith('KnownHostsCommand=')), false);
     for (const fingerprint of ['SHA256:short', wrong + '=', wrong.slice(0, -1) + 'B', 'MD5:00', wrong + '\n']) assert.equal(specSchema.safeParse({ host_keys: { fingerprints: [fingerprint] } }).success, false);
@@ -61,7 +72,7 @@ test('public key pins preserve SSH fingerprints across key types and reject malf
       assert.equal(publicKeyFingerprint(`\t${type}\t${encoded} another comment `), fingerprint);
       const pins = hostKeyPins({ fingerprints: [wrong, fingerprint], public_keys: [publicKey] });
       assert.deepEqual(pins, [wrong, fingerprint]);
-      assert.equal(pinnedHostKey(pins, ['HOSTNAME', type!, encoded!]), `* ${type} ${encoded}\n`);
+      assert.equal(pinnedHostKey(pins, ['HOSTNAME', type!, encoded!, fingerprint]), `* ${type} ${encoded}\n`);
       for (const policy of ['ask', 'strict', 'accept-new', 'off'] as const) {
         assert.ok(sshArgs({ host: 'example.invalid', host_keys: { policy, public_keys: [publicKey] } }, '/tmp/trust').includes('StrictHostKeyChecking=yes'));
       }
@@ -82,5 +93,56 @@ test('public key pins preserve SSH fingerprints across key types and reject malf
       assert.deepEqual(hostKeyPins(cleared.host_keys), []);
       assert.equal(sshArgs(cleared, '/tmp/trust').some(arg => arg.startsWith('KnownHostsCommand=')), false);
     }
+  } finally { rmSync(directory, { recursive: true }); }
+});
+
+test('more than 64 public keys validate once per key material across loads, previews, and SSH args', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'bartizan-key-cache-'));
+  try {
+    const keys = Array.from({ length: 66 }, (_, index) => {
+      const keyFile = join(directory, `host-${index}`);
+      execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', keyFile]);
+      return readFileSync(`${keyFile}.pub`, 'utf8').trim();
+    });
+    const config = join(directory, 'config.yaml');
+    const bin = join(directory, 'bin'), count = join(directory, 'calls');
+    mkdirSync(bin);
+    const wrapper = join(bin, 'ssh-keygen');
+    writeFileSync(wrapper, '#!/bin/sh\nprintf x >> "$COUNT_FILE"\nexec "$REAL_SSH_KEYGEN" "$@"\n');
+    chmodSync(wrapper, 0o755);
+    const script = `import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { loadCatalog, resolveSpec, specSchema } from './src/core/config.ts';
+import { sshArgs } from './src/core/ssh.ts';
+const keys = ${JSON.stringify(keys)};
+const config = ${JSON.stringify(config)};
+const count = () => readFileSync(${JSON.stringify(count)}, 'utf8').length;
+const exercise = () => {
+  writeFileSync(config, JSON.stringify({ version: 1, defaults: { host_keys: { public_keys: keys.slice(0, 65) } }, profiles: { example: { host: 'example.invalid' } } }));
+  const catalog = loadCatalog(config);
+  for (let i = 0; i < 3; i++) {
+    const spec = resolveSpec(catalog, 'example', {});
+    sshArgs(spec, '/tmp/trust');
+    specSchema.parse({ host_keys: { public_keys: keys.slice(0, 65) } });
+  }
+};
+exercise();
+assert.equal(count(), 65);
+exercise();
+assert.equal(count(), 65);
+keys[0] = keys[65];
+exercise();
+assert.equal(count(), 66);
+keys[0] = keys[0].split(' ').slice(0, 2).join(' ') + ' edited comment';
+exercise();
+assert.equal(count(), 66);
+assert.equal(specSchema.safeParse({ host_keys: { public_keys: ['ssh-ed25519 AAAA'] } }).success, false);
+assert.equal(specSchema.safeParse({ host_keys: { public_keys: ['ssh-ed25519 AAAA'] } }).success, false);
+assert.equal(count(), 68);`;
+    const real = execFileSync('sh', ['-c', 'command -v ssh-keygen'], { encoding: 'utf8' }).trim();
+    const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
+      cwd: resolve('.'), env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, COUNT_FILE: count, REAL_SSH_KEYGEN: real }, encoding: 'utf8',
+    });
+    assert.equal(run.status, 0, run.stderr);
   } finally { rmSync(directory, { recursive: true }); }
 });

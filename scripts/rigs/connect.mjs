@@ -40,6 +40,35 @@ await withDirectory('connect', async (directory, cleanup) => {
   const nothingOpen = page.getByRole('region', { name: 'Nothing Open', exact: true });
   await recordOutput();
 
+  const connectWithPin = async publicKey => {
+    const key = (await readFile(publicKey, 'utf8')).trim();
+    await writeFile(config, `${source}    host_keys:\n      policy: ask\n      public_keys: [${JSON.stringify(key)}]\n`);
+    await api('reloadConfig');
+    return api('connect', { profileId: 'loopback' });
+  };
+  await page.evaluate(() => {
+    window.rigSawPinPrompt = false;
+    window.rigStopWatchingPins = window.bartizan.onEvent(event => {
+      if (event.type === 'state' && event.state.challenges.length) window.rigSawPinPrompt = true;
+    });
+  });
+  const matched = await connectWithPin(sshd.hostKey);
+  await waitState(s => s.terminals.some(t => t.connectionId === matched && t.status === 'connected'), 'connection with a matching host key pin');
+  await api('disconnect', matched);
+  await api('removeConnection', matched);
+
+  const mismatched = await connectWithPin(`${sshd.identity}.pub`);
+  const refused = await waitState(s => s.challenges.length || s.connections.some(c => c.id === mismatched && c.status === 'closed'), 'mismatching host key pin to be refused');
+  assert.equal(refused.connections.find(c => c.id === mismatched)?.exitCode, 255);
+  const refusedTerminal = refused.terminals.find(t => t.connectionId === mismatched);
+  await waitFor(async () => /fingerprint does not match configured pins/.test(await output(refusedTerminal.id)), 'host key mismatch diagnostic');
+  assert.equal(await page.evaluate(() => { window.rigStopWatchingPins(); return window.rigSawPinPrompt; }), false);
+  await api('removeConnection', mismatched);
+  await assert.rejects(readFile(join(directory, 'state', 'ssh', 'known_hosts')), { code: 'ENOENT' });
+  await writeFile(config, source);
+  await api('reloadConfig');
+  console.log('A matching public host key pin connects. A mismatch fails without prompting, and neither writes known_hosts.');
+
   // The home page has no panel and no controls; New Connection shows Connect over every profile.
   await expect(page.locator('.home-view')).toBeVisible();
   await expect(page.locator('.home-view').getByRole('button')).toHaveCount(0);

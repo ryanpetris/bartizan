@@ -1,7 +1,11 @@
 """Check a Linux release archive before native packaging and print its timestamp."""
 import argparse
 from pathlib import PurePosixPath
+import shutil
 import tarfile
+import tempfile
+
+from check_elf import check_x86_64
 
 
 def check(path, version):
@@ -30,13 +34,17 @@ def check(path, version):
             raise ValueError("Archive version does not match BARTIZAN_VERSION")
         if not binary or not binary.isfile() or not binary.mode & 0o111:
             raise ValueError("Archive must contain the application executable")
-        header = archive.extractfile(binary).read(20)
-        if header[:6] != b"\x7fELF\x02\x01" or header[18:20] != b"\x3e\x00":
-            raise ValueError("Distribution archives require Linux x86-64 executables")
         for file in ("resources/app.asar", "chrome-sandbox", "LICENSE", "bartizan.desktop", "bartizan.png", "AppRun"):
             member = members.get(prefix + file)
             if not member or not member.isfile():
                 raise ValueError(f"Missing payload file: {file}")
+        with tempfile.NamedTemporaryFile() as executable, archive.extractfile(binary) as source:
+            shutil.copyfileobj(source, executable)
+            executable.flush()
+            try:
+                check_x86_64(executable.name)
+            except ValueError as error:
+                raise ValueError(f"Invalid archive member {binary.name}: {error}") from error
         return int(metadata.mtime)
 
 

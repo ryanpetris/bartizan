@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from check_elf import check_x86_64, readelf
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--debian", action="store_true")
 parser.add_argument("--version", required=True)
@@ -12,7 +14,8 @@ args = parser.parse_args()
 listing = ["dpkg-query", "-L", "bartizan"] if args.debian else ["pacman", "-Qlq", "bartizan"]
 files = [Path(line) for line in subprocess.check_output(listing, text=True).splitlines()]
 root = Path("/opt/bartizan")
-if Path("/usr/bin/bartizan").resolve() != root / "bartizan":
+binary = root / "bartizan"
+if Path("/usr/bin/bartizan").resolve() != binary:
     raise SystemExit("Launcher must use /opt/bartizan")
 required = [root / name for name in ("LICENSE", "VERSION", "resources/app.asar", "chrome-sandbox")]
 required += [Path("/usr/share/applications/bartizan.desktop"),
@@ -25,11 +28,15 @@ if (root / "chrome-sandbox").stat().st_mode & 0o7777 != 0o4755:
     raise SystemExit("Electron sandbox helper must have mode 4755")
 if (root / "VERSION").read_text().strip() != args.version:
     raise SystemExit("Unexpected payload version")
+try:
+    check_x86_64(binary)
+except (OSError, ValueError) as error:
+    raise SystemExit(str(error)) from None
 subprocess.run(["ssh", "-V"], check=True)
-subprocess.run([str(root / "bartizan"), str(Path("scripts/check-pty.cjs").resolve()),
+subprocess.run([str(binary), str(Path("scripts/check-pty.cjs").resolve()),
                 str(root / "resources/app.asar"), args.version],
                env=dict(os.environ, ELECTRON_RUN_AS_NODE="1"), check=True)
-subprocess.run([str(root / "bartizan"), "-e", """
+subprocess.run([str(binary), "-e", """
 const fs = require('node:fs');
 const root = process.argv[1] + '/out/renderer/licenses/novnc/';
 for (const file of ['LICENSE.txt', 'AUTHORS', 'docs/LICENSE.MPL-2.0', 'docs/LICENSE.BSD-2-Clause',
@@ -48,13 +55,15 @@ for path in files:
     if not path.is_file() or path.is_symlink():
         continue
     with path.open("rb") as stream:
-        header = stream.read(20)
-    if not header.startswith(b"\x7fELF"):
-        continue
-    if header[4:6] != b"\x02\x01" or header[18:20] != b"\x3e\x00":
-        raise SystemExit(f"Unexpected ELF architecture: {path}")
-    if "(NEEDED)" not in subprocess.check_output(["readelf", "-d", str(path)], text=True):
-        continue
+        if stream.read(4) != b"\x7fELF":
+            continue
+    try:
+        if path != binary:
+            check_x86_64(path)
+        if "(NEEDED)" not in readelf(path, "-d"):
+            continue
+    except (OSError, ValueError) as error:
+        raise SystemExit(str(error)) from None
     linked = subprocess.run(["ldd", str(path)], capture_output=True, text=True, check=True)
     if "not found" in linked.stdout + linked.stderr:
         raise SystemExit(f"Unresolved libraries for {path}:\n{linked.stdout}{linked.stderr}")

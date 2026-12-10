@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { checkWebAssets } from './rigs/lib/web-assets.mjs';
 
 const directory = await mkdtemp(join(tmpdir(), 'bartizan-serve-'));
 const server = spawn(process.argv[2], ['serve', '--port', '0'], {
@@ -22,13 +23,7 @@ try {
     assert.ok(Date.now() < deadline, log || 'Server startup timed out');
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  const response = await fetch(url);
-  assert.equal(response.status, 200);
-  const html = await response.text();
-  assert.match(html, /script-src 'self';/);
-  const assets = [...html.matchAll(/(?:src|href)="(\.\/assets\/[^\"]+)"/g)].map(match => match[1]);
-  assert.ok(assets.some(asset => asset.endsWith('.js')) && assets.some(asset => asset.endsWith('.css')));
-  for (const asset of assets) assert.equal((await fetch(new URL(asset, url))).status, 200, asset);
+  await checkWebAssets(url);
   for (const path of ['/server.cjs', '/main.cjs', '/preload/preload.cjs', '/assets/../../main/main.cjs', '/package.json']) {
     assert.equal((await fetch(url + path)).status, 404, path);
   }

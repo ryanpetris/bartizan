@@ -1,8 +1,8 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { join, resolve, sep, extname } from 'node:path';
+import { join, posix, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
-import { isIP } from 'node:net';
+import serveStatic from 'serve-static';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createBackend } from '../backend/app';
 import { dispatch, maxRequestBytes } from '../transport';
@@ -14,6 +14,17 @@ export async function serve(args: string[], dataDirectory?: string) {
   const address = await bindAddress(options.host);
   await confirmRemote(options.host, address, options.allowRemote);
   const directory = dataDirectory ?? process.env.BARTIZAN_DATA_DIR ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'bartizan');
+  const renderer = resolve(__dirname, '../renderer');
+  const index = Buffer.from((await readFile(join(renderer, 'index.html'), 'utf8')).replace("connect-src 'none'", "connect-src 'self' ws: wss:"));
+  const notices = join(renderer, 'licenses') + sep;
+  const assets = serveStatic(renderer, {
+    index: false, redirect: false, cacheControl: false,
+    // ASAR stats provide file sizes but not reliable modification times.
+    etag: false, lastModified: false,
+    setHeaders(response, file) {
+      if (file.startsWith(notices)) response.setHeader('Content-Type', 'text/plain; charset=UTF-8');
+    },
+  });
   const clients = new WebSocketServer({ noServer: true, maxPayload: maxRequestBytes, perMessageDeflate: false });
   const owners = new WeakMap<WebSocket, string>();
   const limit = 8 * 1024 * 1024;
@@ -33,20 +44,24 @@ export async function serve(args: string[], dataDirectory?: string) {
     try { const name = new URL(`http://${host}`).hostname.replace(/^\[|\]$/g, ''); return name === 'localhost' || isLoopback(name); }
     catch { return false; }
   };
-  const renderer = resolve(__dirname, '../renderer');
-  const mime: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
-  const server = createServer(async (request, response) => {
+  const server = createServer((request, response) => {
+    if (!allowedHost(request.headers.host)) { response.writeHead(403).end(); return; }
+    if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(405, { Allow: 'GET, HEAD' }).end(); return; }
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Cache-Control', 'no-cache');
+    let path: string;
     try {
-      if (!allowedHost(request.headers.host)) { response.writeHead(403).end(); return; }
-      if (request.method !== 'GET' && request.method !== 'HEAD') { response.writeHead(405).end(); return; }
-      const path = decodeURIComponent(new URL(request.url!, 'http://localhost').pathname);
-      const file = resolve(renderer, '.' + (path === '/' ? '/index.html' : path));
-      if (!file.startsWith(renderer + sep) || !mime[extname(file)]) { response.writeHead(404).end(); return; }
-      let body = await readFile(file);
-      if (extname(file) === '.html') body = Buffer.from(body.toString().replace("connect-src 'none'", "connect-src 'self' ws: wss:"));
-      response.writeHead(200, { 'Content-Type': mime[extname(file)], 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache' });
-      response.end(request.method === 'HEAD' ? undefined : body);
-    } catch { response.writeHead(404).end(); }
+      path = posix.resolve('/', decodeURIComponent(new URL(request.url!, 'http://localhost').pathname));
+    } catch { response.writeHead(404).end(); return; }
+    if (path === '/' || path.toLowerCase() === '/index.html') {
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=UTF-8', 'Content-Length': index.length });
+      response.end(request.method === 'HEAD' ? undefined : index);
+      return;
+    }
+    assets(request, response, error => {
+      if (response.headersSent) response.destroy(error);
+      else response.writeHead(error?.statusCode ?? 404, { 'Content-Length': 0 }).end();
+    });
   });
   server.on('upgrade', (request, socket, head) => {
     // Same-origin checks prevent other websites from driving a local server; they are not authentication.

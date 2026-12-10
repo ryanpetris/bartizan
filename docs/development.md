@@ -108,6 +108,8 @@ Electron Builder writes `release/mac-arm64/Bartizan.app` and a `bartizan-<versio
 
 `BARTIZAN_VERSION` supplies a strict `X.Y.Z` application version, defaulting to `0.0.0`, without editing either package manifest. `SOURCE_DATE_EPOCH` defaults to the current commit's timestamp. `make check` runs type, unit and packaging validation tests. `make clean` clears generated build output.
 
+`make check` and Linux packaging validation use GNU `readelf` or LLVM `llvm-readelf` to inspect ELF binaries. These are developer and packaging tools, not runtime dependencies of the installed application. The packaging test suite includes a compact compiled Linux x86-64 ELF fixture and runs its checks on each development host. On Linux, install GNU `binutils` for `readelf` (or LLVM for `llvm-readelf`). On macOS, run `brew install x86_64-linux-gnu-binutils` (whose prefixed `x86_64-linux-gnu-readelf` binary is discovered automatically) or `brew install llvm` and add `$(brew --prefix llvm)/bin` to `PATH`.
+
 ## Releases
 
 The [release workflow](../.github/workflows/release.yml) validates `vX.Y.Z` tags and passes the version and commit timestamp to each build. Linux portable packages feed Arch and distribution-specific Debian 13, Ubuntu 24.04 and Ubuntu 26.04 package jobs. CI runs type checks and unit tests. Package checks cover archive boundaries, installation, reinstall and removal, system libraries and native PTY operations. Browser and desktop rigs run locally, outside CI. The Apple Silicon job checks PTY operations under Node and packaged Electron, plus the packaged `serve` command. The repository's package version is `0.0.0`.

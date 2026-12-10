@@ -11,6 +11,7 @@ import { tabToResults } from './lib/profile-launch.mjs';
 import { withDirectory, startSshd, sshProfile, waitFor } from './lib/harness.mjs';
 import { checkFontLoading } from './lib/font-loading.mjs';
 import { checkTerminalPaste, largePaste, pasteIntoTerminal } from './lib/terminal-input.mjs';
+import { checkWebAssets } from './lib/web-assets.mjs';
 
 for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`, async (directory, cleanup) => {
   const executable = runtime === 'node' ? process.execPath : process.env.BARTIZAN_EXECUTABLE ?? electron;
@@ -28,6 +29,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   let log = ''; server.stdout.on('data', chunk => log += chunk); server.stderr.on('data', chunk => log += chunk);
   cleanup(async () => { if (server.exitCode === null) { const exited = new Promise(resolve => server.once('exit', resolve)); server.kill('SIGTERM'); await exited; } });
   const url = await waitFor(() => /Bartizan listening on (http:\/\/\S+)/.exec(log)?.[1], 'web server');
+  await checkWebAssets(url);
   assert.equal((await fetch(url + '/server.cjs')).status, 404);
   assert.equal(await new Promise((resolve, reject) => { get(url, { headers: { host: 'attacker.test' } }, response => { response.resume(); resolve(response.statusCode); }).on('error', reject); }), 403);
   const socketURL = url.replace('http:', 'ws:') + '/socket?client=' + '0'.repeat(32);
