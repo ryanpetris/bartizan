@@ -37,16 +37,19 @@ await withDirectory('order', async (directory, cleanup) => {
   await expect.poll(connectionOrder).toEqual([one, two]);
   await drag(titles(two), titles(one));
   await expect.poll(connectionOrder).toEqual([two, one]);
-  const connectionCommands = ['New Terminal', 'New Browser', 'New VNC', '-', 'Disconnect', 'Remove (disabled)', 'Connection Details', '-'];
-  await menu(rightClick(titles(one)), [...connectionCommands, 'Move Up', 'Move Down (disabled)']);
+  /** A connected connection's menu, around its Move commands as they are labelled. */
+  const connectionMenu = (...moves) => ['New Terminal', 'New Browser', 'New VNC…', '-', 'Visual Studio Code', '-', 'Connection Details', '-', ...moves, '-', 'Disconnect', 'Remove (disabled)'];
+  await menu(rightClick(titles(one)), connectionMenu('Move Up', 'Move Down (disabled)'));
   await choose('Move Up');
   await expect.poll(connectionOrder).toEqual([one, two]);
   // A menu a key opens takes the keyboard with no item highlighted, and the keys move past disabled items.
   const popup = await app.popup();
   const focusedItem = () => popup.evaluate(() => { const focused = document.activeElement; return focused?.matches('[role^="menuitem"]') ? focused.querySelector('.menu-label').textContent : focused?.getAttribute('role'); });
-  await menu(shiftF10(titles(one)), [...connectionCommands, 'Move Up (disabled)', 'Move Down']);
+  await menu(shiftF10(titles(one)), connectionMenu('Move Up (disabled)', 'Move Down'));
   await expect.poll(focusedItem).toBe('menu');
   await popup.keyboard.press('End');
+  assert.equal(await focusedItem(), 'Disconnect');
+  await popup.keyboard.press('ArrowUp');
   assert.equal(await focusedItem(), 'Move Down');
   await popup.keyboard.press('ArrowUp');
   assert.equal(await focusedItem(), 'Connection Details');
@@ -58,9 +61,9 @@ await withDirectory('order', async (directory, cleanup) => {
 
   await titles(one).click();
   const add = page.locator('.rail-panel .connection-add');
-  const addItems = ['Terminal', 'Browser', 'VNC', '-', 'Visual Studio Code'];
+  const addItems = ['Terminal', 'Browser', 'VNC…', '-', 'Visual Studio Code'];
   await menu(() => add.click(), addItems);
-  assert.deepEqual(await app.menu.icons(), { Terminal: 'terminal', Browser: 'window', VNC: 'display', 'Visual Studio Code': 'code' });
+  assert.deepEqual(await app.menu.icons(), { Terminal: 'terminal', Browser: 'window', 'VNC…': 'display', 'Visual Studio Code': 'code' });
   await expect(add).toHaveAttribute('aria-expanded', 'true');
   assert.equal(await focusedItem(), 'menu');
   // A press on the button that opened the menu closes it.
@@ -74,7 +77,7 @@ await withDirectory('order', async (directory, cleanup) => {
   await add.focus();
   await page.keyboard.press('Enter');
   await expect.poll(focusedItem).toBe('menu');
-  for (const [key, expected] of [['ArrowDown', 'Terminal'], ['ArrowDown', 'Browser'], ['ArrowDown', 'VNC'], ['ArrowDown', 'Visual Studio Code'], ['ArrowDown', 'Terminal'], ['ArrowUp', 'Visual Studio Code'], ['Home', 'Terminal'], ['v', 'VNC'], ['v', 'Visual Studio Code'], ['b', 'Browser']]) {
+  for (const [key, expected] of [['ArrowDown', 'Terminal'], ['ArrowDown', 'Browser'], ['ArrowDown', 'VNC…'], ['ArrowDown', 'Visual Studio Code'], ['ArrowDown', 'Terminal'], ['ArrowUp', 'Visual Studio Code'], ['Home', 'Terminal'], ['v', 'VNC…'], ['v', 'Visual Studio Code'], ['b', 'Browser']]) {
     await popup.keyboard.press(key);
     assert.equal(await focusedItem(), expected, key);
   }
@@ -96,15 +99,17 @@ await withDirectory('order', async (directory, cleanup) => {
   await expect.poll(() => itemOrder(one)).toEqual([t1, t2, session]);
   await drag(item(session), item(t1));
   await expect.poll(() => itemOrder(one)).toEqual([session, t1, t2]);
+  /** A browser session's menu, around its Move commands as they are labelled. */
+  const sessionMenu = (...moves) => ['New Tab', 'Rename', '-', ...moves, '-', 'Close'];
   // Tab closes a menu, returning focus to where it opened.
-  await menu(shiftF10(item(session)), ['Rename', 'Move Up (disabled)', 'Move Down']);
+  await menu(shiftF10(item(session)), sessionMenu('Move Up (disabled)', 'Move Down'));
   await popup.keyboard.press('Tab');
   await expect.poll(app.menu.open).toBe(false);
   await expect(item(session)).toBeFocused();
-  await menu(shiftF10(item(session)), ['Rename', 'Move Up (disabled)', 'Move Down']);
+  await menu(shiftF10(item(session)), sessionMenu('Move Up (disabled)', 'Move Down'));
   await choose('Move Down');
   await expect.poll(() => itemOrder(one)).toEqual([t1, session, t2]);
-  await menu(rightClick(item(t1)), ['Move Up (disabled)', 'Move Down']);
+  await menu(rightClick(item(t1)), ['Move Up (disabled)', 'Move Down', '-', 'Close', 'Close Other Terminals']);
   await choose('Move Down');
   await expect.poll(() => itemOrder(one)).toEqual([session, t1, t2]);
   console.log('Terminals and a browser session reorder within their connection by dragging and from the menu.');
@@ -117,14 +122,14 @@ await withDirectory('order', async (directory, cleanup) => {
   await drag(tab(c), tab(a));
   await expect.poll(() => tabOrder(sessionId)).toEqual([c, a, b]);
   const external = (await app.state()).capabilities.externalBrowser ? ['Open in External Browser (disabled)'] : [];
-  await menu(rightClick(tab(c)), ['Reload (disabled)', 'Duplicate Tab (disabled)', 'Copy Address (disabled)', ...external, '-', 'Mute Tab', '-', 'Close Tab', 'Close Other Tabs', 'Close Tabs Below', 'Reopen Closed Tab (disabled)', '-', 'Move Up (disabled)', 'Move Down']);
+  await menu(rightClick(tab(c)), ['Reload (disabled)', 'Duplicate Tab (disabled)', 'Copy Address (disabled)', ...external, '-', 'Mute Tab', '-', 'Reopen Closed Tab (disabled)', '-', 'Move Up (disabled)', 'Move Down', '-', 'Close Tab', 'Close Other Tabs', 'Close Tabs Below']);
   await choose('Move Down');
   await expect.poll(() => tabOrder(sessionId)).toEqual([a, c, b]);
   const before = await savedOrder();
   await drag(tab(b), item(t2));
   await page.waitForTimeout(200);
   assert.equal(await savedOrder(), before);
-  await menu(rightClick(item(session)), ['Rename', 'Move Up (disabled)', 'Move Down']);
+  await menu(rightClick(item(session)), sessionMenu('Move Up (disabled)', 'Move Down'));
   await choose('Move Down');
   await expect.poll(() => itemOrder(one)).toEqual([t1, session, t2]);
   console.log('Tabs reorder within a multi-tab browser session, a tab dragged straight onto another scope stays put, and the session heading moves the whole session.');
@@ -148,7 +153,7 @@ await withDirectory('order', async (directory, cleanup) => {
   await page.waitForFunction(() => window.bartizan);
   await kept();
   // A connection's menu closes as the connection disconnects, since its commands change.
-  await menu(rightClick(titles(one)), [...connectionCommands, 'Move Up', 'Move Down (disabled)']);
+  await menu(rightClick(titles(one)), connectionMenu('Move Up', 'Move Down (disabled)'));
   await api('disconnect', one);
   await expect.poll(app.menu.open).toBe(false);
   await waitState(s => s.connections.find(connection => connection.id === one).status === 'closed', 'disconnected');
@@ -199,6 +204,62 @@ await withDirectory('order', async (directory, cleanup) => {
   const twoSession = `session:${await api('newBrowserTab', two)}`;
   const twoTerminal = `terminal:${await api('newTerminal', two)}`;
   await expect.poll(() => itemOrder(two)).toEqual([onTwo, twoSession, twoTerminal]);
-  assert.deepEqual(errors, []);
   console.log('Dropping past the rows, in the empty panel or elsewhere in the window, uses the marked place.');
+
+  // A middle click closes a terminal or a tab without showing it, and leaves a browser session's heading alone.
+  await titles(one).click();
+  await item(t1).click();
+  await item(t3).click({ button: 'middle' });
+  await waitState(s => !s.terminals.some(t => `terminal:${t.id}` === t3), 'a middle click closes a terminal');
+  await tab(d).click({ button: 'middle' });
+  await waitState(s => s.workspaces[0].tabs.length === 3, 'a middle click closes a tab');
+  await item(session).click({ button: 'middle' });
+  await page.waitForTimeout(300);
+  assert.equal((await app.state()).workspaces[0].tabs.length, 3, 'a middle click leaves a browser session open');
+  await expect(item(t1)).toHaveAttribute('aria-current', 'page');
+  // Close Other Terminals keeps the one it was chosen on and the connection's other items.
+  await menu(rightClick(item(t1)), ['Move Up', 'Move Down', '-', 'Close', 'Close Other Terminals']);
+  await choose('Close Other Terminals');
+  await waitState(s => s.terminals.filter(t => t.connectionId === one).map(t => `terminal:${t.id}`).join() === t1 && s.workspaces[0].tabs.length === 3, 'other terminals closed');
+  console.log('A middle click closes a terminal or tab but not a browser session, and Close Other Terminals keeps the rest.');
+
+  // Disconnecting a connection with open items asks first, from its button and from its menu, with Cancel to hand.
+  const dialogs = await app.modal(), dialog = dialogs.locator('#disconnect-dialog');
+  await page.locator('.rail-panel .connection-disconnect').click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading')).toHaveText('Disconnect from One?');
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  await expect(dialog.getByRole('button')).toHaveText(['Cancel', 'Disconnect']);
+  await dialogs.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  await rightClick(titles(one))();
+  await choose('Disconnect');
+  await expect(dialog).toBeVisible();
+  await dialogs.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  assert.equal((await app.state()).connections.find(connection => connection.id === one).status, 'connected');
+  await rightClick(titles(one))();
+  await choose('Disconnect');
+  await dialog.getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await waitState(s => s.connections.find(connection => connection.id === one).status === 'closed', 'disconnected after confirming');
+  // The question goes once the connection it asks about disconnects some other way.
+  await page.locator(`.connection-chip[data-id="${two}"] .connection-titles`).click();
+  await page.locator('.rail-panel .connection-disconnect').click();
+  await expect(dialog).toBeVisible();
+  await api('disconnect', two);
+  await expect(dialog).toBeHidden();
+  // Hold the fixture's SSH listener so the reconnect remains pending until Cancel.
+  process.kill(sshd.pid, 'SIGSTOP');
+  try {
+    await api('reconnect', two);
+    await expect(group(two)).toHaveAttribute('data-status', 'connecting');
+    await titles(two).click();
+    await page.locator('.rail-panel .connection-disconnect').click();
+    await expect(group(two)).toHaveAttribute('data-status', 'closed');
+    await expect(dialog).toBeHidden();
+  } finally {
+    process.kill(sshd.pid, 'SIGCONT');
+  }
+  console.log('Disconnecting a connection with open items asks first from its button and its menu; Cancel, Enter on Cancel and Escape keep it.');
+  assert.deepEqual(errors, []);
 });

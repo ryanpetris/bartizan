@@ -11,7 +11,7 @@ import { testTerminalRendering } from './lib/terminal-rendering.mjs';
 import { testClipboard } from './lib/clipboard.mjs';
 import { testPageClose, testDisconnectCleanup, testTransportDiagnostics, testAuthenticationTransportLoss, testBrowserStartupDisconnect } from './lib/browser-lifecycle.mjs';
 import { testHostKeyPins } from './lib/host-keys.mjs';
-import { testProfileLaunch } from './lib/profile-launch.mjs';
+import { connectSearch, testProfileLaunch } from './lib/profile-launch.mjs';
 import { testProfileTags } from './lib/tags.mjs';
 import { testSessionUI } from './lib/session-ui.mjs';
 import { testBrowserInteractions } from './lib/browser-interaction.mjs';
@@ -67,7 +67,13 @@ await withDirectory('integration', async (directory, cleanup) => {
   let app = await launch(directory, config);
   cleanup(() => app.close());
   const { application, page, errors, state, api, waitState } = app;
-  await expect(page.locator('.home-view')).toBeVisible();
+  // The window opens on Connect over every profile, and the first key typed goes to its search.
+  const search = connectSearch(page.locator('.connect'));
+  await expect(page.getByRole('button', { name: 'New Connection', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(search).toBeFocused();
+  await page.keyboard.type('r');
+  await expect(search).toHaveValue('r');
+  await search.fill('');
   await testProfileLaunch(app, config, url('autoclose'));
   await testHostKeyPins(app, config, sshd.hostKey, `${sshd.identity}.pub`);
   // The hidden application menu holds page shortcuts and the fullscreen accelerator.

@@ -7,7 +7,8 @@ await withDirectory('smoke', async (directory, cleanup) => {
   if (process.env.BARTIZAN_VERSION) assert.equal(await application.evaluate(({ app }) => app.getVersion()), process.env.BARTIZAN_VERSION, 'Packaged application version must match BARTIZAN_VERSION');
   await page.getByRole('button', { name: 'New Connection', exact: true }).click();
   const dialogs = await modal();
-  await page.locator('.connect').getByRole('button', { name: 'New Profile', exact: true }).click();
+  // Without profiles, No Profiles offers New Profile too; this is the one beside the search.
+  await page.locator('.connect .page-toolbar').getByRole('button', { name: 'New Profile', exact: true }).click();
   await dialogs.locator('[name="host"]').fill('example.invalid');
   await dialogs.locator('[name="username"]').fill('test');
   await dialogs.getByRole('button', { name: 'Preview Command' }).click();

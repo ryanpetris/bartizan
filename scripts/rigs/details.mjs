@@ -30,11 +30,9 @@ await withDirectory('details', async (directory, cleanup) => {
     await expect(details.locator('.process-row')).toHaveCount(theme === 'rail' ? 0 : 1);
     await expect(details.getByRole('button')).toHaveCount(0);
     await expect(page).toHaveTitle('test · Connection Details — Bartizan');
-    const separator = await page.locator('.details-entry').evaluate(node => {
-      const style = getComputedStyle(node);
-      return [style.borderTopWidth, style.borderLeftWidth];
-    });
-    assert.equal(separator[theme === 'rail' ? 0 : 1], '1px');
+    // Rail rules the connection's pages off from its items; the other themes keep them outside the scrolling list.
+    if (theme === 'rail') assert.equal(await page.locator('.connection-pages').evaluate(node => getComputedStyle(node).borderTopWidth), '1px');
+    else assert.equal(await tab.evaluate(node => Boolean(node.closest('.tabs-strip, .console-scroll'))), false);
     await api('settings', { remoteSessionIntegration: true });
     await expect(details.locator('.process-status')).toHaveText(['Running']);
     await expect(details.locator('.process-pid')).toHaveText(/^PID \d+$/);
@@ -46,15 +44,19 @@ await withDirectory('details', async (directory, cleanup) => {
       await tab.click();
       await expect(details.locator('.process-row')).toHaveAttribute('data-id', processId);
     }
-    for (const width of [800, 1250]) {
+    for (const width of [800, 1050, 1250]) {
       await application.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 820), width);
+      await page.waitForFunction(width => innerWidth === width, width);
       await expect.poll(() => details.evaluate(node => {
         const connection = node.querySelector('[aria-labelledby="connection-title"]').getBoundingClientRect();
         const ssh = node.querySelector('[aria-labelledby="security-title"]')?.getBoundingClientRect();
         const processes = node.querySelector('.details-processes').getBoundingClientRect();
         const style = getComputedStyle(node);
-        const wide = node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) >= 840;
-        return (!ssh || (wide ? Math.abs(connection.top - ssh.top) < 1 && ssh.left > connection.right : ssh.top >= connection.bottom)) && processes.top >= Math.max(connection.bottom, ssh?.bottom ?? 0) && node.scrollWidth <= node.clientWidth;
+        const wide = node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) >= 720;
+        const layout = ssh
+          ? (wide ? Math.abs(connection.top - ssh.top) < 1 && ssh.left > connection.right : ssh.top >= connection.bottom)
+          : Math.abs(connection.width - node.querySelector('.details-content').getBoundingClientRect().width) < 1;
+        return layout && processes.top >= Math.max(connection.bottom, ssh?.bottom ?? 0) && node.scrollWidth <= node.clientWidth;
       })).toBe(true);
     }
     if (process.env.BARTIZAN_DETAILS_SCREENSHOTS) await page.screenshot({ path: join(process.env.BARTIZAN_DETAILS_SCREENSHOTS, `details-${theme}.png`) });

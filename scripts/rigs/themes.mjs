@@ -30,7 +30,7 @@ await withDirectory('themes', async (directory, cleanup) => {
   const app = await launch(directory, config);
   cleanup(app.close);
   const { application, page, api, waitState, recordOutput, output, errors } = app;
-  await expect(page.locator('.home-view')).toBeVisible();
+  await expect(page.locator('.connect')).toBeVisible();
   application.on('window', child => child.on('pageerror', error => errors.push(error.message)));
   await page.addInitScript(() => {
     window.rigPaintedThemes = [];
@@ -49,6 +49,111 @@ await withDirectory('themes', async (directory, cleanup) => {
   await api('browser', session, 'navigate', tab, `http://127.0.0.1:${http.address().port}/`);
   await waitState(s => s.workspaces[0].tabs[0].title === 'Fixture' && !s.workspaces[0].tabs[0].loading, 'page');
   const box = locator => locator.evaluate(node => { const r = node.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), width: Math.floor(r.width), height: Math.floor(r.height), right: r.right, bottom: r.bottom }; });
+  /**
+   * Opens terminals until the windows or tabs run past `strip`, whose items scroll in `scroller`, then checks that the
+   * connection's pages and commands stay in view with Add at the strip's end, and that the list of every item shows
+   * exactly while the items run past the room they would have without it: widening the window by less than they run
+   * past it with the list in place, or closing the terminal that made them run past, takes the list away, and neither
+   * state flickers. Choosing from the list shows the item, scrolls it into sight and focuses it. Each browser session
+   * heads its tabs by its name; beside a second unnamed session, whose tabs share the first's page title at other
+   * addresses, two of them at the same one, the two names take numbers and every tab shows its address, the two at the
+   * same one numbered. The terminals and that session close again.
+   */
+  const overflow = async (strip, scroller, add) => {
+    const list = page.getByRole('button', { name: 'List All Items', exact: true });
+    const base = page.locator(`[data-kind="terminal"][data-id="${terminal}"]`);
+    const overflows = () => strip.evaluate(node => node.hasAttribute('data-overflows'));
+    // The list shows or not, and stays so for some frames.
+    const settled = async shows => {
+      if (shows) await expect(list).toBeVisible();
+      else await expect(list).toBeHidden();
+      const seen = await strip.evaluate(node => new Promise(resolve => {
+        const states = [];
+        const frame = () => {
+          states.push(node.hasAttribute('data-overflows') && getComputedStyle(document.querySelector('.items-menu')).display !== 'none');
+          if (states.length < 12) requestAnimationFrame(frame);
+          else resolve([...new Set(states)]);
+        };
+        requestAnimationFrame(frame);
+      }));
+      assert.deepEqual(seen, [shows], `the list ${shows ? 'stays' : 'stays away'}`);
+      if (!shows) assert.ok(await scroller.evaluate(node => node.scrollWidth <= node.clientWidth), 'the items fit without the list');
+    };
+    // An item in sight lies within the scroller. The scroller scrolls by whole pixels while the items' widths can be
+    // fractional, so an item at its end can stay clipped by less than a pixel.
+    const inSight = item => expect.poll(() => Promise.all([item, scroller].map(node => node.evaluate(node => { const r = node.getBoundingClientRect(); return [r.left, r.right]; })))
+      .then(([[left, right], [start, end]]) => left >= start - 1 && right <= end + 1), 'the item lies in sight').toBe(true);
+    const resize = async width => {
+      await application.evaluate(({ BrowserWindow }, width) => { const window = BrowserWindow.getAllWindows()[0]; window.setSize(width, window.getSize()[1]); }, width);
+      await page.waitForFunction(width => innerWidth === width, width);
+    };
+    await base.click();
+    await settled(false);
+    const extra = [];
+    while (!await overflows()) {
+      assert.ok(extra.length < 24, 'The items run past the strip');
+      extra.push(await api('newTerminal', connection));
+      await waitState(s => s.terminals.some(t => t.id === extra.at(-1)), 'another terminal');
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    }
+    await settled(true);
+    for (const name of ['Add Fixture', 'List All Items', 'Connection Details', 'Disconnect Fixture']) await expect(page.getByRole('button', { name, exact: true }).first(), name).toBeInViewport({ ratio: 1 });
+    assert.ok(Math.abs((await strip.evaluate(node => node.getBoundingClientRect().right)) - (await add.evaluate(node => node.getBoundingClientRect().left))) <= 1, 'Add follows the strip');
+    const width = await page.evaluate(() => innerWidth);
+    const past = await scroller.evaluate(node => node.scrollWidth - node.clientWidth);
+    assert.ok(past > 1, 'the items run past the strip with the list in place');
+    await resize(width + past - 1);
+    await settled(false);
+    await resize(width);
+    await settled(true);
+    const last = page.locator(`[data-kind="terminal"][data-id="${extra.at(-1)}"]`);
+    const origin = `http://127.0.0.1:${http.address().port}`;
+    const other = await api('newBrowser', connection);
+    const otherTabs = s => s.workspaces.find(w => w.id === other)?.tabs ?? [];
+    const second = otherTabs(await waitState(s => otherTabs(s).length, 'the second session'))[0].id;
+    await api('browser', other, 'navigate', second, `${origin}/second`);
+    await api('browser', other, 'new', undefined, `${origin}/third`);
+    await api('browser', other, 'new', undefined, `${origin}/third`);
+    const [third, copy] = otherTabs(await waitState(s => otherTabs(s).length === 3 && otherTabs(s).every(t => t.title === 'Fixture' && !t.loading), 'the second session\'s pages')).filter(t => t.id !== second).map(t => t.id);
+    await base.click();
+    await list.click();
+    const sessionName = await page.locator(`[data-kind="browser"][data-id="${session}"] .nav-label`).textContent();
+    assert.equal(await page.locator(`[data-kind="browser"][data-id="${other}"] .nav-label`).textContent(), sessionName, 'the sessions share a name');
+    const [firstName, secondName] = [`${sessionName} 1`, `${sessionName} 2`];
+    const [firstLabel, secondLabel, thirdLabel, copyLabel] = ['/', '/second', '/third 1', '/third 2'].map(path => `Fixture · ${origin}${path}`);
+    const labels = await app.menu.shown();
+    assert.deepEqual(labels.slice(labels.indexOf(firstName), labels.indexOf(firstName) + 2), [firstName, firstLabel], 'the first session heads its tab by its numbered name');
+    assert.deepEqual(labels.slice(labels.indexOf(secondName), labels.indexOf(secondName) + 4), [secondName, secondLabel, thirdLabel, copyLabel], 'the second session heads its tabs, which show their addresses');
+    for (const [label, name] of [[firstLabel, firstName], [secondLabel, secondName], [thirdLabel, secondName], [copyLabel, secondName]]) {
+      await expect(await app.menu.item(label)).toHaveAttribute('aria-description', name);
+      await expect((await app.menu.item(label)).locator('.menu-label'), 'an addressed tab wraps').toHaveAttribute('data-wrap', 'true');
+    }
+    await expect((await app.menu.item(firstName)).locator('.menu-label'), 'other items stay on one line').not.toHaveAttribute('data-wrap');
+    await app.menu.choose(await last.locator('.nav-label').textContent());
+    await expect(last).toHaveAttribute('aria-current', 'page');
+    await inSight(last);
+    await expect(page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea')).toBeFocused();
+    await list.click();
+    await app.menu.choose(firstName);
+    await expect(page.locator(`[data-kind="tab"][data-id="${tab}"]`)).toHaveAttribute('aria-current', 'page');
+    await inSight(page.locator(`[data-kind="tab"][data-id="${tab}"]`));
+    for (const [label, workspace, id] of [[secondLabel, other, second], [copyLabel, other, copy], [thirdLabel, other, third], [firstLabel, session, tab], [secondLabel, other, second]]) {
+      await list.click();
+      await app.menu.choose(label);
+      await expect(page.locator(`[data-kind="tab"][data-id="${id}"]`)).toHaveAttribute('aria-current', 'page');
+      await waitState(s => s.workspaces.find(w => w.id === workspace)?.activeTab === id, 'the chosen tab active');
+      await inSight(page.locator(`[data-kind="tab"][data-id="${id}"]`));
+    }
+    await api('browser', other, 'close-workspace');
+    await waitState(s => !s.workspaces.some(w => w.id === other), 'the second session closed');
+    await base.click();
+    await api('closeTerminal', extra.at(-1));
+    await waitState(s => !s.terminals.some(t => t.id === extra.at(-1)), 'the last terminal closed');
+    await settled(false);
+    for (const id of extra.slice(0, -1)) await api('closeTerminal', id);
+    await waitState(s => !s.terminals.some(t => extra.includes(t.id)), 'the extra terminals closed');
+    await settled(false);
+  };
   const pageViews = () => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.filter(view => view.getVisible()).map(view => ({ url: view.webContents.getURL(), ...view.getBounds() })));
   /** The tooltip overlay's place, whether it shows, and how many page views lie below it. */
   const tooltipView = () => application.evaluate(async ({ BrowserWindow }) => {
@@ -118,9 +223,26 @@ await withDirectory('themes', async (directory, cleanup) => {
     if (id === 'rail') await expect(badgeIcon).toBeVisible();
     else await expect(badgeIcon).toBeHidden();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight), true, `${id}: Connect fits the window`);
+    // The page's column is capped, and its results' icons line up with the search; in Rail and Tabs the heading over the
+    // page does too.
+    const search = await box(connect.locator('.picker-search .input')), tile = await box(connect.locator('.profile-item .tile'));
+    assert.ok((await box(connect.locator('.page-toolbar'))).width <= 760, `${id}: Connect's toolbar is capped`);
+    assert.ok((await box(connect.locator('.picker-list'))).width <= 760, `${id}: Connect's results are capped`);
+    assert.ok(Math.abs(tile.x - search.x) <= 1, `${id}: results line up with the search`);
+    if (id !== 'console') assert.ok(Math.abs((await box(page.locator('h1#view-title'))).x - search.x) <= 1, `${id}: the heading lines up with the page`);
+    // An open connection's Rail badge draws its icon in a colour of its own; the current badge keeps the accent's.
+    const inks = () => badgeIcon.evaluate(icon => [getComputedStyle(icon).color, getComputedStyle(icon.closest('.connection-titles')).color]);
+    if (id === 'rail') {
+      const [icon, badge] = await inks();
+      assert.notEqual(icon, badge, `${id}: an open badge's icon has its own colour`);
+    }
     await chip.click();
     await expect(connect).toBeHidden();
     await expect(add).not.toHaveAttribute('aria-current');
+    if (id === 'rail') {
+      const [icon, badge] = await inks();
+      assert.equal(icon, badge, `${id}: the current badge's icon keeps the badge's colour`);
+    }
 
     // The terminal keeps its screen, and the view is labelled by the theme's one heading.
     await page.locator(`[data-kind="terminal"][data-id="${terminal}"]`).click();
@@ -149,7 +271,9 @@ await withDirectory('themes', async (directory, cleanup) => {
     // Lists run the way the manifest says, for the Move commands and the arrow keys.
     await page.locator(`[data-kind="terminal"][data-id="${terminal}"]`).click({ button: 'right' });
     const labels = (await app.menu.shown()).map(label => label.replace(' (disabled)', ''));
-    assert.deepEqual(labels.slice(-2), theme.axis === 'horizontal' ? ['Move Left', 'Move Right'] : ['Move Up', 'Move Down'], id);
+    assert.deepEqual(labels.filter(label => label.startsWith('Move ')), theme.axis === 'horizontal' ? ['Move Left', 'Move Right'] : ['Move Up', 'Move Down'], id);
+    // The commands that close come last, apart from the rest.
+    assert.deepEqual(labels.slice(-3), ['-', 'Close', 'Close Other Terminals'], id);
     // The menu takes the theme's look: Console's is a ruled box in the terminal font.
     const look = await (await app.popup()).evaluate(() => { const style = getComputedStyle(document.querySelector('.menu')); return { radius: style.borderRadius, font: style.fontFamily, background: style.backgroundColor }; });
     assert.equal(look.radius, id === 'console' ? '0px' : '10px', `${id}: menu corners`);
@@ -223,6 +347,10 @@ await withDirectory('themes', async (directory, cleanup) => {
       await collapse.click();
       await expect(expand).toBeFocused();
       await expect(panel).toHaveClass(/\bthin\b/);
+      // Beside a thin sidebar, notifications draw over the page's corner, and those on show move there with it.
+      const toasts = await overlayWith('[data-sonner-toast]');
+      const toast = message => toasts.locator('[data-sonner-toast][data-removed="false"]').filter({ hasText: message });
+      await expect(toast('failure beside the wide sidebar')).toBeVisible();
       const thinPlace = await box(expand);
       assert.deepEqual([thinPlace.x, thinPlace.y], [place.x, place.y], 'The sidebar button stays where it was');
       const thin = await box(panel);
@@ -306,10 +434,6 @@ await withDirectory('themes', async (directory, cleanup) => {
       assert.ok((await box(page.locator('#view-title .titlebar-group'))).width > 20, 'The heading names the connection');
       await expect(page.locator('#view-title')).toContainText('Fixture');
 
-      // Beside a thin sidebar, notifications draw over the page's corner, and those on show move there with it.
-      const toasts = await overlayWith('[data-sonner-toast]');
-      const toast = message => toasts.locator('[data-sonner-toast][data-removed="false"]').filter({ hasText: message });
-      await expect(toast('failure beside the wide sidebar')).toBeVisible();
       await api('reportError', { source: 'rig', message: 'failure beside the thin sidebar' });
       await expect(toast('failure beside the thin sidebar')).toBeVisible();
       assert.equal(await toasts.locator('.error-toaster').evaluate(node => getComputedStyle(node).clipPath), 'none');
@@ -351,7 +475,7 @@ await withDirectory('themes', async (directory, cleanup) => {
       await terminalItem.click();
       await expect(terminalItem).toHaveAttribute('aria-current', 'page');
       await page.reload();
-      await expect(page.locator('.home-view')).toBeVisible();
+      await expect(page.locator('.connect')).toBeVisible();
       await chip.click();
       await expect(panel).toHaveClass(/\bthin\b/);
       await expand.click();
@@ -389,6 +513,12 @@ await withDirectory('themes', async (directory, cleanup) => {
       await expect(toasts.locator('[data-sonner-toast]')).toContainText('failure during Settings');
       await expect(toasts.locator('[data-sonner-toast]')).toContainText('×2');
       await dismiss();
+      await overflow(page.locator('.tabs-strip'), page.locator('.tabs-strip'), page.locator('.tabs-lane > .connection-add'));
+      // The tier's hidden heading names a connection's page without a status of its own; the connection's pill shows it.
+      await page.getByRole('button', { name: 'Connection Details', exact: true }).first().click();
+      await expect(page.locator('.tabs-context h1#view-title')).toContainText('Fixture');
+      await expect(page.locator('.tabs-context [role="img"]')).toHaveCount(0);
+      await page.locator(`[data-kind="tab"][data-id="${tab}"]`).click();
       await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1250, 820));
       await page.waitForFunction(() => innerWidth === 1250 && innerHeight === 820);
       console.log('Notifications fit at 800×500 and survive Settings for longer than their timeout.');
@@ -412,6 +542,11 @@ await withDirectory('themes', async (directory, cleanup) => {
       await page.waitForFunction(() => innerWidth === 1250 && innerHeight === 820);
       await page.getByRole('button', { name: 'Add Fixture', exact: true }).hover();
       await expect(tip).toHaveText('Add');
+      // Below 1400px the windows line keeps its commands as icons, however far the window widens to fit the windows.
+      await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 820));
+      await page.waitForFunction(() => innerWidth === 1000);
+      await overflow(page.locator('.console-windows .console-strip'), page.locator('.console-windows .console-scroll'), page.locator('.console-windows .connection-add'));
+      await page.locator(`[data-kind="terminal"][data-id="${terminal}"]`).click();
       // A dialog keeps clear of the lines below the view: the windows line and the status line, or at home the status line.
       for (const place of ['connection', 'home']) {
         if (place === 'home') await home.click();

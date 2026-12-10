@@ -299,6 +299,19 @@
   .console-windows .row.current:not(.session-row) > .row-actions .icon-button:hover:not(:disabled) { background: var(--console-inverse); color: var(--text-strong); }
   .console-windows .row.current:not(.session-row) > .row-actions .icon-button:focus-visible { outline-color: var(--console-inverse); }
   .console-windows .row-mute[aria-pressed="true"] { background: transparent; color: inherit; opacity: 0.7; }
+  /* Add follows the last window; the list of every window, while they run past the line, the connection's own pages and
+     its commands end the line. */
+  .console-nav { display: contents; }
+  .console-windows .console-strip { flex: 0 1 auto; }
+  .console-fill { flex: 1; }
+  .console-windows:not(:has(.console-strip[data-overflows])) .items-menu { display: none; }
+  .console-windows .items-menu { border-left: 1px solid var(--border); }
+  .console-windows .connection-pages { display: flex; align-items: stretch; gap: 0; padding: 0 2px; border-left: 1px solid var(--border); }
+  .console-windows .connection-pages .nav-item { justify-content: center; width: 26px; min-width: 0; padding: 0; }
+  .console-windows .connection-pages :is(.nav-icon, .nav-icon .icon) { width: 14px; height: 14px; }
+  .console-windows .connection-pages :is(.nav-label, .nav-meta) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .console-windows .connection-pages .nav-item:focus-visible { outline-offset: -2px; }
+  .console-windows .connection-pages .nav-item[aria-current="page"]:focus-visible { outline-color: var(--console-inverse); }
   .console-windows .connection-tools { align-items: stretch; padding: 0 2px; border-left: 1px solid var(--border); }
   .console-windows .connection-tools:not(:has(> :not([hidden]))) { display: none; }
   .console-windows .connection-remove:hover:not(:disabled) { background: var(--danger); color: var(--on-danger); }
@@ -344,9 +357,12 @@
     .console-new > .icon-button .icon-button-label { display: inline; }
   }
   @media (min-width: 1400px) {
-    .connection-tools > .icon-button { width: auto; padding: 0 1ch; }
-    .connection-tools > .icon-button .icon { display: none; }
-    .connection-tools > .icon-button .icon-button-label { display: inline; }
+    :is(.connection-tools > .icon-button, .console-windows .connection-add) { width: auto; padding: 0 1ch; }
+    :is(.connection-tools > .icon-button, .console-windows .connection-add) .icon { display: none; }
+    :is(.connection-tools > .icon-button, .console-windows .connection-add) .icon-button-label { display: inline; }
+    .console-windows .connection-pages .nav-item { width: auto; padding: 0 1ch; }
+    .console-windows .connection-pages .nav-icon { display: none; }
+    .console-windows .connection-pages .nav-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
   }
 
   /* Main */
@@ -376,8 +392,9 @@
   .find-count { font-size: 12px; }
   :is(.browser-error, .certificate-notice) { padding: 4px 8px 4px 12px; }
   .certificate-warning { padding: 32px 24px 24px; }
-  /* Nothing Open is the outline of a terminal over its words. */
-  .empty-view { gap: 12px; color: var(--text-muted); font-weight: 400; }
+  /* Empty states are plain text; Nothing Open is the outline of a terminal over its words. */
+  .empty-state { gap: 12px; color: var(--text-muted); font-weight: 400; }
+  .empty-actions .button { height: auto; min-height: 26px; }
   .empty-mark { width: auto; height: auto; background: none; color: var(--border-strong); }
   .empty-mark .icon { width: 48px; height: 48px; stroke-width: 1; }
 
@@ -393,10 +410,11 @@
   .page-toolbar { padding-bottom: 8px; }
   .picker-search .icon { left: 8px; width: 14px; height: 14px; }
   .picker-search .input { padding-left: 29px; }
-  .picker-body { padding: 0 0 14px; }
+  .picker { --picker-inset: 1ch; }
+  .picker-body { padding-bottom: 14px; }
   .picker-list { gap: 0 2ch; }
-  .picker-group { margin: 10px 0 2px; }
-  .picker-item { gap: 1.5ch; padding: 4px 1ch; }
+  .picker-group { margin-block: 10px 2px; }
+  .picker-item { gap: 1.5ch; padding-block: 4px; }
   /* A profile's identicon stands bare, with its status in the gap after it. */
   .tile { width: 3ch; height: 36px; background: none; color: var(--accent-text); }
   .tile .status-dot { top: calc(50% - 3.5px); right: calc(-0.75ch - 3.5px); bottom: auto; width: 7px; height: 7px; border: 0; }
@@ -477,5 +495,3 @@
 }
 
 @keyframes console-blink { 50% { opacity: 0.2; } }
-
-:root[data-theme="console"] .connection-items > :not(.pinned-entry) + .pinned-entry { margin: 0 0 0 1ch; padding: 0 0 0 1ch; border-top: 0; border-left: 1px solid var(--border-subtle); }

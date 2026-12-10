@@ -148,9 +148,14 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   const page = await browser.newPage();
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto(url);
+  // The browser build opens on Connect too, with the keyboard in its search.
+  const connectSearch = page.locator('.connect').getByRole('combobox', { name: 'Profile or Host', exact: true });
+  await expect(connectSearch).toBeFocused();
   await checkFontLoading(page, page);
   const desktopSize = page.viewportSize();
   await page.setViewportSize({ width: 390, height: 600 });
+  await expect(page.locator('.connect .profile-row[data-id="fixture"]')).toBeVisible();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Connect fits a narrow window');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const colorMode = page.getByRole('radiogroup', { name: 'Color Mode' });
   await expect(colorMode).toBeVisible();
@@ -165,7 +170,6 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   const start = page.getByRole('button', { name: 'New Connection', exact: true });
   await start.click();
   await expect(start).toHaveAttribute('aria-current', 'page');
-  const connectSearch = page.locator('.connect').getByRole('combobox', { name: 'Profile or Host', exact: true });
   await expect(connectSearch).toBeFocused();
   await expect(page.locator('.connect .profile-row[data-id="fixture"]')).toBeVisible();
   // With nothing highlighted, Tab past the page's controls takes focus to the first result; Right moves to its Edit, and
@@ -390,7 +394,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
     await page.locator('.connection-chip').click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: 'New Terminal', exact: true })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'New Browser', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('menuitem', { name: 'New VNC', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'New VNC…', exact: true })).toHaveCount(0);
     await page.keyboard.press('Escape');
     const backgrounds = {};
     for (const appearance of ['light', 'dark', 'system']) {
@@ -416,6 +420,20 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   const changes = { token: firstDraft.token, values: { host: '127.0.0.1' }, reset: [] };
   assert.ok((await api('profilePreview', changes)).includes('127.0.0.1'), 'Another client cannot expire this profile draft');
   await second.close();
+  await api('settings', { theme: 'rail' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'rail');
+  const terminalIds = await page.evaluate(() => window.rigState.terminals.map(item => item.id));
+  for (const id of terminalIds) await api('closeTerminal', id);
+  await page.waitForFunction(() => !window.rigState.terminals.length);
+  await page.locator('.connection-chip .connection-titles').click();
+  await page.setViewportSize({ width: 360, height: 600 });
+  const nothing = page.getByRole('region', { name: 'Nothing Open' });
+  const newTerminal = nothing.getByRole('button', { name: 'New Terminal', exact: true });
+  await expect(newTerminal).toBeInViewport({ ratio: 1 });
+  assert.ok(await newTerminal.evaluate(button => button.scrollWidth <= button.clientWidth), 'The narrow action fits its label');
+  await expect(nothing.getByRole('button', { name: 'New Browser' })).toHaveCount(0);
+  await newTerminal.click();
+  await expect(page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea')).toBeFocused();
   await api('disconnect', connection);
   await page.waitForFunction(() => window.rigState.connections[0].status === 'closed');
   await page.reload();

@@ -46,7 +46,7 @@ await withDirectory('dev', async (directory, cleanup) => {
       page.on('console', message => { log += `\nrenderer ${message.type()}: ${message.text()}`; });
       page.on('pageerror', error => { log += `\nrenderer error: ${error.message}`; });
       page.on('requestfailed', request => { log += `\nrequest failed: ${request.url()} ${request.failure()?.errorText}`; });
-      await page.locator('.home-view').waitFor();
+      await page.locator('.connect').waitFor();
       return page;
     };
     let page = await attach();
@@ -117,7 +117,7 @@ await withDirectory('dev', async (directory, cleanup) => {
     let modal = await modalOf(page);
     const connectSearch = page.getByRole('combobox', { name: 'Profile or Host', exact: true });
     await connectSearch.fill('refresh-state');
-    await edit('renderer/picker.tsx', source => source.replace('placeholder="Search"', 'placeholder="Refreshed"'));
+    await edit('renderer/connect.tsx', source => source.replace('placeholder="Search or enter user@host"', 'placeholder="Refreshed"'));
     await expect(connectSearch).toHaveAttribute('placeholder', 'Refreshed');
     assert.equal(await page.evaluate(() => window.rigDocument), true, 'Component refresh keeps the document');
     await expect(connectSearch).toHaveValue('refresh-state');
@@ -174,7 +174,7 @@ await withDirectory('dev', async (directory, cleanup) => {
     await edit('main/preload.ts', source => `${source}\ncontextBridge.exposeInMainWorld('rigPreload', true);\n`);
     await page.waitForFunction(() => window.rigPreload === true);
     assert.equal(await page.evaluate(() => window.rigDocument), undefined, 'Preload rebuild reloads the page');
-    await page.locator('.home-view').waitFor();
+    await expect(page.locator('.connection-chip')).toHaveCount(1);
     assert.ok(await api('details', connection), 'The SSH connection survives a renderer reload');
     await expect.poll(connected).toBe('connected');
     modal = await modalOf(page);

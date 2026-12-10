@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PublicProfile as Profile } from '../core/config';
 import { parseDestination } from '../shared';
-import { IconButton, Tags } from './ui';
+import { Button, IconButton, Tags } from './ui';
 import { Notice, Picker, type PickerRow } from './picker';
 import {
   api,
@@ -134,15 +134,21 @@ function ConnectPage() {
       className="connect"
       title={pageName.connect}
       searchLabel="Profile or Host"
+      placeholder="Search or enter user@host"
       query={query}
       onQuery={setQuery}
       rows={rows}
       busy={connecting}
       notices={message ? <Notice>{message}</Notice> : undefined}
       empty={
-        <p className="section-empty" hidden={!!store.state.profiles.length || !!query.trim()}>
-          No Profiles
-        </p>
+        <div className="empty-state" hidden={!!store.state.profiles.length || !!query.trim()}>
+          <p>No Profiles</p>
+          <div className="empty-actions">
+            <Button icon="plus" onClick={() => openConnection()}>
+              New Profile
+            </Button>
+          </div>
+        </div>
       }
       actions={
         <>

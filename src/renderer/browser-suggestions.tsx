@@ -41,10 +41,15 @@ export function recordVisits(state: State) {
   for (const id of visited.keys()) if (!live.has(id)) visited.delete(id);
 }
 
+function suggestionPattern(text: string) {
+  const query = text.trim().toLowerCase();
+  return query ? new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'i') : undefined;
+}
+
 /** The connection's addresses that contain the text, most recent first. */
 export function suggestions(connectionId: string, text: string): string[] {
-  const query = text.trim().toLowerCase();
-  return (histories[connectionId] ?? []).filter((url) => url.toLowerCase().includes(query)).slice(0, suggestionLimit);
+  const pattern = suggestionPattern(text);
+  return (histories[connectionId] ?? []).filter((url) => !pattern || pattern.test(url)).slice(0, suggestionLimit);
 }
 export const suggestionId = (index: number) => `address-suggestion-${index}`;
 
@@ -55,17 +60,20 @@ export const suggestionId = (index: number) => `address-suggestion-${index}`;
 export function AddressSuggestions({
   field,
   items,
+  query,
   highlighted,
   onChoose,
   onLeave,
 }: {
   field: () => HTMLElement | null;
   items: string[];
+  query: string;
   highlighted: number;
   onChoose(url: string): void;
   onLeave(): void;
 }) {
   const box = field()?.getBoundingClientRect();
+  const pattern = items.length ? suggestionPattern(query) : undefined;
   return (
     <Overlay
       name="suggestions"
@@ -86,7 +94,9 @@ export function AddressSuggestions({
               onClick={() => onChoose(url)}
             >
               <Icon name="clock" />
-              <span className="address-suggestion-url mono">{url}</span>
+              <span className="address-suggestion-url mono">
+                {pattern ? url.split(pattern).map((part, index) => index % 2 ? <mark key={index}>{part}</mark> : part) : url}
+              </span>
             </li>
           ))}
         </ul>

@@ -6,6 +6,8 @@ const paths: Record<string, string> = {
   plus: '<path d="M8 3.25v9.5M3.25 8h9.5"/>',
   minus: '<path d="M3.25 8h9.5"/>',
   close: '<path d="m4.25 4.25 7.5 7.5m0-7.5-7.5 7.5"/>',
+  sessions:
+    '<rect x="4.25" y="1.75" width="10" height="8.5" rx="1.5"/><path d="M1.75 5.75v7a1.5 1.5 0 0 0 1.5 1.5h7.5M6.75 4.5 8.5 6 6.75 7.5"/>',
   terminal:
     '<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.75"/><path d="m4.5 6.25 2 1.75-2 1.75M8.25 10h3"/>',
   window:
@@ -273,6 +275,22 @@ export function SecretInput({ inputRef, label, className = '', ...props }: Omit<
       />
     </span>
   );
+}
+/**
+ * `labels` with each label given more than once numbered in order, skipping numbers that would repeat another label.
+ * A label given once stays as it is.
+ */
+export function distinctLabels(labels: string[]): string[] {
+  const taken = new Set(labels);
+  const next = new Map<string, number>();
+  return labels.map((label) => {
+    if (labels.indexOf(label) === labels.lastIndexOf(label)) return label;
+    let number = next.get(label) ?? 1;
+    while (taken.has(`${label} ${number}`)) number++;
+    next.set(label, number + 1);
+    taken.add(`${label} ${number}`);
+    return `${label} ${number}`;
+  });
 }
 export function Tags({ tags }: { tags: string[] }) {
   return (

@@ -292,7 +292,7 @@ await withDirectory('links', async (directory, cleanup) => {
   await menu(rightClick(1), ['Open in New Browser', 'Open in Browser', 'Open in A & B', 'Open in External Browser', '-', 'Copy Link']);
   await api('renameBrowser', second.id, '');
   console.log('Renamed sessions appear in the link menu by name.');
-  await menu(() => page.locator(`.session-row .nav-item[data-id="${second.id}"]`).click({ button: 'right' }), ['Rename', 'Move Up', 'Move Down (disabled)']);
+  await menu(() => page.locator(`.session-row .nav-item[data-id="${second.id}"]`).click({ button: 'right' }), ['New Tab', 'Rename', '-', 'Move Up', 'Move Down (disabled)', '-', 'Close']);
   await choose('Move Up');
   await expect(page.locator('.session-row .nav-item').first()).toHaveAttribute('data-id', second.id);
   // The link menu lists sessions in the order the panel shows them.
@@ -371,16 +371,20 @@ await withDirectory('links', async (directory, cleanup) => {
   // Suggestions
   const suggestionsView = await overlay('.address-suggestions');
   const suggested = () => suggestionsView.locator('.address-suggestion').allTextContents();
+  const matches = suggestionsView.locator('.address-suggestion-url mark');
   await expect.poll(suggested).toEqual(expect.arrayContaining([plain, osc, pageLink]));
-  await address.fill('/os');
+  await expect(matches).toHaveCount(0);
+  await address.fill('/OS');
   await expect.poll(() => suggested()).toEqual([osc]);
+  await expect(matches).toHaveText('/os');
   await address.press('ArrowDown');
   await expect(address).toHaveAttribute('aria-activedescendant', 'address-suggestion-0');
   await expect(page.locator('#address-suggestion-0')).toHaveAttribute('aria-selected', 'true');
   await expect(suggestionsView.locator('.address-suggestion').first()).toHaveAttribute('data-highlighted', 'true');
+  await expect(matches).toHaveText('/os');
   await address.press('Escape');
   await expect.poll(() => suggestionsView.locator('.address-suggestion').count()).toBe(0);
-  await expect(address).toHaveValue('/os');
+  await expect(address).toHaveValue('/OS');
   await address.press('ArrowDown');
   await expect.poll(() => suggested()).toEqual([osc]);
   await address.press('ArrowDown');
@@ -558,7 +562,7 @@ await withDirectory('links', async (directory, cleanup) => {
   await pageKey('W', ['control']);
   await toolsState((tabs, w) => tabs.length === 3 && w.activeTab === c.id);
   await tabRow(b.id).click({ button: 'right' });
-  await expect.poll(() => app.menu.labels()).toEqual(['Reload', 'Duplicate Tab', 'Copy Address', 'Open in External Browser', '-', 'Mute Tab', '-', 'Close Tab', 'Close Other Tabs', 'Close Tabs Below', 'Reopen Closed Tab', '-', 'Move Up (disabled)', 'Move Down']);
+  await expect.poll(() => app.menu.labels()).toEqual(['Reload', 'Duplicate Tab', 'Copy Address', 'Open in External Browser', '-', 'Mute Tab', '-', 'Reopen Closed Tab', '-', 'Move Up (disabled)', 'Move Down', '-', 'Close Tab', 'Close Other Tabs', 'Close Tabs Below']);
   await application.evaluate(({ clipboard }) => clipboard.writeText(''));
   await choose('Copy Address');
   await expect.poll(clipboard).toBe(b.url);

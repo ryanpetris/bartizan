@@ -122,7 +122,9 @@ await withDirectory('browsing', async (directory, cleanup) => {
 
   // Page titles and icons
   await expect(page.locator('#view-title .titlebar-item')).toHaveText('Fixture /');
-  await expect(page).toHaveTitle('Fixture · Fixture / — Bartizan');
+  const title = 'Fixture / · Fixture — Bartizan';
+  await expect(page).toHaveTitle(title);
+  await expect.poll(() => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle())).toBe(title);
   await expect(row.locator('img.favicon')).toHaveAttribute('src', `data:image/png;base64,${png.toString('base64')}`);
   await expect(page.locator('.titlebar-marker img.favicon')).toHaveAttribute('src', `data:image/png;base64,${png.toString('base64')}`);
   assert.equal(requests.find(request => request.url === '/icon.png' && request.cookie.includes('fixture=1')) !== undefined, true, 'the icon request carries the session cookie');
@@ -230,7 +232,7 @@ await withDirectory('browsing', async (directory, cleanup) => {
   assert.equal(await inPage(contents => contents.isAudioMuted()), true);
   await row.click({ button: 'right' });
   const external = (await app.state()).capabilities.externalBrowser;
-  await expect.poll(menuLabels).toEqual(['Reload', 'Duplicate Tab', 'Copy Address', ...external ? ['Open in External Browser'] : [], '-', 'Unmute Tab', '-', 'Close Tab', 'Close Other Tabs (disabled)', 'Close Tabs Below (disabled)', 'Reopen Closed Tab', '-', 'Move Up (disabled)', 'Move Down (disabled)']);
+  await expect.poll(menuLabels).toEqual(['Reload', 'Duplicate Tab', 'Copy Address', ...external ? ['Open in External Browser'] : [], '-', 'Unmute Tab', '-', 'Reopen Closed Tab', '-', 'Move Up (disabled)', 'Move Down (disabled)', '-', 'Close Tab', 'Close Other Tabs (disabled)', 'Close Tabs Below (disabled)']);
   await choose('Unmute Tab');
   await waitState(s => !tabOf(s).muted, 'unmuted tab');
   console.log(`A tab playing sound${audible ? '' : ' (reported by the rig)'} shows a control that mutes it.`);
@@ -515,7 +517,9 @@ await withDirectory('browsing', async (directory, cleanup) => {
   assert.deepEqual(await application.evaluate(({ webContents }) => webContents.getAllWebContents().map(contents => contents.getURL()).filter(url => !/^(file|http):/.test(url))), ['about:blank', 'about:blank', 'about:blank', 'about:blank', 'about:blank', 'about:blank']);
   assert.equal(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
   await api('settings', { theme: 'tabs' });
-  await expect(page.locator('.tabs-status')).toBeVisible();
+  // The connection's pill alone shows its status.
+  await expect(page.locator('.connection-chip .status-dot')).toBeVisible();
+  await expect(page.locator('.tabs-tier .status-dot')).toHaveCount(0);
   await api('settings', { theme: 'console' });
   await expect(page.locator('.titlebar-marker img.favicon')).toBeVisible();
   await api('settings', { theme: 'rail' });

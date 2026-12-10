@@ -351,7 +351,7 @@ export function Vncs() {
       <div className="vnc-body">
         <div ref={ref} className="vnc-frame" />
         {vnc && status !== 'connected' && (
-          <div className="vnc-status empty-view">
+          <div className="vnc-status empty-state empty-view">
             <span className="empty-mark">
               <Icon name="display" />
             </span>

@@ -572,6 +572,7 @@ export function Browser() {
       <AddressSuggestions
         field={() => address}
         items={listed}
+        query={query}
         highlighted={chosen}
         onChoose={(url) => navigate(url, true)}
         onLeave={() => setSuggesting(false)}

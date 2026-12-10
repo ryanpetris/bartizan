@@ -8,7 +8,7 @@ const [width, height] = [1440, 900];
 if (!process.argv.includes('--no-build')) {
   execFileSync('docker', ['build', '-f', 'packaging/rig.Dockerfile', '-t', image, '.'], { stdio: 'inherit' });
 }
-const capture = `usermod --login demo --move-home --home /home/demo node && mkdir /out && chown demo /out && runuser -u demo -- xvfb-run -a -s "-screen 0 ${width}x${height}x24" node scripts/screenshots/capture.mjs /out ${width} ${height}`;
+const capture = `usermod --login demo --move-home --home /home/demo node && mkdir /out && chown demo /out && runuser -u demo -- xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/screenshots/capture.mjs /out ${width} ${height}`;
 // Ctrl+C stops the container through Docker; this script carries on to remove it.
 process.on('SIGINT', () => {});
 try {

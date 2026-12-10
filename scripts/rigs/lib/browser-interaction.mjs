@@ -188,13 +188,13 @@ export async function testBrowserInteractions(app, httpPort, first) {
   await page.waitForTimeout(200);
   assert.equal(await pageViews(), 1);
   await page.reload();
-  await page.locator('.home-view').waitFor();
+  await page.locator('.connect').waitFor();
   assert.equal(await pageViews(), 0);
   // A reload with Settings open hands the keyboard to the reloaded application page.
   await openSettings(page);
   await expect.poll(modalFocused).toBe(true);
   await page.reload();
-  await page.locator('.home-view').waitFor();
+  await page.locator('.connect').waitFor();
   await expect.poll(() => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.isFocused())).toBe(true);
   await page.locator('.rail').getByRole('button', { name: 'New Connection', exact: true }).click();
   await page.locator('.connect').getByRole('button', { name: 'New Profile', exact: true }).click();

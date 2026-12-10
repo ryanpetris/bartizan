@@ -56,6 +56,7 @@
   --badge: #ffffff;
   --badge-hover: #ffffff;
   --badge-text: #52566a;
+  --identicon-ink: 0.52 0.14;
   --badge-shadow: 0 1px 2px rgba(20, 28, 56, 0.1), 0 0 0 1px rgba(20, 28, 56, 0.05);
   --brand-band: #2563eb;
   --brand-plate: #2563eb;
@@ -131,6 +132,7 @@
     --badge: #1f222b;
     --badge-hover: #2a2d3a;
     --badge-text: #b4b8c6;
+    --identicon-ink: 0.8 0.11;
     --badge-shadow: none;
     --brand-band: #5e9ef7;
     --brand-plate: #3f86ee;
@@ -220,6 +222,9 @@
 :root[data-theme="rail"] .connection-chip > .connection-titles:focus-visible { outline: none; }
 :root[data-theme="rail"] .connection-chip > .connection-titles:focus-visible::after { content: ""; position: absolute; inset: -5px; border: 2px solid var(--focus); border-radius: 19px; pointer-events: none; }
 :root[data-theme="rail"] .connection-chip[data-status="closed"] > .connection-titles:not([aria-current]) { color: var(--text-faint); }
+/* An open connection's badge draws its icon in the connection's own hue, at a lightness the badge reads in for the
+   appearance; the current badge and a closed one keep their colours. */
+:root[data-theme="rail"] .connection-chip:not([data-status="closed"]) > .connection-titles:not([aria-current]) .identicon { color: oklch(var(--identicon-ink) var(--identicon-hue)); }
 :root[data-theme="rail"] .connection-chip .connection-name { position: absolute; inset: 0; display: block; pointer-events: none; }
 :root[data-theme="rail"] .connection-chip .connection-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 /* Status and the problem marker sit on the badge's corners, each ringed in the rail's colour and clear of the next badge's. */
@@ -263,6 +268,8 @@
 :root[data-theme="rail"] .rail-panel-title .status-dot { display: none; }
 :root[data-theme="rail"] .rail-panel-title .connection-label { color: var(--text-strong); font-size: 15px; font-weight: 650; line-height: 18px; letter-spacing: -0.01em; }
 :root[data-theme="rail"] .rail-panel-title .icon-button { app-region: no-drag; }
+/* Add stands apart from the commands that end the connection. */
+:root[data-theme="rail"] .rail-panel-title .connection-add:not([hidden]) + .connection-tools:has(> :not([hidden]))::before { content: ""; align-self: center; width: 1px; height: 16px; margin: 0 4px; background: var(--border); }
 /* The narrower panel sets the label a size down, which keeps an ordinary one whole beside the connection's commands. */
 @media (max-width: 1040px) { :root[data-theme="rail"] .rail-panel-title .connection-label { font-size: 14px; } }
 :root[data-theme="rail"] .rail-panel-head[data-status="closed"] .connection-label { color: var(--text-muted); }
@@ -275,7 +282,7 @@
 @container scroll-state(scrollable: bottom) { :root[data-theme="rail"] .rail-panel-scroll::after { opacity: 1; } }
 /* A thin panel: the button that widens it over a column of its items' icons, each named in its tooltip. */
 :root[data-theme="rail"] .rail-panel.thin :is(.rail-panel-title .connection-name, .nav-label, .nav-meta) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-:root[data-theme="rail"] .rail-panel.thin :is(.connection-tools, .row-actions) { display: none; }
+:root[data-theme="rail"] .rail-panel.thin :is(.connection-add, .connection-tools, .row-actions) { display: none; }
 :root[data-theme="rail"] .rail-panel.thin .rail-panel-title { padding-right: 0; }
 :root[data-theme="rail"] .rail-panel.thin .rail-panel-scroll { padding: 8px 0 12px; scrollbar-gutter: auto; }
 :root[data-theme="rail"] .rail-panel.thin .rail-panel-scroll::-webkit-scrollbar { display: none; }
@@ -286,7 +293,7 @@
 :root[data-theme="rail"] .rail-panel.thin .tab-items .nav-item[aria-current="page"]::before { left: -6px; }
 
 :root[data-theme="rail"] .nav-item, :root[data-theme="rail"] .icon-button, :root[data-theme="rail"] .button, :root[data-theme="rail"] .section-tab, :root[data-theme="rail"] .theme-option { transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease; }
-:root[data-theme="rail"] .connection-items { gap: 2px; }
+:root[data-theme="rail"] :is(.connection-items, .connection-pages) { gap: 2px; }
 :root[data-theme="rail"] .nav-item { height: 32px; padding: 0 8px 0 10px; border-radius: var(--radius); color: var(--text-muted); font-weight: 500; }
 :root[data-theme="rail"] .row:hover > .nav-item:not([aria-current]) { color: var(--text); }
 :root[data-theme="rail"] .nav-item[aria-current="page"] { color: var(--text-strong); font-weight: 550; }
@@ -320,7 +327,8 @@
 /* Home: the bar over the view draws no rule, so it reads as part of the page, and the brand centres on both. */
 :root[data-theme="rail"] #app:has(> .main > .home-view) > .rail-topbar { border-bottom-color: transparent; }
 :root[data-theme="rail"] .home-view { padding-bottom: var(--chrome-top); }
-/* Connect */
+/* Pages keep the bar's inset, so the heading over a page lines up with what is on it. */
+:root[data-theme="rail"] .page { padding-inline: 16px; }
 :root[data-theme="rail"] .tile { border-radius: 12px; }
 :root[data-theme="rail"] .picker-item { border-radius: 12px; }
 

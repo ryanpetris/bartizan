@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { identiconCells } from '../src/renderer/identicon';
+import { identiconCells, identiconHue } from '../src/renderer/identicon';
 
 test('profile identicons are stable, symmetric, bounded and distinct for nearby IDs', () => {
   const patterns = new Set<string>();
@@ -18,4 +18,15 @@ test('profile identicons are stable, symmetric, bounded and distinct for nearby 
     patterns.add(JSON.stringify(cells));
   }
   assert.equal(patterns.size, 202);
+});
+
+test('identicon hues are stable and spread around the wheel', () => {
+  const hues = new Set<number>();
+  for (let i = 0; i < 200; i++) {
+    const hue = identiconHue(`profile-${i}`);
+    assert.equal(identiconHue(`profile-${i}`), hue);
+    assert.ok(hue >= 0 && hue < 360 && hue % 22.5 === 0);
+    hues.add(hue);
+  }
+  assert.equal(hues.size, 16);
 });

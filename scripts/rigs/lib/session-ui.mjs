@@ -11,7 +11,7 @@ export async function testSessionUI(app, connectionId) {
   };
   const initial = await state();
   await connection.locator('.connection-add').click();
-  assert.deepEqual(await app.menu.shown(), ['Terminal', 'Browser', 'VNC', '-', 'Visual Studio Code']);
+  assert.deepEqual(await app.menu.shown(), ['Terminal', 'Browser', 'VNC…', '-', 'Visual Studio Code']);
   await app.menu.choose('Terminal');
   await expect.poll(async () => (await state()).terminals.length).toBe(initial.terminals.length + 1);
   const terminal = (await state()).terminals.find(t => !initial.terminals.some(old => old.id === t.id));
@@ -52,7 +52,7 @@ export async function testSessionUI(app, connectionId) {
   const sessionName = () => state().then(value => value.workspaces.find(w => w.id === workspace.id).name);
   const rename = async () => {
     await sessionItem.click({ button: 'right' });
-    await expect.poll(async () => (await app.menu.labels())?.map(label => label.replace(' (disabled)', ''))).toEqual(['Rename', 'Move Up', 'Move Down']);
+    await expect.poll(async () => (await app.menu.labels())?.map(label => label.replace(' (disabled)', ''))).toEqual(['New Tab', 'Rename', '-', 'Move Up', 'Move Down', '-', 'Close']);
     await app.menu.choose('Rename');
     const field = connection.getByRole('textbox', { name: 'Session Name', exact: true });
     await expect(field).toBeFocused();

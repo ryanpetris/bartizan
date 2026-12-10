@@ -5,7 +5,7 @@ import { Icon, colorStyle, isIcon, type IconName } from './ui';
 import { Popup, closedByPress, windowRect, type Point } from './popup';
 
 export type MenuItem =
-  | { label: string; action?: () => void; icon?: IconName; color?: number; shortcut?: string; disabled?: boolean; checked?: boolean; submenu?: MenuItem[] }
+  | { label: string; action?: () => void; icon?: IconName; color?: number; shortcut?: string; disabled?: boolean; checked?: boolean; submenu?: MenuItem[]; description?: string; wrap?: boolean }
   | { separator: true };
 type Item = Exclude<MenuItem, { separator: true }>;
 
@@ -224,6 +224,7 @@ function Panel({
               data-index={index}
               role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
               aria-checked={item.checked}
+              aria-description={item.description}
               aria-disabled={item.disabled || undefined}
               aria-haspopup={item.submenu ? 'menu' : undefined}
               aria-expanded={item.submenu ? open?.index === index : undefined}
@@ -252,7 +253,9 @@ function Panel({
                   {item.checked ? <Icon name="check" /> : item.icon && <Icon name={item.icon} />}
                 </span>
               )}
-              <span className="menu-label">{item.label}</span>
+              <span className="menu-label" data-wrap={item.wrap || undefined}>
+                {item.label}
+              </span>
               {item.shortcut && <span className="menu-shortcut">{item.shortcut}</span>}
               {item.submenu && <Icon name="right" className="icon menu-arrow" />}
             </div>

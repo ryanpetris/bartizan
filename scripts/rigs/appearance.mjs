@@ -57,7 +57,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
     const connect = page.locator('.connect');
     await expect(connect).toBeVisible();
     await expect(page.locator('.main')).toHaveCSS('background-color', pageBackground[appearance]);
-    await connect.getByRole('button', { name: 'New Profile', exact: true }).click();
+    await connect.locator('.page-toolbar').getByRole('button', { name: 'New Profile', exact: true }).click();
     const form = (await app.modal()).locator('#connection-dialog');
     await expect(form).toHaveCSS('background-color', dialogBackground[appearance]);
     await form.getByRole('tab', { name: 'Authentication', exact: true }).click();
@@ -91,7 +91,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   // through it, Up and Down from the checked option at first, Enter and Space choose, and Escape and Tab close it
   // unchanged, each returning focus to the select.
   await page.locator('.rail').getByRole('button', { name: 'New Connection', exact: true }).click();
-  await page.locator('.connect').getByRole('button', { name: 'New Profile', exact: true }).click();
+  await page.locator('.connect .page-toolbar').getByRole('button', { name: 'New Profile', exact: true }).click();
   const form = (await app.modal()).locator('#connection-dialog');
   await form.getByRole('tab', { name: 'Host Keys', exact: true }).click();
   const policy = () => form.locator('#field-host-keys-policy');

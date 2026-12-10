@@ -93,7 +93,7 @@ function RemoteSessionsPage({ connection, state }: { connection: Connection; sta
     query={query} onQuery={setQuery} rows={rows} busy={busy}
     notices={state.errors.length ? state.errors.map(({ source, message }) =>
       <Notice key={(source ?? '') + message}>{message}</Notice>) : undefined}
-    empty={<p className="section-empty" hidden={!!state.sessions.length || state.loading}>No Remote Sessions</p>}
+    empty={<div className="empty-state" hidden={!!state.sessions.length || state.loading}><p>No Remote Sessions</p></div>}
     actions={<>
       <div className="split-button">
         <Button disabled={busy || !ordinary.length} onClick={() => open(ordinary.map(s => s.key), false)}>Resume All</Button>

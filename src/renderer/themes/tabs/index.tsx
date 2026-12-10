@@ -1,18 +1,17 @@
 import type { Theme } from '..';
-import { IconButton } from '../../ui';
-import { groups, currentConnection, statusText } from '../../store';
+import { groups, currentConnection } from '../../store';
 import { HomeButton, ContextTitle, AppActions, FullscreenButton, NewConnectionButton, viewContext } from '../../chrome';
-import { NavGroup, ConnectionChips, ConnectionItems, ConnectionTools } from '../../nav';
+import { NavGroup, AddButton, ConnectionChips, ConnectionItems, ConnectionPages, ConnectionTools, ItemsMenuButton } from '../../nav';
 import { ErrorsButton } from '../../errors';
-import { openDetails } from '../../details';
 import { Strip } from './strip';
 import './style.css';
 
 /**
  * Two tiers across the window and no side panel. The title tier, which moves the window, holds Home and every
  * connection as a pill beside the application's commands. The tab tier holds the items of the connection in view as
- * tabs: a terminal is a tab and a browser session is a group of tabs. The end of the tab tier shows the connection's
- * status for a browser session, as a terminal's does. The home page has no tab tier.
+ * tabs, with Add after the last: a terminal is a tab and a browser session is a group of tabs. The end of the tab tier
+ * holds the list of every tab, the connection's own pages and its commands, which stay in place however far the tabs
+ * scroll. The connection's pill carries its status. The home page has no tab tier.
  */
 function Chrome() {
   const all = groups();
@@ -48,24 +47,25 @@ function Chrome() {
       )}
       {current && (
         <div className="tabs-tier">
-          <Strip className="tabs-strip" label={current.connection.label} fit>
-            <NavGroup name="items" className="tabs-items">
-              <ConnectionItems group={current} />
-            </NavGroup>
-          </Strip>
-          <div className="tabs-trail">
-            <div className="tabs-context">
-              <span className="status-dot tabs-status" role="img" aria-label={statusText(current.connection)} data-status={current.connection.status} />
-              <ContextTitle />
-            </div>
-            <IconButton
-              icon="info"
-              label="Connection Details"
-              onClick={() => void openDetails(current.connection.id)}
-            />
-            <FullscreenButton />
-            <ConnectionTools connection={current.connection} />
+          <div className="tabs-context">
+            <ContextTitle marker={false} />
           </div>
+          <NavGroup name="items" className="tabs-nav">
+            <div className="tabs-lane">
+              <Strip className="tabs-strip" label={current.connection.label} fit>
+                <ConnectionItems group={current} />
+              </Strip>
+              <AddButton connection={current.connection} />
+            </div>
+            <div className="tabs-trail">
+              <ItemsMenuButton group={current} />
+              <ConnectionPages connection={current.connection} compact />
+              <div className="tabs-commands">
+                <FullscreenButton />
+                <ConnectionTools connection={current.connection} />
+              </div>
+            </div>
+          </NavGroup>
         </div>
       )}
     </>

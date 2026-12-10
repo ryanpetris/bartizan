@@ -23,6 +23,25 @@ await withDirectory('sessions', async (directory, cleanup) => {
   await executable(shell, `#!/bin/sh\nexport PATH='${bin}':/usr/bin:/bin\nexport SHELL='${login}'\nexport TMUX_TMPDIR='${directory}'\nexport SCREENDIR='${screenRoot}'\nexport XDG_CONFIG_HOME='${directory}/config'\nif [ -z "$SSH_ORIGINAL_COMMAND" ]; then exec /bin/sh; fi\nexec /bin/sh -c "$SSH_ORIGINAL_COMMAND"\n`);
   const tmuxAt = (path, ...args) => execFileSync('/usr/bin/tmux', ['-S', path, ...args], { encoding: 'utf8' });
   const tmux = (...args) => tmuxAt(socket, ...args);
+  const sshd = await startSshd(directory, { config: `ForceCommand ${shell}\n` }); cleanup(sshd.stop);
+  const config = join(directory, 'config.yaml');
+  await writeFile(config, `version: 1\nprofiles:\n  test:\n${sshProfile(sshd)}  other:\n${sshProfile(sshd)}`);
+  const app = await launch(directory, config); cleanup(app.close);
+  const { api, page, waitState, chooseConnection, application, errors } = app;
+  await page.evaluate(() => {
+    window.snapshotsA = []; window.snapshotsB = [];
+    window.bartizan.onHelperMessage('sessions.snapshot', event => window.snapshotsA.push(event));
+    window.bartizan.onHelperMessage('sessions.snapshot', event => window.snapshotsB.push(event));
+  });
+  const id = await api('connect', { profileId: 'test' });
+  await expect.poll(async () => {
+    const remote = (await app.state()).connections[0]?.remoteSessions;
+    return remote && !remote.loading && remote.errors.length === 0 && remote.sessions.length === 0;
+  }, { timeout: 30000 }).toBe(true);
+  await chooseConnection(id);
+  const tab = () => page.locator('.nav-item[data-kind="remote"]');
+  await tab().click();
+  await expect(page.getByText('No Remote Sessions', { exact: true })).toBeVisible();
   for (const [path, name] of [[socket, 'build'], [secondSocket, 'other-server']]) {
     tmuxAt(path, '-f', '/dev/null', 'new-session', '-d', '-s', name, 'sleep 600');
     cleanup(() => { try { tmuxAt(path, 'kill-server'); } catch {} });
@@ -35,26 +54,12 @@ await withDirectory('sessions', async (directory, cleanup) => {
   otherClient.onData(() => {}); otherClient.onExit(() => { detached = true; });
   cleanup(() => { if (!detached) otherClient.kill(); });
   await expect.poll(() => tmux('display-message', '-p', '-t', 'busy', '#{session_attached}').trim()).toBe('1');
-  const sshd = await startSshd(directory, { config: `ForceCommand ${shell}\n` }); cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nprofiles:\n  test:\n${sshProfile(sshd)}  other:\n${sshProfile(sshd)}`);
-  const app = await launch(directory, config); cleanup(app.close);
-  const { api, page, waitState, chooseConnection, application, errors } = app;
-  await page.evaluate(() => {
-    window.snapshotsA = []; window.snapshotsB = [];
-    window.bartizan.onHelperMessage('sessions.snapshot', event => window.snapshotsA.push(event));
-    window.bartizan.onHelperMessage('sessions.snapshot', event => window.snapshotsB.push(event));
-  });
-  const id = await api('connect', { profileId: 'test' });
-  await expect.poll(async () => (await app.state()).connections[0]?.remoteSessions?.sessions.length, { timeout: 30000 }).toBe(5);
   await waitState(s => s.connections[0].remoteSessions?.sessions.length === 5, 'five socket-discovered sessions');
   await expect.poll(() => page.evaluate(() => window.snapshotsA.length)).toBeGreaterThan(0);
   assert.deepEqual(await page.evaluate(() => window.snapshotsA), await page.evaluate(() => window.snapshotsB));
   const listed = (await app.state()).connections[0].remoteSessions.sessions;
   assert.equal(new Set(listed.map(s => s.key)).size, 5);
   assert.notEqual(listed.find(s => s.label === 'build').source, listed.find(s => s.label === 'other-server').source);
-  await chooseConnection(id);
-  const tab = () => page.locator('.nav-item[data-kind="remote"]');
   for (const theme of ['tabs', 'console', 'rail']) { await api('settings', { theme }); await tab().click(); await expect(page.locator('.remote-sessions')).toBeVisible(); }
   await expect(page.locator('.remote-entry + .details-entry')).toBeVisible();
   await page.locator('.nav-item[data-kind="details"]').click();
@@ -138,9 +143,13 @@ await withDirectory('sessions', async (directory, cleanup) => {
   const retainedHelper = (await app.state()).connections[0].processes.find(p => p.name === 'Bartizan Helper').pid;
   await api('settings', { remoteSessionIntegration: false });
   await waitState(s => !s.connections[0].remoteSessions, 'integration disabled');
+  await expect(tab()).toHaveCount(0);
   process.kill(retainedHelper, 0);
   assert.equal((await app.state()).connections[0].processes.find(p => p.name === 'Bartizan Helper').pid, retainedHelper);
   await api('settings', { remoteSessionIntegration: true });
+  // The page is there as soon as discovery is on.
+  await waitState(s => s.connections[0].remoteSessions, 'integration on');
+  await expect(tab()).toBeVisible();
   await waitState(s => s.connections[0].remoteSessions && !s.connections[0].remoteSessions.loading, 'integration enabled');
   const draft = await api('profileDraft', 'test');
   await api('profileSave', { token: draft.token, values: { remote_sessions: false }, reset: [], connect: false });

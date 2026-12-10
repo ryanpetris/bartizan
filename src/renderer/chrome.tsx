@@ -4,7 +4,6 @@ import { Icon, IconButton, colorStyle } from './ui';
 import { api, run, store, select, showConnect, connectionOf, terminalName, activeTab, sessionColor, statusText, reconnect, vncName } from './store';
 import { reconnectVnc, vncStatus } from './vnc';
 import { openSettings } from './settings';
-import { openDetails } from './details';
 import { openMenu } from './menu';
 import { Overlay } from './overlay';
 import { faviconOf, dropFavicon } from './tab-state';
@@ -65,23 +64,27 @@ export function HomeButton({ children }: { children?: ReactNode }) {
 }
 /** The window's title, which names what is in view. */
 export function windowTitle() {
-  const { owner, name } = viewContext();
+  const { owner, name, terminal, vnc, workspace } = viewContext();
+  if (owner && name && (terminal || vnc || workspace)) return `${name} · ${owner.label} — Bartizan`;
   if (owner) return `${owner.label}${name ? ` · ${name}` : ''} — Bartizan`;
   return name ? `${name} — Bartizan` : 'Bartizan';
 }
 /**
  * Names what is in view and labels the view; every theme shows it once while a connection is in view, and for a page of
- * its own, such as Connect, it names the page alone, without a connection's status.
+ * its own, such as Connect, it names the page alone, without a connection's status. Without `marker` it is the heading
+ * alone, without the status or icon before it, for a theme that shows those elsewhere.
  */
-export function ContextTitle() {
+export function ContextTitle({ marker = true }: { marker?: boolean }) {
   const { workspace, owner, name, source } = viewContext();
   const tab = workspace && activeTab(workspace);
   const favicon = tab && !tab.loading && !tab.error && !tab.certificate ? faviconOf(tab.id) : undefined;
   return (
     <>
-      <span className="titlebar-marker" role="img" aria-label={source && statusText(source)} hidden={!owner} style={colorStyle(workspace && sessionColor(workspace))}>
-        {tab && favicon ? <img className="favicon" src={favicon} alt="" draggable={false} onError={() => dropFavicon(tab.id)} /> : workspace ? <Icon name="window" /> : <span className="status-dot" data-status={source?.status} />}
-      </span>
+      {marker && (
+        <span className="titlebar-marker" role="img" aria-label={source && statusText(source)} hidden={!owner} style={colorStyle(workspace && sessionColor(workspace))}>
+          {tab && favicon ? <img className="favicon" src={favicon} alt="" draggable={false} onError={() => dropFavicon(tab.id)} /> : workspace ? <Icon name="window" /> : <span className="status-dot" data-status={source?.status} />}
+        </span>
+      )}
       <div className="titlebar-titles" hidden={!owner && !name}>
         <h1 className="titlebar-heading" id="view-title">
           <span className="titlebar-group" hidden={!owner}>
@@ -95,17 +98,11 @@ export function ContextTitle() {
     </>
   );
 }
-/** The details of the connection in view, fullscreen, and reconnecting what has closed. */
+/** Fullscreen, and reconnecting what has closed in view. */
 export function ContextActions() {
   const { terminal, vnc, owner } = viewContext();
   return (
     <div className="titlebar-actions">
-      <IconButton
-        hidden={!owner}
-        icon="info"
-        label="Connection Details"
-        onClick={() => owner && void openDetails(owner.id)}
-      />
       <FullscreenButton />
       <IconButton
         icon="reload"

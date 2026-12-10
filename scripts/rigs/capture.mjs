@@ -81,9 +81,11 @@ await withDirectory('capture', async (directory, cleanup) => {
     const button = page.getByRole('button', { name: 'Toggle Fullscreen' });
     const position = await button.boundingBox();
     assert.ok(position.y < 100 && position.x > (await page.evaluate(() => innerWidth)) / 2);
-    const details = await button.locator('..').getByRole('button', { name: 'Connection Details', exact: true }).boundingBox();
-    assert.ok(details.x < position.x);
-    if (theme === 'tabs') assert.ok(position.x < (await button.locator('..').locator('.connection-add').boundingBox()).x);
+    // In Tabs, Fullscreen stands between the connection's pages and its commands.
+    if (theme === 'tabs') {
+      assert.ok((await page.locator('.nav-item[data-kind="details"]').boundingBox()).x < position.x);
+      assert.ok(position.x < (await button.locator('..').locator('.connection-disconnect').boundingBox()).x);
+    }
     await openModeMenu(button);
     await chooseMode('Fullscreen Window');
     await expect.poll(fullscreen).toBe(true);

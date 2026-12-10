@@ -25,7 +25,7 @@ Debian packages support Debian 13, Ubuntu 24.04 and Ubuntu 26.04. Their filename
 
 ## First Connection
 
-1. Open Bartizan, choose **New Connection**, then **New Profile**.
+1. Open Bartizan, which starts on **Connect**, and choose **New Profile**.
 2. Enter the host, username and authentication details. Connect once, or save a profile to use again.
 3. Check the host key fingerprint when prompted, then accept it if it matches the server's key.
 4. Use the connection's add menu to open more terminals, a browser or a VNC tab.

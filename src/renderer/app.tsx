@@ -28,6 +28,9 @@ import {
   renumber,
   tabIntents,
   selectedIntents,
+  connectionOf,
+  openTerminal,
+  openBrowser,
 } from './store';
 import { recordVisits } from './browser-suggestions';
 import * as terminals from './terminals';
@@ -45,8 +48,9 @@ import { Details } from './details';
 import { Quit, openQuit } from './quit';
 import { Questions, ask, withdraw } from './question';
 import { KillSession } from './kill-session';
+import { Disconnect } from './disconnect';
 import { Home } from './home';
-import { Icon } from './ui';
+import { Button, Icon } from './ui';
 import { Menus, showMenu } from './menu';
 import { PopupLayer, dismissPopups } from './popup';
 import { Tooltip } from './tooltip';
@@ -61,6 +65,7 @@ const refocus = () => {
 onDialogChange(render);
 onRefocusView(refocus);
 let loaded = false;
+const startupConnect = { kind: 'connect' } as const;
 const tabShortcuts = new Set<BrowserShortcut>(['new-tab', 'close-tab', 'reopen-tab', 'next-tab', 'previous-tab']);
 let startupError: string | undefined;
 /** State comes only from state events, which arrive in order; the main process sends one whenever the page loads. */
@@ -121,6 +126,7 @@ function applyState(state: State) {
   )
     focusView(() => store.selection?.kind === 'terminal' && store.selection.id === shownTerminal &&
       store.state.terminals.find((t) => t.id === shownTerminal)?.status === 'connected');
+  if (!loaded && !store.selection) select(startupConnect, false);
   loaded = true;
   render();
   stateApplied();
@@ -139,6 +145,12 @@ const focusables = (container: HTMLElement) =>
  * `data-focus-items` selects its items, and any other control belongs to the item before it.
  */
 class FocusRecovery extends Component<{ children: ReactNode }> {
+  componentDidMount() {
+    // The modal layer holds the pages until its overlay is ready, so their focus handlers register here at mount.
+    if (store.selection === startupConnect) {
+      focusView(() => store.selection === startupConnect && !dialogOpen() && document.activeElement === document.body);
+    }
+  }
   getSnapshotBeforeUpdate() {
     const focused = (dialogOpen() ? dialogHost.document : document).activeElement;
     if (!(focused instanceof (focused?.ownerDocument.defaultView ?? window).HTMLElement)) return undefined;
@@ -173,6 +185,31 @@ class FocusRecovery extends Component<{ children: ReactNode }> {
   render() {
     return this.props.children;
   }
+}
+/** A connection in view with nothing open, and what a connected one can open. */
+function NothingOpen() {
+  const selection = store.selection;
+  const connection = selection?.kind === 'connection' ? connectionOf(selection.id) : undefined;
+  return (
+    <section className="view empty-state empty-view" aria-label="Nothing Open" hidden={!connection}>
+      <span className="empty-mark">
+        <Icon name="terminal" />
+      </span>
+      <p>Nothing Open</p>
+      {connection?.status === 'connected' && (
+        <div className="empty-actions">
+          <Button icon="terminal" onClick={() => void openTerminal(connection.id)}>
+            New Terminal
+          </Button>
+          {store.state.capabilities.embeddedBrowser && (
+            <Button icon="window" onClick={() => void openBrowser(connection.id)}>
+              New Browser
+            </Button>
+          )}
+        </div>
+      )}
+    </section>
+  );
 }
 function App() {
   useStore();
@@ -294,12 +331,7 @@ function App() {
           <RemoteSessions />
           <Details />
           <Connect />
-          <section className="view empty-view" aria-label="Nothing Open" hidden={store.selection?.kind !== 'connection'}>
-            <span className="empty-mark">
-              <Icon name="terminal" />
-            </span>
-            <p>Nothing Open</p>
-          </section>
+          <NothingOpen />
           {!store.selection && <Home />}
         </main>
         <errors.Toasts />
@@ -313,6 +345,7 @@ function App() {
           <Quit />
           <Questions />
           <KillSession />
+          <Disconnect />
         </Modal>
         <PopupLayer />
         <Menus />

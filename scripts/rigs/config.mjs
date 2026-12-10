@@ -6,18 +6,18 @@ import { access, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { withDirectory, launch } from './lib/harness.mjs';
-import { openConnect, leaveConnect } from './lib/profile-launch.mjs';
+import { connectSearch, openConnect, leaveConnect } from './lib/profile-launch.mjs';
 
 await withDirectory('config', async (directory, cleanup) => {
   const data = join(directory, 'state');
   const file = join(data, 'config.yaml');
   let app;
   cleanup(() => app?.close());
-  const start = async config => {
+  const start = async (config, options) => {
     const previous = app;
     app = undefined;
     await previous?.close();
-    app = await launch(directory, config);
+    app = await launch(directory, config, options);
     return app;
   };
   /** Saves a profile through the profile form's API and waits until the application lists it. */
@@ -28,11 +28,21 @@ await withDirectory('config', async (directory, cleanup) => {
     await app.waitState(s => s.profiles.some(p => p.id === id), `profile ${id}`);
   };
 
-  let { page, state, waitState } = await start();
+  let { page, state, waitState } = await start(undefined, {
+    beforeReload: page => expect(connectSearch(page.locator('.connect'))).toBeFocused(),
+  });
   assert.equal((await state()).file, file);
   assert.equal(await readFile(file, 'utf8'), 'version: 1\n');
-  let connect = await openConnect(page);
-  await expect(connect).toContainText('No Profiles');
+  // Without profiles the window still opens on Connect with the keyboard in its search, and No Profiles offers New Profile.
+  let connect = page.locator('.connect');
+  await expect(connectSearch(connect)).toBeFocused();
+  const empty = connect.locator('.empty-state').filter({ hasText: 'No Profiles' });
+  await expect(empty).toBeVisible();
+  await empty.getByRole('button', { name: 'New Profile', exact: true }).click();
+  const form = (await app.modal()).locator('#connection-dialog');
+  await expect(form.locator('#connection-title')).toHaveText('New Profile');
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(form).toBeHidden();
   assert.doesNotMatch(await connect.innerText(), /config\.yaml/);
   await leaveConnect(page);
   await saveProfile('fixture', file);

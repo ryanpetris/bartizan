@@ -73,10 +73,13 @@ export function onFocusRequest(callback: () => void) {
     if (index >= 0) focusRequests.splice(index, 1);
   };
 }
-/** Moves focus into the selected view once it has rendered, if `when` still holds then. */
+/** Moves focus into the rendered view if `when` still holds and focus has not moved elsewhere. */
 export function focusView(when = () => true) {
+  const from = document.activeElement;
   requestAnimationFrame(() => {
-    if (when()) for (const callback of focusRequests) callback();
+    const focused = document.activeElement;
+    if ((focused === from || focused === document.body) && when())
+      for (const callback of focusRequests) callback();
   });
 }
 /** Increases with every explicit selection and every request to open something, so a selection waiting for state yields to a later choice. */
@@ -581,6 +584,11 @@ export function openTerminal(connectionId: string) {
 export function reconnect(connectionId: string) {
   return run('session', api.reconnect(connectionId).then(showConnection), connectionId);
 }
+/** How many of a connection's terminals, VNC tabs and browser sessions are open. */
+export const liveItems = (connectionId: string) =>
+  store.state.terminals.filter((t) => t.connectionId === connectionId && t.status !== 'closed').length +
+  store.state.vncs.filter((v) => v.connectionId === connectionId && v.status !== 'closed').length +
+  store.state.workspaces.filter((w) => w.connectionId === connectionId).length;
 export const removeConnection = (connectionId: string) =>
   run('session', api.removeConnection(connectionId), connectionId);
 
@@ -604,8 +612,8 @@ export const remoteTerminal = (connectionId: string, session: RemoteSession) =>
   store.state.terminals.find(
     (t) => t.connectionId === connectionId && t.remoteSession?.key === session.key && t.status !== 'closed',
   );
-export const remoteVisible = (connection: Connection) => Boolean(connection.remoteSessions &&
-  (connection.remoteSessions.sessions.length || connection.remoteSessions.errors.length || remoteOpening.has(connection.id)));
+/** Whether a connection has its Remote Sessions page, which it has while session discovery is on, with or without sessions. */
+export const remoteVisible = (connection: Connection) => Boolean(connection.remoteSessions);
 export async function resumeRemoteSessions(connectionId: string, keys: string[], takeover: boolean) {
   if (remoteOpening.has(connectionId)) return;
   const token = ++choice;

@@ -156,7 +156,7 @@ export const sshProfile = (sshd, extra = '') => `    host: "${sshd.host}"\n    p
  * Launches the application, with a configuration file when one is given. State events are recorded in the main process
  * after a reload, so `state()` returns the latest state the renderer received. `errors` collects uncaught page errors.
  */
-export async function launch(directory, config, { args = [], env = {}, colorScheme = null } = {}) {
+export async function launch(directory, config, { args = [], env = {}, colorScheme = null, beforeReload } = {}) {
   const executable = process.env.BARTIZAN_EXECUTABLE;
   const application = await _electron.launch({
     chromiumSandbox: true, colorScheme, executablePath: executable,
@@ -175,6 +175,10 @@ export async function launch(directory, config, { args = [], env = {}, colorSche
       return send(channel, event);
     };
   });
+  if (beforeReload) {
+    try { await beforeReload(page); }
+    catch (error) { await application.close(); throw error; }
+  }
   await page.reload();
   await page.waitForFunction(() => window.bartizan);
   const state = () => application.evaluate(() => globalThis.rigState);

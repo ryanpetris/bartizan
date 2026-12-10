@@ -224,7 +224,7 @@ await withDirectory('graphics', async (directory, cleanup) => {
   await logged('renderer-process-gone');
   await waitFor(() => application.evaluate(() => globalThis.rigReloaded), 'reload after the crash');
   assert.deepEqual((await waitState(s => s.terminals.length === 2)).connections.map(item => [item.id, item.status]), [[connection, 'connected']]);
-  // The reloaded window opens on the home page, so the connection is chosen before its terminal.
+  // The reloaded window opens on Connect, so the connection is chosen before its terminal.
   const chip = `.connection-chip[data-id=${JSON.stringify(connection)}] .connection-titles`;
   await waitFor(() => inWindow(`!!document.querySelector('${chip}')`), 'connections after the reload');
   await inWindow(`(async () => {

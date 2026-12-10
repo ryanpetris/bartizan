@@ -197,8 +197,11 @@
 /* Tab tier: the rule along its bottom runs under the strip, and the tab in view covers it to join the view below. */
 :root[data-theme="tabs"] .tabs-tier { position: relative; display: flex; align-items: stretch; min-width: 0; background: var(--bg-header); user-select: none; }
 :root[data-theme="tabs"] .tabs-tier::after { content: ""; position: absolute; inset: auto 0 0; z-index: 0; height: 1px; background: var(--tab-line); pointer-events: none; }
-:root[data-theme="tabs"] .tabs-strip { position: relative; z-index: 1; display: flex; flex: 1 1 0; min-width: 0; padding: 6px 8px 0 12px; overflow: auto hidden; scrollbar-width: none; }
-:root[data-theme="tabs"] .tabs-items { display: flex; flex: none; }
+:root[data-theme="tabs"] .tabs-nav { display: contents; }
+/* The tabs and Add after the last of them, which follows the tabs until they fill the room and then stays at its end. */
+:root[data-theme="tabs"] .tabs-lane { display: flex; align-items: stretch; flex: 1 1 0; min-width: 0; }
+:root[data-theme="tabs"] .tabs-strip { position: relative; z-index: 1; display: flex; flex: 0 1 auto; min-width: 0; padding: 6px 8px 0 12px; overflow: auto hidden; scrollbar-width: none; }
+:root[data-theme="tabs"] .tabs-lane > .connection-add { position: relative; z-index: 1; align-self: center; width: 26px; height: 26px; margin-top: 5px; }
 :root[data-theme="tabs"] .tabs-strip .connection-items { display: flex; align-items: stretch; flex: none; gap: 0; }
 :root[data-theme="tabs"] .tabs-strip :is(.row-entry, .tab-items) { display: flex; align-items: stretch; }
 /* A strip with more than it shows fades at an end that has more to scroll to. */
@@ -235,7 +238,7 @@
 :root[data-theme="tabs"] .tabs-strip .tab-items > .row.current > .nav-item[data-state="certificate"] .nav-icon { color: var(--warn); }
 /* A quiet rule parts neighbouring tabs that are neither in view nor under the pointer. */
 :root[data-theme="tabs"] .tabs-strip :is(.row-entry, .tab-items) > .row > .nav-item::after { content: ""; position: absolute; top: 50%; right: -3px; width: 1px; height: 14px; background: var(--border-strong); transform: translateY(-50%); }
-:root[data-theme="tabs"] .tabs-strip :is(.row-entry, .tab-items) > .row:is(:hover, .current) > .nav-item::after, :root[data-theme="tabs"] .tabs-strip .tab-items > .row:is(:last-child, :has(+ .row:is(:hover, .current))) > .nav-item::after, :root[data-theme="tabs"] .tabs-strip .row-entry:is(:last-child, :has(+ .pinned-entry), :has(+ .session), :has(+ .row-entry > .row:is(:hover, .current))) .nav-item::after { opacity: 0; }
+:root[data-theme="tabs"] .tabs-strip :is(.row-entry, .tab-items) > .row:is(:hover, .current) > .nav-item::after, :root[data-theme="tabs"] .tabs-strip .tab-items > .row:is(:last-child, :has(+ .row:is(:hover, .current))) > .nav-item::after, :root[data-theme="tabs"] .tabs-strip .row-entry:is(:last-child, :has(+ .session), :has(+ .row-entry > .row:is(:hover, .current))) .nav-item::after { opacity: 0; }
 :root[data-theme="tabs"] .tabs-strip .nav-meta { font-size: 10.5px; }
 /* A closed terminal or VNC tab leans, and its icon carries the hollow ring of a closed connection. */
 :root[data-theme="tabs"] .tabs-strip .nav-item:is([data-kind="terminal"], [data-kind="vnc"])[data-status="closed"] .nav-label { font-style: italic; }
@@ -280,27 +283,29 @@
 :root[data-theme="tabs"] .tabs-strip .tab-items { align-self: stretch; gap: 0; margin: 0; }
 :root[data-theme="tabs"] .tabs-strip .tab-items::before { display: none; }
 
-/* The end of the tab tier holds the status and commands of the connection in view. */
-/* A page of its own is named where a connection's tabs stand. */
-:root[data-theme="tabs"] .tabs-page { display: flex; align-items: center; flex: 1; min-width: 0; padding: 5px 12px 0; }
+/* A page of its own is named where a connection's tabs stand, in line with what is on the page. */
+:root[data-theme="tabs"] .tabs-page { display: flex; align-items: center; flex: 1; min-width: 0; padding: 5px 24px 0; }
 :root[data-theme="tabs"] .tabs-page .titlebar-heading { font-size: 13px; font-weight: 600; }
+/* The end of the tab tier holds the list of every tab, the connection's own pages, and apart from them its commands. */
 :root[data-theme="tabs"] .tabs-trail { position: relative; z-index: 1; display: flex; align-items: center; gap: 1px; flex: none; padding: 5px 8px 0 6px; }
-:root[data-theme="tabs"] .tabs-trail .icon-button { width: 26px; height: 26px; }
+:root[data-theme="tabs"] :is(.tabs-trail, .tabs-commands) .icon-button { width: 26px; height: 26px; }
 /* Add opens a menu, which the chevron beside its plus says. */
-:root[data-theme="tabs"] .tabs-trail .connection-add[aria-haspopup="menu"] { grid-auto-flow: column; gap: 0; width: 38px; padding-left: 2px; }
-:root[data-theme="tabs"] .tabs-trail .connection-add[aria-haspopup="menu"]::after { content: ""; width: 12px; height: 16px; background: var(--chevron) center / 14px no-repeat; }
-/* The connection name is in its pill; the tab strip carries its status. */
-:root[data-theme="tabs"] .tabs-context {
-  display: flex; align-items: center; justify-content: flex-end; gap: 7px; flex: none; height: 18px; margin-right: 4px; padding-right: 10px; border-right: 1px solid var(--border-strong);
-  width: 25px;
-}
-:root[data-theme="tabs"] .tabs-context:has(> .titlebar-titles[hidden]) { border-color: transparent; }
-:root[data-theme="tabs"] .tabs-context .titlebar-marker { width: 14px; height: 14px; }
-/* A browser session's view shows its connection's status where a terminal's shows its own; a session's marker adds nothing to the session's tabs. */
-:root[data-theme="tabs"] .tabs-context .titlebar-marker:has(> :is(.icon, .favicon)), :root[data-theme="tabs"] .tabs-context > .tabs-status { display: none; }
-:root[data-theme="tabs"] .tabs-context:has(> .titlebar-marker:not([hidden]) > :is(.icon, .favicon)) > .tabs-status { display: block; margin: 0 3px; }
-/* The heading names the view for assistive technology and the window; the tabs already show it. */
-:root[data-theme="tabs"] .tabs-context .titlebar-titles { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+:root[data-theme="tabs"] .tabs-lane > .connection-add[aria-haspopup="menu"] { grid-auto-flow: column; gap: 0; width: 38px; padding-left: 2px; }
+:root[data-theme="tabs"] .tabs-lane > .connection-add[aria-haspopup="menu"]::after { content: ""; width: 12px; height: 16px; background: var(--chevron) center / 14px no-repeat; }
+/* The list of every tab is there while the tabs run past their room. */
+:root[data-theme="tabs"] .tabs-tier:not(:has(.tabs-strip[data-overflows])) .items-menu { display: none; }
+:root[data-theme="tabs"] .tabs-trail .connection-pages { display: flex; gap: 1px; }
+:root[data-theme="tabs"] .tabs-trail .connection-pages .nav-item { justify-content: center; width: 26px; height: 26px; padding: 0; border: 1px solid transparent; border-radius: var(--radius); color: var(--text-muted); }
+:root[data-theme="tabs"] .tabs-trail .connection-pages .row:hover > .nav-item { background: var(--hover); color: var(--text); }
+:root[data-theme="tabs"] .tabs-trail .connection-pages .nav-item:focus-visible { outline-offset: -1px; }
+:root[data-theme="tabs"] .tabs-trail .connection-pages .nav-item[aria-current="page"] { border-color: var(--border-strong); background: var(--control); box-shadow: var(--raised-shadow); color: var(--text-strong); }
+:root[data-theme="tabs"] .tabs-trail .connection-pages .nav-item[aria-current="page"]::before { content: none; }
+:root[data-theme="tabs"] .tabs-trail .connection-pages .nav-item[aria-current="page"] .nav-icon { color: var(--accent); }
+:root[data-theme="tabs"] .tabs-trail .connection-pages :is(.nav-label, .nav-meta) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:root[data-theme="tabs"] .tabs-commands { display: flex; align-items: center; gap: 1px; }
+:root[data-theme="tabs"] .tabs-commands::before { content: ""; flex: none; width: 1px; height: 18px; margin: 0 5px 0 4px; background: var(--border-strong); }
+/* The heading names the view for assistive technology and the window; the tabs and the connection's pill already show it. */
+:root[data-theme="tabs"] .tabs-context { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Shared surfaces, in the theme's shapes. */
 :root[data-theme="tabs"] .browser-toolbar { height: 42px; padding: 0 10px 0 8px; box-shadow: none; }
@@ -327,9 +332,3 @@
 :root[data-theme="tabs"] .tag { border-radius: 8px; padding: 0 6px; }
 :root[data-theme="tabs"] .error-toaster[data-sonner-toaster][data-sonner-theme] { --border-radius: 12px; }
 :root[data-theme="tabs"] .error-toaster [data-sonner-toast] { box-shadow: var(--float-shadow); }
-
-/* Pinned connection pages use compact buttons beside the session tabs. */
-:root[data-theme="tabs"] .tabs-strip .pinned-entry { display: flex; align-items: center; padding: 0 2px 5px; }
-:root[data-theme="tabs"] .tabs-strip :not(.pinned-entry) + .pinned-entry { margin: 0 0 0 10px; padding-left: 10px; border-top: 0; border-left: 1px solid var(--border-subtle); }
-:root[data-theme="tabs"] .tabs-strip .pinned-entry .nav-item { width: auto; height: 26px; padding: 0 9px; gap: 7px; font-size: 12px; }
-:root[data-theme="tabs"] .tabs-strip .pinned-entry .nav-item[aria-current="page"]::before { content: none; }

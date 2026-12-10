@@ -224,17 +224,27 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await expect(page.locator('.remote-entry + .details-entry')).toBeVisible();
   await page.locator('.nav-item[data-kind="details"]').click();
   await expect(page.locator('.process-row').filter({ hasText: 'Bartizan Helper' }).locator('.process-status')).toHaveText('Running');
-  // Both pinned pages share a connection ID; opening either one reveals its own row.
-  for (const theme of ['rail', 'console']) {
+  // Both pinned pages share a connection ID; opening either one marks its own control. Rail reveals its row in the
+  // panel, and the line and tab tier keep both controls in view however narrow their scrolling list.
+  const remotePage = page.locator('.nav-item[data-kind="remote"]'), detailsPage = page.locator('.nav-item[data-kind="details"]');
+  for (const theme of ['rail', 'console', 'tabs']) {
     await api('settings', { theme });
-    const selector = theme === 'rail' ? '.rail-panel-scroll' : '.console-windows .console-scroll';
-    await page.locator(selector).evaluate((node, theme) => { node.style[theme === 'rail' ? 'maxHeight' : 'maxWidth'] = theme === 'rail' ? '90px' : '250px'; }, theme);
-    await page.locator('.nav-item[data-kind="remote"]').click();
-    await page.locator('.icon-button[aria-label="Connection Details"]').click();
-    await expect.poll(() => page.locator(selector).evaluate((node, theme) => {
+    const selector = { rail: '.rail-panel-scroll', console: '.console-windows .console-scroll', tabs: '.tabs-strip' }[theme];
+    await page.locator(selector).evaluate((node, theme) => { node.style[theme === 'rail' ? 'maxHeight' : 'maxWidth'] = theme === 'rail' ? '90px' : '120px'; }, theme);
+    await remotePage.click();
+    await expect(remotePage).toHaveAttribute('aria-current', 'page');
+    await page.locator('.connection-chip .connection-titles').click({ button: 'right' });
+    await app.menu.choose('Connection Details');
+    await expect(detailsPage).toHaveAttribute('aria-current', 'page');
+    await expect(remotePage).not.toHaveAttribute('aria-current');
+    if (theme === 'rail') await expect.poll(() => page.locator(selector).evaluate(node => {
       const item = node.querySelector('.nav-item[data-kind="details"]').getBoundingClientRect(), box = node.getBoundingClientRect();
-      return theme === 'rail' ? item.top >= box.top && item.bottom <= box.bottom + 1 : item.left >= box.left && item.right <= box.right + 1;
-    }, theme)).toBe(true);
+      return item.top >= box.top && item.bottom <= box.bottom + 1;
+    })).toBe(true);
+    else for (const control of [remotePage, detailsPage]) {
+      assert.equal(await control.evaluate(node => Boolean(node.closest('.console-scroll, .tabs-strip'))), false, `${theme}: a page's control stands outside the scrolling list`);
+      await expect(control).toBeInViewport({ ratio: 1 });
+    }
     await page.locator(selector).evaluate(node => node.removeAttribute('style'));
   }
   const previousHelper = Number(await readFile(helperPid, 'utf8'));
@@ -336,8 +346,8 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await reconnect();
   // The connection looks for T3 Code again each time it connects.
   await waitState(s => s.connections[0].installed?.includes('t3'), 'T3 Code found');
-  assert.deepEqual(await addMenu(), ['Terminal', 'Browser', 'VNC', '-', 'T3 Code', 'Visual Studio Code']);
-  assert.deepEqual(await app.menu.icons(), { Terminal: 'terminal', Browser: 'window', VNC: 'display', 'Visual Studio Code': 'code', 'T3 Code': 'agent' });
+  assert.deepEqual(await addMenu(), ['Terminal', 'Browser', 'VNC…', '-', 'T3 Code', 'Visual Studio Code']);
+  assert.deepEqual(await app.menu.icons(), { Terminal: 'terminal', Browser: 'window', 'VNC…': 'display', 'Visual Studio Code': 'code', 'T3 Code': 'agent' });
   await chooseT3();
   let current = await t3Ready(1, 'T3 Code ready');
   const t3 = t3Sessions(current)[0];

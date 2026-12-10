@@ -1,7 +1,7 @@
 import { useInsertionEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { Theme } from '..';
 import { HomeButton, ContextTitle, ContextActions, AppActions, NewConnectionButton } from '../../chrome';
-import { NavGroup, ConnectionItems, ConnectionChips, ConnectionTools } from '../../nav';
+import { NavGroup, AddButton, ConnectionItems, ConnectionChips, ConnectionPages, ConnectionTools, ItemsMenuButton, itemsMenuRoom } from '../../nav';
 import { ErrorsButton } from '../../errors';
 import { hoveredLink } from '../../browser';
 import { terminalFontFamily } from '../../fonts';
@@ -9,10 +9,11 @@ import { store, groups, currentConnection } from '../../store';
 import './style.css';
 
 /**
- * A list along a line. It scrolls sideways without a scroll bar: the wheel moves it, its ends are marked while more
- * lies beyond them, and the current item is brought into view when it changes.
+ * The wheel scrolls the strip sideways and selecting an item brings it into view. A named strip has its own
+ * keyboard navigation group. An unnamed strip shares its parent's group. Measure overflow with the space the
+ * items would have if the List All Items button were hidden.
  */
-function Strip({ name, children }: { name: string; children: ReactNode }) {
+function Strip({ name, children }: { name?: string; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null),
     sizes = useRef<ResizeObserver | undefined>(undefined),
     revealed = useRef<string | undefined>(undefined);
@@ -21,6 +22,8 @@ function Strip({ name, children }: { name: string; children: ReactNode }) {
     const list = scroller();
     box.current!.toggleAttribute('data-more-before', list.scrollLeft > 0);
     box.current!.toggleAttribute('data-more-after', list.scrollLeft + list.clientWidth < list.scrollWidth - 1);
+    const menu = box.current!.parentElement!.querySelector(':scope > .items-menu');
+    box.current!.toggleAttribute('data-overflows', list.scrollWidth > list.clientWidth + itemsMenuRoom(menu));
   };
   useLayoutEffect(() => {
     const list = scroller();
@@ -63,17 +66,23 @@ function Strip({ name, children }: { name: string; children: ReactNode }) {
         if (event.target.matches(':focus-visible')) event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }}
     >
-      <NavGroup name={name} className="console-scroll">
-        {children}
-      </NavGroup>
+      {name ? (
+        <NavGroup name={name} className="console-scroll">
+          {children}
+        </NavGroup>
+      ) : (
+        <div className="console-scroll">{children}</div>
+      )}
     </div>
   );
 }
 /**
  * Three lines of text around the view, as a terminal multiplexer draws them: a title line of Home and what is in view,
  * and below the view a line of the windows of the connection in view over a status line of connections, the hovered
- * link's address and the application's commands. The home page has no windows line. The lines are set in the
- * configured terminal font, so that they and a terminal read as one.
+ * link's address and the application's commands. The windows line ends its windows with Add, and ends the line with the
+ * list of every window, the connection's own pages and its commands, which stay in place however far the windows
+ * scroll. The home page has no windows line. The lines are set in the configured terminal font, so that they and a
+ * terminal read as one.
  */
 function Chrome() {
   const all = groups(),
@@ -107,8 +116,18 @@ function Chrome() {
         </div>
       </header>
       <nav className="console-windows" aria-label={selected?.connection.label} hidden={!selected}>
-        <Strip name="windows">{selected && <ConnectionItems group={selected} />}</Strip>
-        {selected && <ConnectionTools connection={selected.connection} />}
+        <NavGroup name="windows" className="console-nav">
+          <Strip>{selected && <ConnectionItems group={selected} />}</Strip>
+          {selected && (
+            <>
+              <AddButton connection={selected.connection} />
+              <span className="console-fill" />
+              <ItemsMenuButton group={selected} />
+              <ConnectionPages connection={selected.connection} compact />
+              <ConnectionTools connection={selected.connection} />
+            </>
+          )}
+        </NavGroup>
       </nav>
       <footer className="console-status">
         <div className="console-places">

@@ -38,6 +38,12 @@ await withDirectory('connect', async (directory, cleanup) => {
     await expect(add).not.toHaveAttribute('aria-current');
   };
   const nothingOpen = page.getByRole('region', { name: 'Nothing Open', exact: true });
+  // The window opens on Connect, where the first key typed goes to the search.
+  await expect(add).toHaveAttribute('aria-current', 'page');
+  await expect(search).toBeFocused();
+  await page.keyboard.type('l');
+  await expect(search).toHaveValue('l');
+  await search.fill('');
   await recordOutput();
 
   const connectWithPin = async publicKey => {
@@ -69,7 +75,10 @@ await withDirectory('connect', async (directory, cleanup) => {
   await api('reloadConfig');
   console.log('A matching public host key pin connects. A mismatch fails without prompting, and neither writes known_hosts.');
 
-  // The home page has no panel and no controls; New Connection shows Connect over every profile.
+  // Connections made through the API leave Connect in view. Home shows the home page, which has no panel and no
+  // controls; New Connection shows Connect over every profile.
+  await expect(connect).toBeVisible();
+  await leaveConnect();
   await expect(page.locator('.home-view')).toBeVisible();
   await expect(page.locator('.home-view').getByRole('button')).toHaveCount(0);
   await expect(page.locator('.home-view').getByRole('textbox')).toHaveCount(0);
@@ -167,6 +176,7 @@ await withDirectory('connect', async (directory, cleanup) => {
 
   // A connection made through the interface is shown; one made through the API is chosen from the rail.
   const directPatterns = new Map();
+  let openedFromEmpty = false;
   const verify = async (host, profileId, username, { choose = false, preview } = {}) => {
     const state = await waitState(s => s.connections.length === 1 && s.terminals[0]?.status === 'connected', `connection to ${host}`);
     const [connection] = state.connections, [terminal] = state.terminals;
@@ -194,9 +204,23 @@ await withDirectory('connect', async (directory, cleanup) => {
     await waitFor(async () => (await output(terminal.id)).includes('DIRECT_READY'), 'terminal output');
     await api('closeTerminal', terminal.id);
     assert.equal((await waitState(s => !s.terminals.length, 'terminal closed')).connections[0].status, 'connected');
-    // The connection stays in view with nothing open; Home returns to the home page, and arrow keys run from it down the rail.
+    // The connection stays in view with nothing open, offering what it can open; Home returns to the home page, and arrow
+    // keys run from it down the rail.
     await expect(nothingOpen).toBeVisible();
     await expect(nothingOpen).toContainText('Nothing Open');
+    const newTerminal = nothingOpen.getByRole('button', { name: 'New Terminal', exact: true });
+    await expect(newTerminal).toBeVisible();
+    await expect(nothingOpen.getByRole('button', { name: 'New Browser', exact: true })).toBeVisible();
+    if (!openedFromEmpty) {
+      openedFromEmpty = true;
+      await newTerminal.click();
+      const opened = (await waitState(s => s.terminals[0]?.status === 'connected', 'terminal from Nothing Open')).terminals[0];
+      await expect(page.locator(`[data-kind="terminal"][data-id="${opened.id}"]`)).toHaveAttribute('aria-current', 'page');
+      await expect(page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea')).toBeFocused();
+      await api('closeTerminal', opened.id);
+      await waitState(s => !s.terminals.length, 'terminal from Nothing Open closed');
+      await expect(nothingOpen).toBeVisible();
+    }
     await expect(page.locator('.rail-panel')).toHaveCount(1);
     await home.click();
     await expect(page.locator('.home-view')).toBeVisible();
@@ -221,6 +245,9 @@ await withDirectory('connect', async (directory, cleanup) => {
     await api('disconnect', connection.id);
     const remove = page.locator('.rail-panel .connection-remove');
     await expect(remove).toBeVisible();
+    // A closed connection has nothing to open.
+    await expect(nothingOpen).toBeVisible();
+    await expect(nothingOpen.getByRole('button')).toHaveCount(0);
     await remove.focus();
     await page.keyboard.press('Enter');
     await waitState(s => !s.connections.length, 'connection removed');

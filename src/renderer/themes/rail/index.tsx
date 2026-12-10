@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { Theme } from '..';
 import { HomeButton, ContextTitle, ContextActions, AppActions, NewConnectionButton } from '../../chrome';
-import { NavGroup, ConnectionChips, ConnectionItems, ConnectionName, ConnectionTools, LabelTitles, renamingSession } from '../../nav';
+import { NavGroup, AddButton, ConnectionChips, ConnectionItems, ConnectionName, ConnectionPages, ConnectionTools, LabelTitles, renamingSession } from '../../nav';
 import { ErrorsButton } from '../../errors';
 import { IconButton } from '../../ui';
 import { groups, currentConnection, render, type Group } from '../../store';
@@ -76,12 +76,14 @@ function Chrome() {
               <div className="rail-panel-title">
                 <IconButton icon="sidebar" label={thin ? 'Expand Sidebar' : 'Collapse Sidebar'} className="rail-panel-toggle" onClick={toggleThin} />
                 <ConnectionName connection={connection} />
+                <AddButton connection={connection} />
                 <ConnectionTools connection={connection} />
               </div>
             </header>
             <div className="rail-panel-scroll">
               <LabelTitles.Provider value={narrow(current)}>
                 <ConnectionItems group={current} />
+                <ConnectionPages connection={connection} />
               </LabelTitles.Provider>
             </div>
           </NavGroup>

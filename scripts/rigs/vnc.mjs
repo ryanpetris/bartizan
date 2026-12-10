@@ -56,7 +56,7 @@ await withDirectory('vnc', async (directory, cleanup) => {
   const closed = id => waitState(s => s.vncs.find(v => v.id === id)?.status === 'closed', 'VNC channel closure');
   const openDialog = async () => {
     await page.locator('.connection-add').click();
-    await app.menu.choose('VNC');
+    await app.menu.choose('VNC…');
     const modal = await app.modal();
     const dialog = modal.locator('dialog[open]').filter({ has: modal.getByLabel('Hostname', { exact: true }) });
     await expect(dialog).toBeVisible();
@@ -811,7 +811,7 @@ await withDirectory('vnc', async (directory, cleanup) => {
   await web.locator('.profile-row[data-id="fixture"] .profile-item').click();
   await expect(web.locator('.terminal-surface:not([hidden])')).toBeVisible();
   await web.locator('.connection-chip').click({ button: 'right' });
-  await expect(web.getByRole('menuitem', { name: 'New VNC', exact: true })).toHaveCount(0);
+  await expect(web.getByRole('menuitem', { name: 'New VNC…', exact: true })).toHaveCount(0);
   assert.ok(requested.some(path => /\/index-[^/]*\.js$/.test(path)));
   assert.equal(requested.some(path => /\/rfb-[^/]*\.js$/.test(path)), false, 'The web build does not load noVNC');
   console.log('The web build disables VNC and rejects direct API calls.');

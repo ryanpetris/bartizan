@@ -33,6 +33,7 @@ export function Picker({
   name,
   title,
   searchLabel,
+  placeholder = 'Search',
   query,
   onQuery,
   rows,
@@ -47,6 +48,7 @@ export function Picker({
   /** What the page is called; the bar over the view shows it, and it names the page and its results. */
   title: string;
   searchLabel: string;
+  placeholder?: string;
   query: string;
   onQuery(query: string): void;
   rows: PickerRow[];
@@ -112,7 +114,7 @@ export function Picker({
             aria-controls={`${name}-results`}
             aria-autocomplete="list"
             aria-activedescendant={rows[chosen] && cellId(chosen)}
-            placeholder="Search"
+            placeholder={placeholder}
             autoComplete="off"
             spellCheck={false}
             value={query}
@@ -222,9 +224,9 @@ export function Picker({
           ))}
         </div>
         {empty}
-        <p className="section-empty" hidden={!query.trim() || !!rows.length}>
-          No Results Found
-        </p>
+        <div className="empty-state" hidden={!query.trim() || !!rows.length}>
+          <p>No Results Found</p>
+        </div>
       </div>
     </section>
   );

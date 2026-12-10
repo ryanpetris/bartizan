@@ -113,13 +113,14 @@ export async function testTerminalRendering(app, first, second) {
   // The selected terminal's name, which a shell may set, matches in the panel, title bar heading and window title.
   await expect.poll(() => page.evaluate(() => {
     const row = document.querySelector('.nav-item[data-kind="terminal"][aria-current="page"] .nav-label')?.textContent ?? '';
-    return Boolean(row) && document.querySelector('.titlebar-heading .titlebar-item')?.textContent === row && document.title.includes(` · ${row} — `);
+    return Boolean(row) && document.querySelector('.titlebar-heading .titlebar-item')?.textContent === row && document.title.startsWith(`${row} · `);
   })).toBe(true);
   const topButtons = await titlebar.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')));
-  for (const name of ['Connection Details', 'Toggle Fullscreen']) assert.ok(topButtons.includes(name), name);
+  assert.ok(topButtons.includes('Toggle Fullscreen'));
+  // Connection Details opens from the panel alone.
+  assert.ok(!topButtons.includes('Connection Details'));
   await expect(page.locator('.rail-panel .connection-disconnect')).toBeVisible();
-  const detailsButton = titlebar.getByRole('button', { name: 'Connection Details', exact: true });
-  await detailsButton.click();
+  await page.locator('.rail-panel .nav-item[data-kind="details"]').click();
   const details = page.locator('.connection-details');
   await expect(details).toBeVisible();
   await expect(details.locator('.details-status')).toHaveText('Connected');
