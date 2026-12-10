@@ -33,7 +33,7 @@ await withDirectory('graphics', async (directory, cleanup) => {
   await api('input', first, "echo DOM_RENDERING_OK\n");
   await expect(page.locator('.terminal-surface:not([hidden]) .xterm-rows')).toContainText('DOM_RENDERING_OK');
   const settingsDialog = await showSection(await openSettings(page), 'Advanced');
-  const webgl = settingsDialog.getByRole('checkbox', { name: 'WebGL Rendering', exact: true });
+  const webgl = settingsDialog.getByRole('switch', { name: 'WebGL Rendering', exact: true });
   await expect(webgl).not.toBeChecked();
   await webgl.check();
   await expect.poll(async () => (await state()).settings.terminalWebgl).toBe(true);

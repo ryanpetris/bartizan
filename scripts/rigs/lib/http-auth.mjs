@@ -54,6 +54,8 @@ export async function testAuthentication(app, port, connectionId) {
   assert.ok((await dialog.textContent()).includes(`http://localhost:${port}`));
   await dialog.getByLabel('Username', { exact: true }).fill(username);
   await dialog.getByLabel('Password', { exact: true }).fill(password);
+  await dialog.getByRole('button', { name: 'Show Password', exact: true }).click();
+  assert.equal(await dialog.getByLabel('Password', { exact: true }).getAttribute('type'), 'text');
   await dialog.getByRole('button', { name: 'Sign In', exact: true }).click();
   await wait(value => !pending(value).length && workspace(value).tabs.find(tab => tab.id === tabId)?.title === 'Authenticated basic');
   assert.equal(await dialog.locator('input').count(), 0);
@@ -62,6 +64,7 @@ export async function testAuthentication(app, port, connectionId) {
   await navigate(`http://localhost:${port}/auth/digest`);
   current = await wait(value => pending(value).length === 1);
   assert.equal(pending(current)[0].scheme, 'digest');
+  assert.equal(await dialog.getByLabel('Password', { exact: true }).getAttribute('type'), 'password');
   await dialog.getByLabel('Username', { exact: true }).fill(username);
   await dialog.getByLabel('Password', { exact: true }).fill(password);
   await dialog.getByRole('button', { name: 'Sign In', exact: true }).click();

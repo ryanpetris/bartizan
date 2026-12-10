@@ -49,6 +49,7 @@ const paths: Record<string, string> = {
     '<path d="M5.75 2.75H4.5A1.5 1.5 0 0 0 3 4.25v8.5a1.5 1.5 0 0 0 1.5 1.5h7a1.5 1.5 0 0 0 1.5-1.5v-8.5a1.5 1.5 0 0 0-1.5-1.5h-1.25"/><rect x="5.75" y="1.75" width="4.5" height="2.5" rx=".75"/>',
   move: '<path d="M8 1.75v12.5M1.75 8h12.5M6.25 3.5 8 1.75 9.75 3.5M6.25 12.5 8 14.25l1.75-1.75M3.5 6.25 1.75 8 3.5 9.75M12.5 6.25 14.25 8l-1.75 1.75"/>',
   eye: '<path d="M1.75 8S4 3.75 8 3.75 14.25 8 14.25 8 12 12.25 8 12.25 1.75 8 1.75 8Z"/><circle cx="8" cy="8" r="2"/>',
+  'eye-off': '<path d="M1.75 8S4 3.75 8 3.75 14.25 8 14.25 8 12 12.25 8 12.25 1.75 8 1.75 8Z"/><circle cx="8" cy="8" r="2"/><path d="m2.5 13.5 11-11"/>',
 };
 export type IconName = keyof typeof paths;
 export const isIcon = (name: string | undefined): name is IconName => name !== undefined && Object.hasOwn(paths, name);
@@ -77,12 +78,14 @@ export function IconButton({
   icon,
   label,
   tooltip = label,
+  responsiveLabel = false,
   className = '',
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; tooltip?: string; ref?: Ref<HTMLButtonElement> }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; tooltip?: string; responsiveLabel?: boolean; ref?: Ref<HTMLButtonElement> }) {
   return (
     <button type="button" className={`icon-button ${className}`.trim()} aria-label={label} data-tooltip={tooltip} {...props}>
       <Icon name={icon} />
+      {responsiveLabel && <span className="icon-button-label">{tooltip}</span>}
     </button>
   );
 }
@@ -116,13 +119,14 @@ export function stepNumber(text: string, direction: 1 | -1, min: number, max: nu
 }
 /**
  * A field for a whole number from `min` to `max`, whose buttons and Up and Down keys step it as a number field's do.
- * `onValue` receives its text as it is typed, and each step's with `stepped`.
+ * Without `steps` it has no buttons. `onValue` receives its text as it is typed, and each step's with `stepped`.
  */
 export function NumberField({
   min,
   max,
   value,
   onValue,
+  steps = true,
   inputRef,
   onKeyDown,
   className = '',
@@ -132,6 +136,7 @@ export function NumberField({
   max: number;
   value: string;
   onValue(text: string, stepped: boolean): void;
+  steps?: boolean;
   inputRef?: RefObject<HTMLInputElement | null>;
 }) {
   const own = useRef<HTMLInputElement>(null),
@@ -205,7 +210,7 @@ export function NumberField({
           step(event.key === 'ArrowUp' ? 1 : -1);
         }}
       />
-      <span className="number-steps">
+      {steps && <span className="number-steps">
         {(
           [
             [-1, 'minus', 'Decrease'],
@@ -245,7 +250,27 @@ export function NumberField({
             <Icon name={icon} />
           </button>
         ))}
-      </span>
+      </span>}
+    </span>
+  );
+}
+/**
+ * A password field with a button that shows or hides what is typed. It starts hidden, and the shown text stays in the
+ * field. The button leaves the keyboard in the field.
+ */
+export function SecretInput({ inputRef, label, className = '', ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & { inputRef?: Ref<HTMLInputElement>; label: string }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <span className="secret-field">
+      <input ref={inputRef} {...props} className={`input ${className}`.trim()} type={shown ? 'text' : 'password'} autoComplete="off" spellCheck={false} />
+      <IconButton
+        icon={shown ? 'eye-off' : 'eye'}
+        label={`${shown ? 'Hide' : 'Show'} ${label}`}
+        className="secret-toggle"
+        disabled={props.disabled}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => setShown(!shown)}
+      />
     </span>
   );
 }

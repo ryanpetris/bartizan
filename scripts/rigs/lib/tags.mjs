@@ -20,6 +20,7 @@ export async function testProfileTags(app, config, connectionId) {
   try {
     await reload([' Operations ', 'operations', 'Team Blue', '<b>literal</b>']);
     await openConnect(page);
+    await expect(connect).toBeFocused();
     await expect(profile).toContainText('Operations');
     await expect(profile).toContainText('<b>literal</b>');
     await expect(profile.locator('b')).toHaveCount(0);

@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isScalar, parseDocument, type Document } from 'yaml';
 import { z } from 'zod';
-import { defaultSettings, normalizeHost, usernamePattern, type Settings } from '../shared';
+import { builtins, defaultSettings, normalizeHost, profileIdPattern, usernamePattern, type Settings } from '../shared';
 import { settingsSchema, fontSchema, fontSizeSchema } from './settings';
 import { fingerprintPattern, publicKeyFingerprint } from './host-keys';
 
@@ -66,10 +66,9 @@ export const tagsSchema = z.array(text.refine(value => !/[\u0080-\u009f]/.test(v
     return true;
   });
 });
-export const profileIdSchema = name.regex(/^[A-Za-z0-9_-]+$/).refine(value => value !== '__proto__', 'Invalid profile ID');
+export const profileIdSchema = name.regex(profileIdPattern, 'Invalid profile ID');
 export const profileSchema = specSchema.extend({ tags: tagsSchema.optional() });
 export const fileSchema = z.strictObject({ version: z.literal(1), settings: settingsSchema.partial().optional(), defaults: specSchema.optional(), profiles: z.record(profileIdSchema, profileSchema).optional() });
-export const builtins: Spec = { port: 22, auth: { method: 'auto', identity_files: [], password: { source: 'prompt' }, passphrase: { source: 'prompt' } }, host_keys: { policy: 'ask' }, terminal: { scrollback: 5000 }, ssh: { ConnectTimeout: 15, ServerAliveInterval: 30, ServerAliveCountMax: 3, ForwardAgent: false } };
 
 export function merge<T>(base: T, patch: Partial<T>): T {
   const result = structuredClone(base) as Record<string, unknown>;

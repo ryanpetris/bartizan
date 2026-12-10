@@ -4,10 +4,11 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { withDirectory, launch, chooseOption, selectList } from './lib/harness.mjs';
-import { openSettings, closeSettings, chooseAppearance, listBackground, showSection } from './lib/settings.mjs';
+import { openSettings, closeSettings, chooseAppearance, colorMode, listBackground, showSection } from './lib/settings.mjs';
 
 const defaults = { appearance: 'dark', theme: 'rail', interfaceFont: 'Inter', terminalFont: 'JetBrains Mono', terminalFontSize: 13, terminalLigatures: true, terminalWebgl: false, remoteSessionIntegration: true };
-const dialogBackground = { dark: 'rgb(30, 32, 41)', light: 'rgb(255, 255, 255)' };
+const dialogBackground = { dark: 'rgb(33, 35, 45)', light: 'rgb(255, 255, 255)' };
+const menuBackground = { dark: 'rgb(39, 42, 53)', light: 'rgb(255, 255, 255)' };
 const railBackground = { dark: 'rgb(15, 16, 21)', light: 'rgb(228, 229, 238)' };
 const pageBackground = { dark: 'rgb(26, 28, 35)', light: 'rgb(252, 252, 253)' };
 
@@ -26,7 +27,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   const themeSource = () => app.application.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
   const colorScheme = mode => app.page.waitForFunction(mode => getComputedStyle(document.documentElement).colorScheme === mode, mode);
   const settingsDialog = () => dialog;
-  const appearance = () => settingsDialog().getByRole('button', { name: 'Appearance', exact: true });
+  const mode = name => colorMode(settingsDialog(), name);
   const fontChoice = () => settingsDialog().getByRole('button', { name: 'Terminal Font', exact: true });
   const family = () => settingsDialog().getByRole('textbox', { name: 'Terminal Font Family', exact: true });
   const size = () => settingsDialog().getByRole('spinbutton', { name: 'Terminal Font Size', exact: true });
@@ -37,32 +38,30 @@ await withDirectory('appearance', async (directory, cleanup) => {
   let { page, state, api } = await start();
   assert.equal((await state()).settings.appearance, 'dark');
   let dialog = await openSettings(page);
-  await expect(appearance()).toBeFocused();
-  await expect(appearance()).toHaveAttribute('value', 'dark');
+  await expect(mode('dark')).toBeFocused();
+  await expect(mode('dark')).toBeChecked();
   await closeSettings(page);
   await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
-  for (const mode of ['dark', 'light']) {
-    await chooseAppearance(app, mode);
-    await colorScheme(mode);
-    assert.equal(await themeSource(), mode);
-    await expect(page.locator('.rail')).toHaveCSS('background-color', railBackground[mode]);
+  for (const appearance of ['dark', 'light']) {
+    await chooseAppearance(app, appearance);
+    await colorScheme(appearance);
+    assert.equal(await themeSource(), appearance);
+    await expect(page.locator('.rail')).toHaveCSS('background-color', railBackground[appearance]);
     dialog = await openSettings(page);
-    await expect(dialog).toHaveCSS('background-color', dialogBackground[mode]);
-    for (const [name, select] of [['Appearance', appearance()], ['Terminal', fontChoice()]]) {
-      await section(name);
-      assert.equal(await listBackground(select), dialogBackground[mode], `Settings options follow ${mode} appearance`);
-    }
+    await expect(dialog).toHaveCSS('background-color', dialogBackground[appearance]);
+    await section('Terminal');
+    assert.equal(await listBackground(fontChoice()), menuBackground[appearance], `Settings options follow ${appearance} appearance`);
     await expect(dialog).toHaveJSProperty('open', true);
     await closeSettings(page);
     await page.locator('.rail').getByRole('button', { name: 'New Connection', exact: true }).click();
     const connect = page.locator('.connect');
     await expect(connect).toBeVisible();
-    await expect(page.locator('.main')).toHaveCSS('background-color', pageBackground[mode]);
+    await expect(page.locator('.main')).toHaveCSS('background-color', pageBackground[appearance]);
     await connect.getByRole('button', { name: 'New Profile', exact: true }).click();
     const form = (await app.modal()).locator('#connection-dialog');
-    await expect(form).toHaveCSS('background-color', dialogBackground[mode]);
+    await expect(form).toHaveCSS('background-color', dialogBackground[appearance]);
     await form.getByRole('tab', { name: 'Authentication', exact: true }).click();
-    assert.equal(await listBackground(form.locator('#field-auth-method')), dialogBackground[mode], `Connection form options follow ${mode} appearance`);
+    assert.equal(await listBackground(form.locator('#field-auth-method')), menuBackground[appearance], `Connection form options follow ${appearance} appearance`);
     await form.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(form).toBeHidden();
   }
@@ -70,89 +69,111 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await colorScheme('dark');
   console.log('Appearance is chosen in Settings without connections and themes the rail, dialogs and option lists.');
 
+  // Color Mode is a radio group: the arrow keys, Home and End move its choice, which applies at once, as a click does.
+  dialog = await openSettings(page);
+  let keys = dialog.page().keyboard;
+  await expect(mode('dark')).toBeFocused();
+  for (const [key, appearance] of [['ArrowRight', 'system'], ['ArrowLeft', 'dark'], ['Home', 'system'], ['End', 'dark'], ['ArrowUp', 'light']]) {
+    await keys.press(key);
+    await expect(mode(appearance), key).toBeFocused();
+    await expect(mode(appearance), key).toBeChecked();
+    await expect.poll(async () => (await state()).settings.appearance, key).toBe(appearance);
+  }
+  await colorScheme('light');
+  await mode('dark').click();
+  await expect.poll(async () => (await state()).settings.appearance).toBe('dark');
+  await colorScheme('dark');
+  await expect(dialog.getByRole('radiogroup', { name: 'Color Mode', exact: true }).getByRole('radio', { checked: true })).toHaveCount(1);
+  await closeSettings(page);
+  console.log('Color Mode moves with the arrow keys and the pointer, and applies each choice at once.');
+
   // A select's list opens from the keyboard with its value checked and no option highlighted; keys and typing move
   // through it, Up and Down from the checked option at first, Enter and Space choose, and Escape and Tab close it
   // unchanged, each returning focus to the select.
-  dialog = await openSettings(page);
-  const keys = dialog.page().keyboard;
-  const option = (list, name) => list.getByRole('option', { name, exact: true });
+  await page.locator('.rail').getByRole('button', { name: 'New Connection', exact: true }).click();
+  await page.locator('.connect').getByRole('button', { name: 'New Profile', exact: true }).click();
+  const form = (await app.modal()).locator('#connection-dialog');
+  await form.getByRole('tab', { name: 'Host Keys', exact: true }).click();
+  const policy = () => form.locator('#field-host-keys-policy');
+  keys = form.page().keyboard;
+  const option = (list, value) => list.locator(`[role="option"][data-value="${value}"]`);
   const opened = async () => {
-    const list = await selectList(appearance());
+    const list = await selectList(policy());
     await expect(list).toBeFocused();
     await expect(list.locator('[role="option"]:focus')).toHaveCount(0);
     return list;
   };
-  await expect(appearance()).toBeFocused();
+  await policy().focus();
   await keys.press('ArrowDown');
   let list = await opened();
-  await expect(option(list, 'Dark')).toHaveAttribute('aria-selected', 'true');
+  await expect(option(list, '')).toHaveAttribute('aria-selected', 'true');
   await expect(list.getByRole('option', { selected: true })).toHaveCount(1);
   await expect(list.locator('[aria-selected]')).toHaveCount(1);
-  assert.equal(await list.getAttribute('aria-label'), 'Appearance');
+  assert.equal(await list.getAttribute('aria-label'), 'Policy');
+  const inherit = (await option(list, '').innerText()).trim();
   const listKeys = list.page().keyboard;
-  for (const [key, name] of [['ArrowDown', 'Light'], ['End', 'System'], ['Home', 'Dark'], ['ArrowDown', 'Light'], ['ArrowUp', 'Dark'], ['PageDown', 'System'], ['PageUp', 'Dark'], ['s', 'System']]) {
+  for (const [key, value] of [['ArrowDown', 'ask'], ['End', 'off'], ['Home', ''], ['ArrowDown', 'ask'], ['ArrowUp', ''], ['PageDown', 'off'], ['PageUp', ''], ['s', 'strict']]) {
     await listKeys.press(key);
-    await expect(option(list, name), key).toBeFocused();
+    await expect(option(list, value), key).toBeFocused();
   }
-  // A press on the list's padding, above its options, keeps the keyboard in the list; Console's list has none.
+  // A press on the list's padding, above its options, keeps the keyboard in the list.
   const edge = await list.boundingBox(),
     inset = await list.evaluate(node => { const style = getComputedStyle(node); return { border: parseFloat(style.borderTopWidth), padding: parseFloat(style.paddingTop) }; });
-  if (inset.padding >= 2) {
-    await list.page().mouse.click(edge.x + edge.width / 2, edge.y + inset.border + inset.padding / 2);
-    await expect(option(list, 'System')).toBeFocused();
-  }
+  assert.ok(inset.padding >= 2, 'The list has padding above its options');
+  await list.page().mouse.click(edge.x + edge.width / 2, edge.y + inset.border + inset.padding / 2);
+  await expect(option(list, 'strict')).toBeFocused();
   await listKeys.press('Escape');
   await expect(list).toHaveCount(0);
-  await expect(appearance()).toBeFocused();
+  await expect(policy()).toBeFocused();
   await keys.press('Enter');
   list = await opened();
   // Enter with no option highlighted closes the list unchanged.
   await listKeys.press('Enter');
   await expect(list).toHaveCount(0);
-  await expect(appearance()).toBeFocused();
+  await expect(policy()).toBeFocused();
   await keys.press('ArrowUp');
   list = await opened();
   await listKeys.press('ArrowUp');
-  await expect(option(list, 'Dark')).toBeFocused();
+  await expect(option(list, '')).toBeFocused();
   await listKeys.press('ArrowDown');
   await listKeys.press('Tab');
   await expect(list).toHaveCount(0);
-  await expect(appearance()).toBeFocused();
-  await expect(appearance()).toHaveAttribute('value', 'dark');
-  await expect(appearance()).toHaveText('Dark');
-  await expect(appearance()).toHaveAccessibleDescription('Dark');
+  await expect(policy()).toBeFocused();
+  await expect(policy()).toHaveAttribute('value', '');
+  await expect(policy()).toHaveText(inherit);
+  await expect(policy()).toHaveAccessibleDescription(inherit);
   // Typing on the select opens its list at the option it finds, and typing that finds none leaves it closed.
   await keys.press('x');
-  await expect(appearance()).toHaveAttribute('aria-expanded', 'false');
+  await expect(policy()).toHaveAttribute('aria-expanded', 'false');
   await page.waitForTimeout(600);
-  await keys.press('l');
-  list = await selectList(appearance());
-  await expect(option(list, 'Light')).toBeFocused();
+  await keys.press('o');
+  list = await selectList(policy());
+  await expect(option(list, 'off')).toBeFocused();
   await listKeys.press('Enter');
   await expect(list).toHaveCount(0);
-  await expect(appearance()).toBeFocused();
-  await expect(appearance()).toHaveText('Light');
-  await expect.poll(async () => (await state()).settings.appearance).toBe('light');
+  await expect(policy()).toBeFocused();
+  await expect(policy()).toHaveText('Off');
+  await expect(policy()).toHaveAttribute('value', 'off');
   await keys.press(' ');
   list = await opened();
-  await expect(option(list, 'Light')).toHaveAttribute('aria-selected', 'true');
+  await expect(option(list, 'off')).toHaveAttribute('aria-selected', 'true');
   // The moving pointer takes the focus to the option under it, which a click chooses.
-  await option(list, 'Dark').hover();
-  await expect(option(list, 'Dark')).toBeFocused();
+  await option(list, 'strict').hover();
+  await expect(option(list, 'strict')).toBeFocused();
   await listKeys.press(' ');
   await expect(list).toHaveCount(0);
-  await expect.poll(async () => (await state()).settings.appearance).toBe('dark');
-  await colorScheme('dark');
+  await expect(policy()).toHaveAttribute('value', 'strict');
   // A click on the select's label focuses it and leaves its list closed; a click on the select opens it.
-  await dialog.getByRole('tab', { name: 'Terminal', exact: true }).focus();
-  await dialog.locator('label[for="settings-appearance"]').click();
-  await expect(appearance()).toBeFocused();
-  await expect(appearance()).toHaveAttribute('aria-expanded', 'false');
-  await appearance().click();
+  await form.getByRole('tab', { name: /^Host Keys/ }).focus();
+  await form.locator('label[for="field-host-keys-policy"]').click();
+  await expect(policy()).toBeFocused();
+  await expect(policy()).toHaveAttribute('aria-expanded', 'false');
+  await policy().click();
   list = await opened();
   await listKeys.press('Escape');
   await expect(list).toHaveCount(0);
-  await closeSettings(page);
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(form).toBeHidden();
   console.log('A select opens from the keyboard with its value checked, and keys, typing and the pointer move through its list and choose; its label only focuses it.');
 
   for (const patch of [{ appearance: 'invalid' }, { terminalFontSize: 7 }, { terminalFontSize: 33 }, { terminalFontSize: 12.5 }, { terminalFont: 'x'.repeat(257) }, { terminalFont: 'Bad\nFont' }, { unknown: true }]) {
@@ -163,7 +184,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   console.log('Invalid settings are rejected without changing the saved settings.');
 
   dialog = await openSettings(page);
-  await chooseOption(appearance(), 'light');
+  await mode('light').click();
   await colorScheme('light');
   await expect.poll(async () => (await saved())?.appearance).toBe('light');
   await section('Terminal');
@@ -177,6 +198,11 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await size().press('Enter');
   await expect(size()).toHaveValue('13');
   assert.equal((await state()).settings.terminalFontSize, 13);
+  await size().fill('32');
+  await size().press('Enter');
+  const sample = dialog.locator('.font-sample');
+  await expect(sample).toHaveCSS('font-size', '32px');
+  assert.ok(await sample.evaluate(node => node.scrollWidth <= node.clientWidth), 'The full font sample fits at the largest size');
   await size().fill('21');
   await size().press('Enter');
   await expect.poll(async () => (await saved())?.terminalFontSize).toBe(21);
@@ -191,7 +217,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await closeSettings(page);
   await page.reload();
   dialog = await openSettings(page);
-  await expect(appearance()).toHaveAttribute('value', 'light');
+  await expect(mode('light')).toBeChecked();
   await section('Terminal');
   await expect(fontChoice()).toHaveText('Custom');
   await expect(family()).toHaveValue('Bartizan Rig Mono');
@@ -220,10 +246,10 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await rm(config);
   await mkdir(config);
   dialog = await openSettings(page);
-  await expect(appearance()).toHaveAttribute('value', 'system');
-  await chooseOption(appearance(), 'light');
+  await expect(mode('system')).toBeChecked();
+  await mode('light').click();
   await expect(dialog.getByRole('alert')).toHaveText(failure);
-  await expect(appearance()).toHaveAttribute('value', 'system');
+  await expect(mode('system')).toBeChecked();
   assert.equal(await themeSource(), 'system');
   // Closing the dialog confirms the typed size, so its failure arrives as the dialog goes.
   await section('Terminal');
@@ -241,7 +267,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await section('Terminal');
   await expect(size()).toHaveValue('21');
   await section('Appearance');
-  await chooseOption(appearance(), 'dark');
+  await mode('dark').click();
   await expect.poll(async () => (await saved())?.appearance).toBe('dark');
   await expect(dialog.getByRole('alert')).toBeHidden();
   await section('Terminal');
@@ -258,7 +284,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await dialogs.keyboard.press('Escape');
   assert.deepEqual((await state()).settings, defaults);
   dialog = await openSettings(page);
-  await expect(appearance()).toHaveAttribute('value', 'dark');
+  await expect(mode('dark')).toBeChecked();
   await closeSettings(page);
   assert.deepEqual(app.errors, []);
   console.log('A malformed configuration is a current error and the default settings apply.');

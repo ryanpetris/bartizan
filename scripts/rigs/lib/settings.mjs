@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { chooseOption, modalOf, selectList } from './harness.mjs';
+import { modalOf, selectList } from './harness.mjs';
 
 export async function openSettings(page) {
   const dialog = (await modalOf(page)).locator('#settings-dialog');
@@ -17,10 +17,13 @@ export async function closeSettings(page) {
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(dialog).toBeHidden();
 }
+const modeNames = { system: 'System', light: 'Light', dark: 'Dark' };
+/** The choice of Settings' Color Mode for an appearance. */
+export const colorMode = (dialog, mode) => dialog.getByRole('radiogroup', { name: 'Color Mode', exact: true }).getByRole('radio', { name: modeNames[mode], exact: true });
 /** Chooses an appearance in Settings and waits until the main process has saved it; `app` comes from `launch`. */
 export async function chooseAppearance(app, mode) {
   const dialog = await openSettings(app.page);
-  await chooseOption(dialog.getByRole('button', { name: 'Appearance', exact: true }), mode);
+  await colorMode(dialog, mode).click();
   await expect.poll(async () => (await app.state()).settings.appearance).toBe(mode);
   await closeSettings(app.page);
 }

@@ -1,5 +1,5 @@
 import { Fragment, useLayoutEffect, useRef, useState } from 'react';
-import { Icon, Button, colorStyle, useUnsavedNotice, type IconName } from './ui';
+import { Icon, Button, SecretInput, colorStyle, useUnsavedNotice, type IconName } from './ui';
 import { browserSessionName, type AuthChallenge as Challenge, type AuthAnswer } from '../shared';
 import { api, store, describeError, connectionOf, endpoint, sessionColor, render } from './store';
 import { openModal } from './dialogs';
@@ -37,12 +37,13 @@ function ChallengeDialog({ challenge }: { challenge: Challenge }) {
   const trust = 'prompt' in challenge ? challenge.hostKey : undefined;
   const passphrase = 'prompt' in challenge && challenge.secret === 'passphrase';
   const password = 'prompt' in challenge && challenge.secret === 'password';
+  const responseLabel = passphrase ? 'Passphrase' : password ? 'Password' : 'Response';
   const title = website
     ? 'Website Sign-In'
     : challenge.notification
       ? 'Authentication'
       : trust
-        ? 'Trust host?'
+        ? 'Trust Host?'
         : challenge.confirm
           ? 'Confirm'
           : passphrase
@@ -162,15 +163,7 @@ function ChallengeDialog({ challenge }: { challenge: Challenge }) {
             </div>
             <div className="stack-field">
               <label htmlFor="auth-response">Password</label>
-              <input
-                ref={input}
-                type="password"
-                id="auth-response"
-                className="input"
-                autoComplete="off"
-                maxLength={4096}
-                disabled={busy}
-              />
+              <SecretInput inputRef={input} id="auth-response" label="Password" maxLength={4096} disabled={busy} />
             </div>
           </>
         ) : (
@@ -198,16 +191,8 @@ function ChallengeDialog({ challenge }: { challenge: Challenge }) {
             )}
             {!trust && !challenge.notification && !challenge.confirm && (
               <div className="stack-field">
-                <label htmlFor="auth-response">{passphrase ? 'Passphrase' : password ? 'Password' : 'Response'}</label>
-                <input
-                  ref={input}
-                  type="password"
-                  id="auth-response"
-                  className="input"
-                  autoComplete="off"
-                  spellCheck={false}
-                  disabled={busy}
-                />
+                <label htmlFor="auth-response">{responseLabel}</label>
+                <SecretInput inputRef={input} id="auth-response" label={responseLabel} disabled={busy} />
               </div>
             )}
           </>

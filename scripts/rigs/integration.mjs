@@ -125,8 +125,10 @@ await withDirectory('integration', async (directory, cleanup) => {
   assert.equal(transport1.split(' ').length, 4);
   assert.equal(await shell(terminal1, 'printf terminal-one'), 'terminal-one');
   assert.equal(await shell(terminal2, 'printf terminal-two'), 'terminal-two');
-  await page.evaluate(id => { window.bartizan.resize(id, 91, 37); window.bartizan.input(id, "printf '\\nRIG_UNICODE_λ_終\\n'; stty size\n"); }, terminal1);
-  await page.waitForFunction(() => window.rigOutput.includes('RIG_UNICODE_λ_終') && window.rigOutput.includes('37 91'));
+  await api('resize', terminal1, 91, 37);
+  await expect.poll(() => shell(terminal1, 'stty size </dev/tty')).toBe('37 91');
+  await api('input', terminal1, "printf '\\nRIG_UNICODE_λ_終\\n'\n");
+  await page.waitForFunction(() => window.rigOutput.includes('RIG_UNICODE_λ_終'));
   execFileSync('vim', ['--version']);
   await api('input', terminal1, 'vim -Nu NONE -n\n');
   await page.waitForFunction(() => /\x1b\[\?1049h/.test(window.rigOutput));

@@ -22,6 +22,8 @@
   --bg-toolbar: #ffffff;
   --bg-page: #ffffff;
   --bg-dialog: #ffffff;
+  /* Menus, popovers and tooltips, which float over dialogs as well as the view. */
+  --bg-menu: var(--bg-dialog);
   --text: #1d2329;
   --text-strong: #0f1419;
   --text-muted: #5a6470;
@@ -90,7 +92,8 @@
     --bg-header: #171a1f;
     --bg-toolbar: #1b1e24;
     --bg-page: #121418;
-    --bg-dialog: #1a1d22;
+    --bg-dialog: #1d2026;
+    --bg-menu: #23272e;
     --text: #dde1e6;
     --text-strong: #f3f5f7;
     --text-muted: #9ba4ae;
@@ -173,10 +176,10 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .button .icon { color: var(--text-muted); }
 .button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .button.primary .icon { color: inherit; }
-.button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.button.primary:is(:hover, :active):not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 .button.danger { background: var(--danger); border-color: var(--danger); color: var(--on-danger); }
 .button.danger .icon { color: inherit; }
-.button.danger:hover:not(:disabled) { background: var(--danger-text); border-color: var(--danger-text); }
+.button.danger:is(:hover, :active):not(:disabled) { background: var(--danger-text); border-color: var(--danger-text); }
 /* A primary action with its variants behind one chevron, drawn as a single control. */
 .split-button { display: flex; align-items: stretch; flex: none; height: 28px; border: 1px solid var(--border-control); border-radius: var(--radius); background: var(--control); }
 .split-button:has(button:hover:not(:disabled)) { background: var(--control-hover); }
@@ -184,9 +187,14 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .split-button > .button { height: 100%; border: 0; border-radius: 0; background: transparent; }
 .split-button > .button:disabled { opacity: 1; color: var(--text-faint); }
 .split-button > .split-more { padding: 0 6px; border-left: 1px solid var(--border-control); }
+.split-button.primary { border-color: var(--accent); background: var(--accent); }
+.split-button.primary:has(button:is(:hover, :active):not(:disabled)) { border-color: var(--accent-hover); background: var(--accent-hover); }
+.split-button.primary > .split-more { border-left-color: color-mix(in srgb, var(--on-accent) 40%, transparent); }
+.split-button.primary > .button:disabled { color: var(--on-accent); opacity: 0.55; }
 .button.ghost { background: transparent; border-color: transparent; color: var(--text-muted); }
 .button.ghost:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .button:disabled { opacity: 0.55; }
+.icon-button-label { display: none; }
 .icon-button {
   display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0;
   border: 0; border-radius: var(--radius); background: transparent; color: var(--text-muted);
@@ -209,6 +217,10 @@ progress:indeterminate { background: linear-gradient(90deg, var(--border-strong)
 .input::placeholder { color: var(--text-faint); opacity: 1; }
 .input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
 .input:disabled { opacity: 0.6; }
+/* A password field ends in the button that shows what is typed. */
+.secret-field { position: relative; display: block; }
+.secret-field > .input { padding-right: 34px; }
+.secret-field > .secret-toggle { position: absolute; top: 2px; right: 2px; width: 26px; height: 26px; }
 /* A select shows its value beside a chevron, and its unseen options give it the width of the longest. Its options open as a list in the menus' style. */
 .select { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; padding-right: 28px; background-image: var(--chevron); background-repeat: no-repeat; background-position: right 7px center; text-align: left; }
 .select-value, .select-size { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -216,7 +228,8 @@ progress:indeterminate { background: linear-gradient(90deg, var(--border-strong)
 .select-size::before { content: attr(data-label); }
 /* A number field holds the buttons that step it at its end. */
 .number-field { position: relative; display: block; flex: 1 1 auto; min-width: 0; max-width: 170px; }
-.number-field > .input { padding-right: 62px; font-variant-numeric: tabular-nums; }
+.number-field > .input { font-variant-numeric: tabular-nums; }
+.number-field:has(.number-steps) > .input { padding-right: 62px; }
 .number-steps { position: absolute; top: 1px; right: 1px; bottom: 1px; display: flex; }
 .number-step { display: grid; place-items: center; width: 30px; padding: 0; border: 0; border-left: 1px solid var(--border-subtle); background: transparent; color: var(--text-muted); }
 .number-step:last-child { border-radius: 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0; }
@@ -232,6 +245,18 @@ input[type="checkbox"]:checked { border-color: var(--accent); background: var(--
 input[type="checkbox"]:checked:hover:not(:disabled) { border-color: var(--accent-hover); background: var(--accent-hover); }
 input[type="checkbox"]:checked::before { visibility: visible; }
 input[type="checkbox"]:disabled { opacity: 0.5; }
+/* A switch is a track whose knob moves to its end, on the accent, when it is on. */
+input[type="checkbox"].switch { justify-items: start; width: 32px; height: 18px; border-color: var(--border-strong); border-radius: 9px; background: var(--control-active); }
+input[type="checkbox"].switch:checked { border-color: var(--accent); background: var(--accent); }
+input[type="checkbox"].switch::before { width: 12px; height: 12px; margin: 2px; border-radius: 50%; background: var(--text-muted); mask: none; visibility: visible; transition: transform 0.12s ease; }
+input[type="checkbox"].switch:hover:not(:disabled, :checked) { border-color: var(--text-faint); }
+input[type="checkbox"].switch:checked::before { background: var(--on-accent); transform: translateX(14px); }
+/* A segmented control is a row of choices of equal width, the chosen one marked as a chosen theme is. */
+.segmented { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 2px; padding: 2px; border: 1px solid var(--border-control); border-radius: var(--radius); background: var(--field-muted); }
+.segmented > button { height: 24px; padding: 0 10px; overflow: hidden; border: 0; border-radius: calc(var(--radius) - 2px); background: transparent; color: var(--text-muted); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.segmented > button:hover { background: var(--hover); color: var(--text); }
+.segmented > button:active { background: var(--control-active); }
+.segmented > button[aria-checked="true"] { background: var(--accent-soft); color: var(--text-strong); box-shadow: inset 0 0 0 1px var(--accent); }
 
 .status-dot { display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); flex: none; }
 .status-dot[data-status="connected"] { background: var(--ok); }
@@ -457,7 +482,7 @@ html.overlay .error-toaster[data-sonner-toaster] { left: 16px; right: auto; }
 html.overlay [data-compact] .error-toaster [data-sonner-toast] [data-description] { max-height: 2.8em; }
 .overlay-surface { position: absolute; top: 0; left: 0; width: max-content; }
 /* An overlay ends at its surface, so a popover's margin is the room its shadow has. */
-.popover { width: 340px; margin: 4px 16px 24px; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg-dialog); color: var(--text); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28), 0 1px 3px rgba(0, 0, 0, 0.2); }
+.popover { width: 340px; margin: 4px 16px 24px; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg-menu); color: var(--text); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28), 0 1px 3px rgba(0, 0, 0, 0.2); }
 .popover-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 6px 8px; border-top: 1px solid var(--border); }
 .address-suggestions { width: auto; margin: 2px 12px 16px; padding: 4px; list-style: none; }
 .address-suggestion { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: var(--radius); color: var(--text-muted); cursor: default; }
@@ -512,8 +537,22 @@ dialog:focus-visible { outline: none; }
 .stack-field label { font-weight: 500; }
 
 .form-dialog { width: min(900px, calc(100vw - 40px)); height: min(700px, calc(100vh - var(--chrome-top) - 40px)); max-width: none; max-height: none; }
-.form-shell { display: flex; flex-direction: column; height: 100%; }
+.form-shell { display: flex; flex-direction: column; height: 100%; margin: 0; }
 .form-shell > .dialog-header { align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--border); }
+.dialog-close { margin: 0 -6px 0 auto; }
+/* Settings holds a few rows a section, so it is smaller than the connection form, and the same size for every section. */
+#settings-dialog { width: min(680px, calc(100vw - 40px)); height: min(480px, calc(100vh - var(--chrome-top) - var(--console-bottom, 0px) - 40px)); }
+@media (max-width: 680px) {
+  #settings-dialog .form-layout { grid-template-columns: max-content minmax(0, 1fr); }
+  #settings-dialog .field { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+  #settings-dialog .section-panels { padding-inline: 12px; }
+  #settings-dialog .segmented > button { padding-inline: 3px; }
+}
+/* In a short window the connection form's header, sections and actions close up, so only the section in view scrolls. */
+@media (max-height: 600px) {
+  #connection-dialog .form-shell > :is(.dialog-header, .dialog-actions) { padding-block: 8px; }
+  #connection-dialog .section-nav { gap: 0; padding-block: 6px; }
+}
 .form-layout { display: grid; grid-template-columns: 196px minmax(0, 1fr); flex: 1; min-height: 0; }
 .section-nav { display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; overflow-y: auto; border-right: 1px solid var(--border); background: var(--bg-panel); }
 .section-tab { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 0 10px; border: 0; border-radius: var(--radius); background: transparent; color: var(--text-muted); text-align: left; }
@@ -527,10 +566,12 @@ dialog:focus-visible { outline: none; }
 .field:last-child { border-bottom: 0; }
 .field-head { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding-top: 6px; }
 .field-label { display: flex; align-items: center; gap: 7px; font-weight: 500; }
+.field-required { margin-left: -5px; color: var(--danger-text); }
 .field.overridden .field-label::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .field-body { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
 .field-body > :first-child { flex: 1; min-width: 0; }
 .field-body > input[type="checkbox"] { flex: none; margin-top: 7px; }
+.field-body > input[type="checkbox"].switch { margin-top: 6px; }
 .field-reset, .field-reset-space { width: 30px; height: 30px; flex: none; }
 .field:not(.overridden) .field-reset { visibility: hidden; }
 .field-error { grid-column: 2; margin: 5px 34px 0 0; color: var(--danger-text); font-size: 12px; }
@@ -546,10 +587,22 @@ dialog:focus-visible { outline: none; }
 .item-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .item .icon-button { width: 24px; height: 24px; }
 .item-add { display: flex; gap: 6px; }
+/* Tags are chips in the field, before the text of the next one. */
+.tag-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; height: auto; min-height: 30px; padding: 3px; cursor: text; }
+.tag-editor:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); }
+.tag-editor > input { flex: 1 0 8ch; min-width: 0; height: 22px; padding: 0 5px; border: 0; background: transparent; color: inherit; outline: none; }
+.tag-editor > input::placeholder { color: var(--text-faint); opacity: 1; }
+.tag-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; height: 22px; padding: 0 2px 0 7px; border-radius: var(--radius-sm); background: var(--chip-bg); color: var(--text); cursor: default; }
+.tag-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-chip-remove { display: grid; place-items: center; flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted); }
+.tag-chip-remove:hover { background: var(--hover); color: var(--text); }
+.tag-chip-remove .icon { width: 12px; height: 12px; }
 .item-add .button { height: 30px; }
 .inline .button { height: 30px; }
-.command-preview { flex: none; max-height: 190px; overflow: auto; border-top: 1px solid var(--border); background: var(--bg-panel); }
-.command { margin: 0; padding: 12px 20px; color: var(--text-muted); font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.command-preview { flex: none; border-top: 1px solid var(--border); background: var(--bg-panel); }
+.command-preview:not([hidden]) { display: flex; align-items: flex-start; }
+.command-copy { margin: 6px 8px 0 0; }
+.command { flex: 1; min-width: 0; max-height: min(190px, 22vh); margin: 0; overflow: auto; padding: 12px 20px; color: var(--text-muted); font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .command.error { color: var(--danger-text); font-family: var(--font-ui); font-size: 13px; }
 .form-shell > .dialog-actions { padding: 12px 20px; border-top: 1px solid var(--border); }
 .form-notice { flex: none; padding: 10px 20px 0; border-top: 1px solid var(--border); color: var(--text-muted); }
@@ -609,7 +662,7 @@ dialog:focus-visible { outline: none; }
 .theme-option[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--text-strong); box-shadow: 0 0 0 1px var(--accent); }
 .theme-option svg { display: block; width: 100%; max-width: 88px; height: auto; }
 .font-sample.no-ligatures { font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; }
-.font-sample { margin: 12px 0 0; padding: 10px 12px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--field-muted); color: var(--text-strong); font-family: var(--font-mono); line-height: 1.2; white-space: pre; }
+.font-sample { margin: 12px 0 0; padding: 10px 12px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--field-muted); color: var(--text-strong); font-family: var(--font-mono); line-height: 1.2; white-space: pre-wrap; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
@@ -619,7 +672,7 @@ dialog:focus-visible { outline: none; }
 .popup-layer { position: relative; }
 :root:not(.overlay) .popup-layer { position: fixed; top: 0; left: 0; z-index: 10000; width: 0; height: 0; }
 .popup { position: absolute; box-sizing: border-box; width: max-content; max-width: var(--window-width); max-height: var(--room-height); }
-.menu { min-width: 180px; max-width: min(480px, var(--window-width)); padding: 4px; overflow-y: auto; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-dialog); color: var(--text); box-shadow: var(--menu-shadow); outline: none; user-select: none; }
+.menu { min-width: 180px; max-width: min(480px, var(--window-width)); padding: 4px; overflow-y: auto; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-menu); color: var(--text); box-shadow: var(--menu-shadow); outline: none; user-select: none; }
 .menu-item { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 10px 0 8px; border-radius: var(--radius-sm); white-space: nowrap; cursor: default; outline: none; }
 .menu-item:focus, .menu-item[aria-expanded="true"] { background: var(--selected); color: var(--text-strong); }
 .menu-item[aria-disabled="true"] { color: var(--text-faint); }
@@ -638,7 +691,7 @@ dialog:focus-visible { outline: none; }
 /* In a browser, a tooltip lets the pointer through to what is under it. A long one is cut short, so it fits clear of its control. */
 .tooltip-layer { pointer-events: none; }
 .tooltip-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
-.tooltip { max-width: min(400px, var(--window-width)); padding: 3px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-dialog); color: var(--text); box-shadow: var(--tooltip-shadow); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; user-select: none; }
+.tooltip { max-width: min(400px, var(--window-width)); padding: 3px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-menu); color: var(--text); box-shadow: var(--tooltip-shadow); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; user-select: none; }
 
 .startup-error { display: grid; place-content: center; min-height: 100vh; padding: 24px; color: var(--text); }
 

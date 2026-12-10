@@ -1,7 +1,6 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Settings as SettingsValue } from '../shared';
-import { Button, NumberField, moveFocus } from './ui';
-import { Select } from './select';
+import { NumberField, moveFocus } from './ui';
 import { themeIds, themes } from '../themes';
 import { registry } from './themes';
 import { api, store, render, report } from './store';
@@ -37,6 +36,25 @@ const sections: readonly (readonly [SectionId, string])[] = [
 /** Text typed into a field that is saved once confirmed. */
 type Drafts = { interfaceFont?: string; terminalFont?: string; terminalFontSize?: string };
 const validSize = (text: string) => /^\s*\d+\s*$/.test(text) && Number(text) >= 8 && Number(text) <= 32;
+const colorModes = [
+  ['system', 'System'],
+  ['light', 'Light'],
+  ['dark', 'Dark'],
+] as const;
+/** The arrow keys, Home and End move a radio group's choice, as they move a group of radio buttons'. */
+function radioKeys(event: KeyboardEvent<HTMLElement>) {
+  const options = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
+  const key = { ArrowLeft: 'ArrowUp', ArrowRight: 'ArrowDown' }[event.key] ?? event.key;
+  if (!moveFocus(options, key, true)) return;
+  event.preventDefault();
+  (event.currentTarget.ownerDocument.activeElement as HTMLElement).click();
+}
+/** A switch for a setting that applies as it changes. */
+function Switch({ id, checked, onChange }: { id: string; checked: boolean; onChange(checked: boolean): void }) {
+  return (
+    <input id={id} type="checkbox" role="switch" className="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+  );
+}
 function SettingsDialog() {
   const dialog = useRef<HTMLDialogElement>(null),
     sizeInput = useRef<HTMLInputElement>(null);
@@ -83,7 +101,7 @@ function SettingsDialog() {
     } else if (validSize(text) && Number(text) !== saved.terminalFontSize) save({ terminalFontSize: Number(text) });
   }
   useLayoutEffect(() => {
-    openModal(dialog.current!, dialog.current!.querySelector<HTMLElement>('.select')!);
+    openModal(dialog.current!, dialog.current!.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')!);
     // The size changes on each step, and when typing is confirmed.
     const input = sizeInput.current!,
       confirm = () => commit('terminalFontSize');
@@ -110,31 +128,24 @@ function SettingsDialog() {
     if (id === 'appearance')
       return (
         <>
-          <Field label="Appearance" id="settings-appearance">
-            <Select
-              id="settings-appearance"
-              value={settings.appearance}
-              options={[
-                { value: 'dark', label: 'Dark' },
-                { value: 'light', label: 'Light' },
-                { value: 'system', label: 'System' },
-              ]}
-              onChange={(appearance) => save({ appearance: appearance as SettingsValue['appearance'] })}
-            />
+          <Field label="Color Mode" id="settings-appearance" group>
+            <div className="segmented" role="radiogroup" aria-labelledby="settings-appearance-label" onKeyDown={radioKeys}>
+              {colorModes.map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={settings.appearance === mode}
+                  tabIndex={settings.appearance === mode ? 0 : -1}
+                  onClick={() => settings.appearance !== mode && save({ appearance: mode })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </Field>
           <Field label="Theme" id="settings-theme" group>
-            <div
-              className="theme-picker"
-              role="radiogroup"
-              aria-labelledby="settings-theme-label"
-              onKeyDown={(event) => {
-                const options = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
-                const key = { ArrowLeft: 'ArrowUp', ArrowRight: 'ArrowDown' }[event.key] ?? event.key;
-                if (!moveFocus(options, key, true)) return;
-                event.preventDefault();
-                (event.currentTarget.ownerDocument.activeElement as HTMLElement).click();
-              }}
-            >
+            <div className="theme-picker" role="radiogroup" aria-labelledby="settings-theme-label" onKeyDown={radioKeys}>
               {themeIds.map((id) => {
                 const { Preview } = registry[id];
                 return (
@@ -187,12 +198,7 @@ function SettingsDialog() {
             </div>
           </Field>
           <Field label="Terminal Ligatures" id="settings-ligatures">
-            <input
-              id="settings-ligatures"
-              type="checkbox"
-              checked={settings.terminalLigatures}
-              onChange={(e) => save({ terminalLigatures: e.target.checked })}
-            />
+            <Switch id="settings-ligatures" checked={settings.terminalLigatures} onChange={(on) => save({ terminalLigatures: on })} />
           </Field>
           <pre
             className={`font-sample${settings.terminalLigatures ? '' : ' no-ligatures'}`}
@@ -206,19 +212,13 @@ function SettingsDialog() {
     return (
       <>
         <Field label="WebGL Rendering" id="settings-webgl">
-          <input
-            id="settings-webgl"
-            type="checkbox"
-            checked={settings.terminalWebgl}
-            onChange={(e) => save({ terminalWebgl: e.target.checked })}
-          />
+          <Switch id="settings-webgl" checked={settings.terminalWebgl} onChange={(on) => save({ terminalWebgl: on })} />
         </Field>
         <Field label="Remote Sessions" id="settings-remote-sessions">
-          <input
+          <Switch
             id="settings-remote-sessions"
-            type="checkbox"
             checked={settings.remoteSessionIntegration}
-            onChange={(e) => save({ remoteSessionIntegration: e.target.checked })}
+            onChange={(on) => save({ remoteSessionIntegration: on })}
           />
         </Field>
       </>
@@ -230,14 +230,16 @@ function SettingsDialog() {
       dialog={dialog}
       icon="settings"
       title="Settings"
+      closeButton
       actions={
-        <>
-          <p className="form-error" role="alert" hidden={!failure}>
-            {failure}
-          </p>
-          <span className="spacer" />
-          <Button onClick={() => dialog.current!.close()}>Close</Button>
-        </>
+        failure ? (
+          <>
+            <p className="form-error" role="alert">
+              {failure}
+            </p>
+            <span className="spacer" />
+          </>
+        ) : undefined
       }
       onClose={() => {
         commit('interfaceFont');

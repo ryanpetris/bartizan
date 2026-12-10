@@ -3,18 +3,25 @@ export const sections: [SectionId, string][] = [
   ['connection', 'Connection'], ['authentication', 'Authentication'], ['host-keys', 'Host Keys'],
   ['terminal', 'Terminal'], ['ssh', 'SSH Options'], ['algorithms', 'Algorithms'],
 ];
-export const algorithmKeys = ['KexAlgorithms', 'Ciphers', 'MACs', 'HostKeyAlgorithms', 'PubkeyAcceptedAlgorithms'] as const;
+const algorithmLabels = {
+  KexAlgorithms: 'Key Exchange Algorithms',
+  Ciphers: 'Ciphers',
+  MACs: 'MAC Algorithms',
+  HostKeyAlgorithms: 'Host Key Algorithms',
+  PubkeyAcceptedAlgorithms: 'Accepted Public Key Algorithms',
+};
+export const algorithmKeys = Object.keys(algorithmLabels);
 /** Every connection setting in display order. */
 export const settings: [path: string, label: string, section: SectionId][] = [
-  ['label', 'Label', 'connection'], ['host', 'Host', 'connection'], ['username', 'Username', 'connection'], ['port', 'Port', 'connection'],
+  ['host', 'Host', 'connection'], ['label', 'Label', 'connection'], ['username', 'Username', 'connection'], ['port', 'Port', 'connection'],
   ['auth.method', 'Method', 'authentication'], ['auth.identity_files', 'Identity Files', 'authentication'],
   ['auth.agent', 'Agent', 'authentication'], ['auth.password', 'Password', 'authentication'], ['auth.passphrase', 'Key Passphrase', 'authentication'],
   ['host_keys.policy', 'Policy', 'host-keys'], ['host_keys.fingerprints', 'Fingerprints', 'host-keys'], ['host_keys.public_keys', 'Public Keys', 'host-keys'],
   ['remote_sessions', 'Remote Sessions', 'terminal'],
   ['terminal.font', 'Font', 'terminal'], ['terminal.font_size', 'Font Size', 'terminal'], ['terminal.ligatures', 'Ligatures', 'terminal'], ['terminal.webgl', 'WebGL Rendering', 'terminal'], ['terminal.scrollback', 'Scrollback', 'terminal'],
-  ['ssh.ConnectTimeout', 'ConnectTimeout', 'ssh'], ['ssh.ServerAliveInterval', 'ServerAliveInterval', 'ssh'], ['ssh.ServerAliveCountMax', 'ServerAliveCountMax', 'ssh'],
-  ['ssh.ForwardAgent', 'ForwardAgent', 'ssh'], ['ssh.Compression', 'Compression', 'ssh'], ['ssh.TCPKeepAlive', 'TCPKeepAlive', 'ssh'], ['ssh.AddressFamily', 'AddressFamily', 'ssh'], ['ssh.LogLevel', 'LogLevel', 'ssh'],
-  ...algorithmKeys.map(key => [`ssh.${key}`, key, 'algorithms'] as [string, string, SectionId]),
+  ['ssh.ConnectTimeout', 'Connection Timeout', 'ssh'], ['ssh.ServerAliveInterval', 'Server Keepalive Interval', 'ssh'], ['ssh.ServerAliveCountMax', 'Max Unanswered Keepalives', 'ssh'],
+  ['ssh.ForwardAgent', 'Forward SSH Agent', 'ssh'], ['ssh.Compression', 'Compression', 'ssh'], ['ssh.TCPKeepAlive', 'TCP Keepalive', 'ssh'], ['ssh.AddressFamily', 'Address Family', 'ssh'], ['ssh.LogLevel', 'Log Level', 'ssh'],
+  ...Object.entries(algorithmLabels).map(([key, label]) => [`ssh.${key}`, label, 'algorithms'] as [string, string, SectionId]),
 ];
 export const setting = (path: string) => settings.find(([p]) => p === path)!;
 
@@ -26,7 +33,7 @@ export const labels: Record<string, Record<string, string>> = {
   'terminal.webgl': { true: 'Enabled', false: 'Disabled' },
   'ssh.AddressFamily': { any: 'Any', inet: 'IPv4', inet6: 'IPv6' },
   'ssh.LogLevel': { QUIET: 'Quiet', FATAL: 'Fatal', ERROR: 'Error', INFO: 'Info', VERBOSE: 'Verbose' },
-  secret: { prompt: 'Prompt', literal: 'Literal', file: 'File' },
+  secret: { prompt: 'Ask Each Time', literal: 'Saved', file: 'From File' },
   boolean: { true: 'Yes', false: 'No' },
 };
 

@@ -81,9 +81,15 @@ await withDirectory('vnc', async (directory, cleanup) => {
       throw error;
     });
     await expect(input).toHaveValue('');
+    await expect(input).toHaveAttribute('type', 'password');
     if (value === null) await modal.getByRole('button', { name: 'Cancel', exact: true }).click();
     else {
       await input.fill(value);
+      // The first attempt shows its password; the next prompt hides it again.
+      if (value === 'incorrect') {
+        await modal.getByRole('button', { name: 'Show Password', exact: true }).click();
+        await expect(input).toHaveAttribute('type', 'text');
+      }
       await modal.getByRole('button', { name: 'Sign In', exact: true }).click();
     }
   };

@@ -6,7 +6,9 @@
 
 Bartizan opens on its home page. The home page returns whenever nothing is selected, and **Home**, the Bartizan mark at the top of the rail, goes back to it at any time.
 
-**New Connection** on the rail shows the Connect page, which lists your profiles. Like the home page, it stands on its own, without the panel or tabs of a connection. Click a profile to connect to it, or use its Edit button to change its settings. **New Profile** opens the connection form to enter a host, port and authentication settings. The form can connect without saving, save a profile, or save and connect.
+**New Connection** on the rail shows the Connect page, which lists your profiles. Like the home page, it stands on its own, without the panel or tabs of a connection. Click a profile to connect to it, or use its Edit button to change its settings. **New Profile** opens the connection form to enter a host, port, and authentication settings.
+
+Choose a section in the sidebar. Only its panel scrolls, keeping the sidebar and action buttons in view. **Host** comes first, and an effective host from the profile or configured defaults is required to connect, while **Save** alone can store an incomplete profile. For a new profile, **Profile ID** appears at the end of the Connection section. **Port**, **Scrollback**, and the SSH timeout and keepalive fields show their configured or built-in default as a placeholder, and unset fields with a configured default or global setting show that inherited value. Profile tags appear as removable chips in **Tags**. **Preview Command** shows the `ssh` command Bartizan will run, and **Copy Command** copies a valid preview to the clipboard. For a new profile, **Save and Connect** is the primary action, while **More Actions** offers **Save** to store the profile and **Connect** to connect without saving. When editing a profile, **Save** is the primary action. Password, passphrase, authentication, and sign-in prompts let you reveal or hide what you type.
 
 Connect's search matches profile labels, IDs, hosts, usernames and tags. Once the search has text, its first result is highlighted and Enter connects it; Up and Down move the highlight from one result to the next, which in a window wide enough for columns is the result beside it. Tab runs from the search through **Reload Configuration** and **New Profile** to the highlighted result, which is the only stop the results take; there Up and Down move through the results, Right and Left move between a profile and its Edit button, and Escape returns to the search. A hostname or `user@host` also offers a direct connection, listed after the profiles, using your configured defaults. Direct connections do not create profiles. Append `:port` to specify a port, such as `host:222` or `user@host:222`. IPv6 addresses with a port require brackets, such as `[2001:db8::1]:222`. Unbracketed IPv6 addresses use the configured default port. Ports must be integers from 1 to 65535.
 
@@ -141,7 +143,7 @@ A page sees the find, reload, print, zoom, back and forward keys first, so a sit
 
 ## Appearance and Errors
 
-Open **Settings** to choose Dark, Light or System appearance, a theme and an interface font under **Appearance**; the terminal font, its size and ligatures under **Terminal**; and WebGL rendering and remote sessions under **Advanced**.
+Open **Settings** and choose **Appearance** to set **Color Mode** (System, Light, or Dark), the theme, and the interface font. Under **Terminal**, choose the terminal font, its size, and ligatures. **Advanced** holds the WebGL rendering and remote session switches.
 
 A theme is a layout of the window with its own colours, terminal colours and scroll bars, in both appearances:
 

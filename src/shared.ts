@@ -61,6 +61,8 @@ export const stepZoom = (zoom: number, direction: 'in' | 'out') =>
 const ipv4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
 /** An SSH username that OpenSSH cannot read as an option or a destination. */
 export const usernamePattern = /^(?!-)[^\s@]*$/;
+/** Letters, digits, `_` and `-`, except the reserved `__proto__`. */
+export const profileIdPattern = /^(?!__proto__$)[A-Za-z0-9_-]+$/;
 /** Returns an SSH hostname, with brackets removed from IPv6 literals. */
 export function normalizeHost(input: string): string | undefined {
   const bracketed = input.startsWith('[') || input.endsWith(']');
@@ -237,6 +239,8 @@ export type Appearance = 'dark' | 'light' | 'system';
 export type Settings = { appearance: Appearance; theme: ThemeId; interfaceFont: string; terminalFont: string; terminalFontSize: number; terminalLigatures: boolean; terminalWebgl: boolean; remoteSessionIntegration: boolean };
 export const defaultSettings: Settings = { appearance: 'dark', theme: 'rail', interfaceFont: 'Inter', terminalFont: 'JetBrains Mono', terminalFontSize: 13, terminalLigatures: true, terminalWebgl: false, remoteSessionIntegration: true };
 export type ConnectTarget = { profileId: string } | { host: string; username?: string; port?: number };
+/** The values a connection takes where neither the defaults nor its profile set one. */
+export const builtins: Spec = { port: 22, auth: { method: 'auto', identity_files: [], password: { source: 'prompt' }, passphrase: { source: 'prompt' } }, host_keys: { policy: 'ask' }, terminal: { scrollback: 5000 }, ssh: { ConnectTimeout: 15, ServerAliveInterval: 30, ServerAliveCountMax: 3, ForwardAgent: false } };
 export type ProfileDraft = { token: string; id?: string; file: string; spec: PublicSpec; tags: string[] };
 export type ProfileChanges = { token: string; values: Spec; reset: string[]; tags?: string[] };
 export type ProfileSaveResult = { profileId: string; connectionId?: string; connectionError?: string };

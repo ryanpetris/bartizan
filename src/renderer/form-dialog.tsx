@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
-import { Icon, moveFocus, type IconName } from './ui';
+import { Icon, IconButton, moveFocus, type IconName } from './ui';
 
 /**
  * A dialog that edits settings: a header, a body and a row of actions. `name` gives the dialog its id, `settings-dialog`
- * for the name `settings`, and names the elements its parts refer to. With `onSubmit` the body is a form.
+ * for the name `settings`, and names the elements its parts refer to. With `onSubmit` the body is a form. With
+ * `closeButton` the header ends in a Close button, and without `actions` there is no row of them.
  */
 export function FormDialog({
   name,
@@ -12,6 +13,7 @@ export function FormDialog({
   title,
   context,
   actions,
+  closeButton = false,
   onSubmit,
   onClose,
   children,
@@ -21,7 +23,8 @@ export function FormDialog({
   icon: IconName;
   title: ReactNode;
   context?: ReactNode;
-  actions: ReactNode;
+  actions?: ReactNode;
+  closeButton?: boolean;
   onSubmit?(): void;
   onClose(): void;
   children: ReactNode;
@@ -36,9 +39,10 @@ export function FormDialog({
           <h2 id={`${name}-title`}>{title}</h2>
           {context !== undefined && <p className="dialog-context">{context}</p>}
         </div>
+        {closeButton && <IconButton icon="close" label="Close" className="dialog-close" onClick={() => dialog.current!.close()} />}
       </header>
       {children}
-      <footer className="dialog-actions">{actions}</footer>
+      {actions !== undefined && <footer className="dialog-actions">{actions}</footer>}
     </>
   );
   return (
@@ -159,6 +163,7 @@ export function Field({
   group = false,
   error,
   trailing,
+  required = false,
   className = '',
   children,
   ...props
@@ -167,6 +172,8 @@ export function Field({
   id: string;
   group?: boolean;
   error?: string;
+  /** Marks the label of a field that needs a value. */
+  required?: boolean;
   trailing?: ReactNode;
   children: ReactNode;
 }) {
@@ -180,6 +187,11 @@ export function Field({
         ) : (
           <label className="field-label" htmlFor={id}>
             {label}
+            {required && (
+              <span className="field-required" aria-hidden="true">
+                *
+              </span>
+            )}
           </label>
         )}
       </div>

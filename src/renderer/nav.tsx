@@ -450,6 +450,7 @@ export function ConnectionTools({ connection }: { connection: Group['connection'
         icon="plus"
         label={control(embeddedBrowser ? 'Add' : 'New Terminal')}
         tooltip={embeddedBrowser ? 'Add' : 'New Terminal'}
+        responsiveLabel
         className="connection-add"
         hidden={connection.status !== 'connected'}
         aria-haspopup={embeddedBrowser ? 'menu' : undefined}
@@ -468,6 +469,7 @@ export function ConnectionTools({ connection }: { connection: Group['connection'
         icon="power"
         label={control(connection.status === 'connecting' ? 'Cancel' : 'Disconnect')}
         tooltip={connection.status === 'connecting' ? 'Cancel' : 'Disconnect'}
+        responsiveLabel
         className="connection-disconnect"
         hidden={connection.status === 'closed'}
         onClick={() => void run('session', api.disconnect(id), id)}
@@ -476,6 +478,7 @@ export function ConnectionTools({ connection }: { connection: Group['connection'
         icon="reload"
         label={control('Reconnect')}
         tooltip="Reconnect"
+        responsiveLabel
         className="connection-reconnect"
         hidden={connection.status !== 'closed'}
         onClick={() => void reconnect(id)}
@@ -484,6 +487,7 @@ export function ConnectionTools({ connection }: { connection: Group['connection'
         icon="close"
         label={control('Remove')}
         tooltip="Remove"
+        responsiveLabel
         className="connection-remove"
         hidden={connection.status !== 'closed'}
         onClick={() => void removeConnection(id)}

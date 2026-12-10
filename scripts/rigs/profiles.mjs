@@ -22,6 +22,7 @@ defaults:
     policy: accept-new
   ssh:
     HostKeyAlgorithms: "+ssh-rsa"
+    ServerAliveInterval: 10
 profiles:
   # Edited through the form
   alpha:
@@ -48,7 +49,7 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await writeFile(config, catalog());
   const app = await launch(directory, config);
   cleanup(app.close);
-  const { application, page, api, state, waitState, errors } = app;
+  const { application, page, api, state, waitState, errors, menu } = app;
   const profiles = async () => parse(await readFile(config, 'utf8')).profiles;
   const dialogs = await app.modal();
   const connect = page.locator('.connect');
@@ -60,6 +61,13 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   const notice = form.locator('.form-notice');
   const button = name => form.getByRole('button', { name, exact: true });
   const section = name => form.getByRole('tab', { name: new RegExp(`^${name}`) }).click();
+  /** Chooses one of a new profile's other actions from the menu beside Save and Connect. */
+  const other = async name => {
+    await button('More Actions').click();
+    await menu.shown();
+    await menu.choose(name);
+  };
+  const fieldError = path => form.locator(`[data-path="${path}"] .field-error`);
   /** Resets a field, which then takes focus. */
   const reset = async (label, name) => {
     await button(`Reset ${label}`).click();
@@ -202,6 +210,12 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await expect(form.locator('[name="label"]')).toHaveValue('Alpha');
   await expect(form.locator('[name="username"]')).toHaveValue('');
   await expect(form.locator('[name="port"]')).toHaveAttribute('placeholder', String(sshd.port));
+  // Ports and SSH timings have no buttons that step them.
+  await expect(form.locator(':is([data-path="port"], [data-path^="ssh."]) .number-step')).toHaveCount(0);
+  await section('SSH Options');
+  // A number without a value of its own shows the default's, or the built-in one.
+  for (const [name, value] of [['ConnectTimeout', '15'], ['ServerAliveInterval', '10'], ['ServerAliveCountMax', '3']])
+    await expect(form.locator(`[name="ssh.${name}"]`)).toHaveAttribute('placeholder', value);
   await section('Terminal');
   const webgl = form.getByRole('button', { name: 'WebGL Rendering', exact: true });
   await expect(webgl).toHaveAttribute('value', '');
@@ -239,8 +253,42 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   console.log('Editing shows raw profile values and inherited placeholders, offers only Save, and Enter writes only the changed and reset fields while comments stay.');
 
   await edit('alpha');
-  await form.locator('#field-tags').fill('ops');
-  await form.locator('#field-tags').press('Enter');
+  // Tags are chips: Enter adds one, Backspace in an empty field takes the last back to edit, pasted lines add one each,
+  // and text left in the field is kept.
+  const tagField = form.locator('#field-tags');
+  const chips = form.locator('.tag-chip-text');
+  await tagField.fill('ops');
+  await tagField.press('Enter');
+  await expect(chips).toHaveText(['database', 'ops']);
+  await tagField.press('Backspace');
+  await expect(tagField).toHaveValue('ops');
+  await expect(chips).toHaveText(['database']);
+  await tagField.press('Enter');
+  await tagField.evaluate(input => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'qa\nlab\n');
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(chips).toHaveText(['database', 'ops', 'qa', 'lab']);
+  // Tags match without regard to case, keeping the first spelling. Pasted lines replace the selected text, and the text
+  // after the selection joins the last line.
+  await tagField.fill('OPS');
+  await tagField.press('Enter');
+  await expect(chips).toHaveText(['database', 'ops', 'qa', 'lab']);
+  await expect(tagField).toHaveValue('');
+  await tagField.fill('xy-tail');
+  await tagField.evaluate(input => {
+    input.setSelectionRange(0, 2);
+    const data = new DataTransfer();
+    data.setData('text/plain', 'DATABASE\nQa\nnew');
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(chips).toHaveText(['database', 'ops', 'qa', 'lab', 'new-tail']);
+  await expect(tagField).toHaveValue('');
+  await button('Remove new-tail').click();
+  await button('Remove lab').click();
+  await expect(tagField).toBeFocused();
+  await tagField.fill('edge');
   await section('Authentication');
   await form.locator('[name="auth.password.value"]').fill('replaced-secret');
   await section('Algorithms');
@@ -248,7 +296,7 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await button('Save').click();
   await expect(form).toBeHidden();
   const alpha = (await profiles()).alpha;
-  assert.deepEqual([alpha.auth.password.value, alpha.ssh, alpha.tags], ['replaced-secret', undefined, ['database', 'ops']]);
+  assert.deepEqual([alpha.auth.password.value, alpha.ssh, alpha.tags], ['replaced-secret', undefined, ['database', 'ops', 'qa', 'edge']]);
   const draft = await api('profileDraft', 'alpha');
   assert.doesNotMatch(JSON.stringify(draft), /replaced-secret/);
   await assert.rejects(api('profileSave', { token: draft.token, values: {}, reset: [], connect: true }), /Save the profile before connecting/);
@@ -296,10 +344,55 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
 
   await newProfile();
   await expect(form.locator('#connection-title')).toHaveText('New Profile');
-  for (const name of ['Save', 'Save and Connect', 'Connect']) await expect(button(name)).toBeVisible();
-  await form.locator('#field-profile-id').fill('template');
+  await expect(button('Save and Connect')).toBeVisible();
+  // Host comes first and the profile ID last.
+  const fields = await form.locator('#connection-panel-connection').evaluate(panel => [...panel.querySelectorAll('.field-label')].map(label => label.firstChild.textContent));
+  assert.deepEqual(fields, ['Host', 'Label', 'Username', 'Port', 'Tags', 'Profile ID']);
+  // Host is marked required without the marker in its name.
+  await expect(form.getByRole('textbox', { name: 'Host', exact: true })).toBeFocused();
+  await expect(form.locator('[name="host"]')).toHaveAttribute('aria-required', 'true');
+  await expect(form.locator('.field-required')).toHaveCount(1);
+  await expect(form.locator('[data-path="host"] .field-required')).toBeVisible();
+  await button('More Actions').click();
+  assert.deepEqual(await menu.shown(), ['Save', 'Connect']);
+  await menu.close();
+  // A changed field is checked as focus leaves it, by the form's own checks and by the configuration's.
+  await form.locator('[name="host"]').fill('x');
+  await form.locator('[name="host"]').fill('');
+  await form.locator('[name="host"]').press('Tab');
+  await expect(fieldError('host')).toHaveText('Host is required');
+  // Focus that moves to a field's own Reset button stays in the field.
+  await form.locator('[name="username"]').fill('bad user');
+  await form.locator('[name="username"]').press('Tab');
+  await expect(button('Reset Username')).toBeFocused();
+  await expect(fieldError('username')).toBeHidden();
+  await button('Reset Username').press('Tab');
+  await expect(fieldError('username')).toHaveText('Invalid username');
+  await form.locator('[name="port"]').fill('0');
+  await form.locator('[name="port"]').blur();
+  await expect(fieldError('port')).toHaveText('Enter a whole number from 1 to 65535');
+  await form.locator('[name="port"]').fill('');
+  await form.locator('[name="port"]').blur();
+  await expect(fieldError('port')).toBeHidden();
+  await reset('Username', 'username');
+  await form.locator('[name="username"]').blur();
+  await expect(fieldError('username')).toBeHidden();
+  // The profile ID takes the configuration's format as focus leaves it, and an empty one takes the suggestion.
+  const profileId = form.locator('#field-profile-id');
+  for (const id of ['bad id', '__proto__']) {
+    await profileId.fill(id);
+    await profileId.press('Tab');
+    await expect(form.locator('#field-profile-id-error')).toHaveText('Invalid profile ID');
+    await expect(profileId).toHaveAttribute('aria-invalid', 'true');
+  }
+  await profileId.fill('');
+  await profileId.blur();
+  await expect(form.locator('#field-profile-id-error')).toBeHidden();
+  await profileId.fill('template');
+  await profileId.blur();
+  await expect(form.locator('#field-profile-id-error')).toBeHidden();
   await form.locator('[name="label"]').fill('Template');
-  await button('Save').click();
+  await other('Save');
   await expect(form).toBeHidden();
   assert.deepEqual((await profiles()).template, { label: 'Template' });
   assert.equal((await state()).connections.length, 1);
@@ -309,7 +402,16 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await form.locator('[name="label"]').fill('Gamma Server');
   await expect(form.locator('#field-profile-id')).toHaveAttribute('placeholder', 'gamma-server');
   await form.locator('[name="host"]').fill('127.0.0.1');
-  await button('Save and Connect').click();
+  // Enter saves and connects. An error shows its section and takes focus there, and Enter then tries again.
+  await section('SSH Options');
+  await form.locator('[name="ssh.ConnectTimeout"]').fill('100000');
+  await section('Connection');
+  await form.locator('[name="host"]').press('Enter');
+  await expect(form.getByRole('tab', { name: /^SSH Options/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(form.locator('[name="ssh.ConnectTimeout"]')).toBeFocused();
+  await expect(fieldError('ssh.ConnectTimeout')).toHaveText('Enter a whole number from 0 to 86400');
+  await form.locator('[name="ssh.ConnectTimeout"]').fill('');
+  await form.locator('[name="ssh.ConnectTimeout"]').press('Enter');
   await expect(form).toBeHidden();
   await waitState(s => s.connections.some(c => c.profileId === 'gamma-server' && c.status === 'connected'), 'gamma connected');
   assert.deepEqual((await profiles())['gamma-server'], { label: 'Gamma Server', host: '127.0.0.1' });
@@ -324,7 +426,7 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   assert.deepEqual((await profiles()).broken, { host: '127.0.0.1', ssh: { Ciphers: 'not-a-supported-cipher' } });
   await button('Cancel').click();
   assert.equal((await state()).connections.length, 2);
-  console.log('New profiles save to the configuration file, incomplete ones included; Save and Connect connects, or reopens the saved profile with the connection error.');
+  console.log('New profiles put Host first, check changed fields as focus leaves them and save to the configuration file, incomplete ones included; Enter saves and connects after showing an error in its section, or reopens the saved profile with the connection error.');
 
   const saved = await readFile(config, 'utf8');
   await application.evaluate(({ ipcMain }) => {
@@ -341,7 +443,7 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   });
   await newProfile();
   await form.locator('[name="host"]').fill('127.0.0.1');
-  await button('Connect').click();
+  await other('Connect');
   await button('Cancel').click();
   await expect(form).toBeHidden();
   await newProfile();
@@ -357,28 +459,61 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await form.locator('[name="host"]').fill('127.0.0.1');
   await port.fill('2');
   await port.press('e');
-  await button('Connect').click();
+  await other('Connect');
   await expect(port).toHaveAttribute('aria-invalid', 'true');
-  // Up and Down, and the buttons beside the field, step it within its range.
-  const portStep = name => form.locator('[data-path="port"]').getByRole('button', { name, exact: true });
+  // Up and Down step it within its range.
   await port.fill('');
   await port.press('ArrowUp');
   await expect(port).toHaveValue('1');
   await port.press('ArrowDown');
   await expect(port).toHaveValue('1');
-  await expect(portStep('Decrease')).toHaveAttribute('aria-disabled', 'true');
-  await portStep('Decrease').click({ force: true });
-  await expect(port).toHaveValue('1');
-  await expect(port).toBeFocused();
-  await portStep('Increase').click();
+  await port.press('ArrowUp');
   await expect(port).toHaveValue('2');
-  await expect(port).toBeFocused();
   await port.fill('');
-  await button('Connect').click();
+  // Connect leaves the profile ID unused.
+  await form.locator('#field-profile-id').fill('bad id');
+  await form.locator('#field-profile-id').blur();
+  await expect(form.locator('#field-profile-id-error')).toHaveText('Invalid profile ID');
+  await other('Connect');
   await expect(form).toBeHidden();
   await waitState(s => s.connections.filter(c => !c.profileId && c.status === 'connected').length === 2, 'second unsaved connection');
   assert.equal(await readFile(config, 'utf8'), saved);
   console.log('A connection request finishing after Cancel leaves the next form open, a number field steps within its range, an incomplete number blocks Connect until cleared, and unsaved connections use the defaults without writing the file.');
+
+  // The command preview copies the command it shows, and offers nothing to copy while it shows an error. In a short
+  // window only the section in view scrolls, with the sections, the preview and the actions in view.
+  const windowSize = await application.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; const size = window.getSize(); window.setSize(800, 500); return size; });
+  await newProfile();
+  await form.locator('[name="host"]').fill('example.invalid');
+  await button('Preview Command').click();
+  const command = form.locator('.command');
+  await expect(command).toContainText('example.invalid');
+  const layout = await form.evaluate(dialog => {
+    const overflow = selector => { const node = dialog.querySelector(selector); return node.scrollHeight - node.clientHeight; };
+    const inside = selector => { const box = dialog.querySelector(selector).getBoundingClientRect(), outer = dialog.getBoundingClientRect(); return box.top >= outer.top && box.bottom <= outer.bottom; };
+    return { dialog: overflow('.form-shell') + dialog.scrollHeight - dialog.clientHeight, nav: overflow('.section-nav'), panels: overflow('.section-panels') > 0, visible: ['.section-nav', '.command-preview', '.dialog-actions'].every(inside) };
+  });
+  assert.deepEqual(layout, { dialog: 0, nav: 0, panels: true, visible: true });
+  await expect(button('Save and Connect')).toBeInViewport();
+  const clipboard = () => application.evaluate(({ clipboard }) => clipboard.readText());
+  await button('Copy Command').click();
+  await expect.poll(clipboard).toBe(await command.textContent());
+  // Copy commits the pending tag on blur without changing the preview inputs or losing the click.
+  await tagField.fill('pending');
+  await expect(tagField).toBeFocused();
+  await expect(chips).toHaveCount(0);
+  await expect(button('Copy Command')).toBeEnabled();
+  await application.evaluate(({ clipboard }) => clipboard.writeText('Before copying with a pending tag'));
+  await button('Copy Command').click();
+  await expect(chips).toHaveText(['pending']);
+  await expect(tagField).toHaveValue('');
+  await expect.poll(clipboard).toBe(await command.textContent());
+  await port.fill('0');
+  await expect(command).toHaveClass(/error/);
+  await expect(button('Copy Command')).toBeHidden();
+  await button('Cancel').click();
+  await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), windowSize);
+  console.log('In a short window only the section in view scrolls. Copy writes a valid preview to the desktop clipboard even when the click commits a pending tag.');
 
   await writeFile(config, 'version: 1\n');
   await api('reloadConfig');

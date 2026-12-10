@@ -44,7 +44,8 @@ await withDirectory('quit', async (directory, cleanup) => {
   await expect(dialog.getByRole('heading')).toHaveText('Quit Bartizan?');
   await expect(dialog.locator('.dialog-context')).toHaveText('2 active connections');
   await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Quit', exact: true })).toHaveClass(/\bdanger\b/);
+  await dialogs.keyboard.press('Enter');
   await expect(dialog).toBeHidden();
   const [first] = (await app.state()).connections;
   await app.api('disconnect', first.id);

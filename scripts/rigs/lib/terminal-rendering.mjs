@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
-import { chooseAppearance, openSettings, closeSettings, showSection } from './settings.mjs';
+import { chooseAppearance, colorMode, openSettings, closeSettings, showSection } from './settings.mjs';
 import { chooseOption } from './harness.mjs';
 
 export async function testTerminalRendering(app, first, second) {
@@ -167,7 +167,7 @@ export async function testTerminalRendering(app, first, second) {
   await page.reload();
   await app.chooseConnection((await state()).terminals.find(t => t.id === first).connectionId);
   await select(first);
-  await expect((await openSettings(page)).getByRole('button', { name: 'Appearance', exact: true })).toHaveAttribute('value', 'light');
+  await expect(colorMode(await openSettings(page), 'light')).toBeChecked();
   await closeSettings(page);
   await select(first);
   await waitBackground('rgb(252, 252, 253)');

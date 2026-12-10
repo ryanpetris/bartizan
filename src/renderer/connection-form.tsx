@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Spec } from '../core/config';
-import type { ProfileDraft, ProfileChanges } from '../shared';
-import { IconButton, Button, NumberField, notNumber, useUnsavedNotice } from './ui';
-import { api, store, render, describeError, report, profileName, activeConnection, focusConnection } from './store';
+import { builtins, profileIdPattern, type ProfileDraft, type ProfileChanges } from '../shared';
+import { Icon, IconButton, Button, NumberField, notNumber, useUnsavedNotice } from './ui';
+import { api, store, render, run, describeError, report, profileName, activeConnection, focusConnection } from './store';
 import { openModal } from './dialogs';
+import { openMenu } from './menu';
 import { ClosedDialog, Field, FormDialog, Sections } from './form-dialog';
 import { FontPicker, bundledTerminalFont } from './fonts';
 import { Select } from './select';
@@ -34,6 +35,8 @@ type Definition = {
   boolean?: boolean;
   methods?: Method[];
   number?: [number, number];
+  /** Whether a number field has buttons that step it. */
+  steps?: boolean;
   unit?: string;
   mono?: boolean;
   /** An empty value is a value of its own, shown with this placeholder. */
@@ -47,7 +50,7 @@ const definitions: Record<string, Definition> = {
   label: {},
   host: { mono: true },
   username: { mono: true, empty: '' },
-  port: { number: [1, 65535] },
+  port: { number: [1, 65535], steps: false },
   'auth.method': { kind: 'choice', choices: ['auto', 'agent', 'key', 'password', 'keyboard-interactive'] },
   'auth.identity_files': { kind: 'list', placeholder: 'Path', browse: true, methods: ['auto', 'key'] },
   'auth.agent': { kind: 'agent', methods: ['auto', 'agent'] },
@@ -61,9 +64,9 @@ const definitions: Record<string, Definition> = {
   'terminal.ligatures': { kind: 'choice', boolean: true },
   'terminal.webgl': { kind: 'choice', boolean: true },
   'terminal.scrollback': { number: [0, 100000], unit: 'lines' },
-  'ssh.ConnectTimeout': { number: [0, 86400], unit: 'seconds' },
-  'ssh.ServerAliveInterval': { number: [0, 86400], unit: 'seconds' },
-  'ssh.ServerAliveCountMax': { number: [0, 1000] },
+  'ssh.ConnectTimeout': { number: [0, 86400], unit: 'seconds', steps: false },
+  'ssh.ServerAliveInterval': { number: [0, 86400], unit: 'seconds', steps: false },
+  'ssh.ServerAliveCountMax': { number: [0, 1000], steps: false },
   'ssh.ForwardAgent': { kind: 'choice', boolean: true },
   'ssh.Compression': { kind: 'choice', boolean: true },
   'ssh.TCPKeepAlive': { kind: 'choice', boolean: true },
@@ -172,7 +175,6 @@ function ItemList({
   placeholder,
   mono = false,
   browse = false,
-  id,
 }: {
   value: Pick<FieldValue, 'items' | 'pending'>;
   onChange(value: Pick<FieldValue, 'items' | 'pending'>): void;
@@ -180,7 +182,6 @@ function ItemList({
   placeholder: string;
   mono?: boolean;
   browse?: boolean;
-  id?: string;
 }) {
   const input = useRef<HTMLInputElement>(null),
     latest = useRef(value);
@@ -213,7 +214,6 @@ function ItemList({
       <div className="item-add">
         <input
           ref={input}
-          id={id}
           className={`input${mono ? ' mono' : ''}`}
           type="text"
           placeholder={placeholder}
@@ -250,6 +250,89 @@ function ItemList({
           </Button>
         )}
       </div>
+    </div>
+  );
+}
+/** Adds trimmed tags that are new without regard to case, keeping each tag's first spelling. */
+function addTags(items: string[], entries: string[]) {
+  const result = [...items];
+  for (const entry of entries.map((text) => text.trim()))
+    if (entry && !result.some((item) => item.toLowerCase() === entry.toLowerCase())) result.push(entry);
+  return result;
+}
+/**
+ * Tags as chips beside the text of the next one. Enter adds the text as a tag, and so does leaving the field; Backspace
+ * in an empty field takes the last tag back into it. Pasted lines become a tag each.
+ */
+function TagEditor({
+  value,
+  onChange,
+  id,
+}: {
+  value: Pick<FieldValue, 'items' | 'pending'>;
+  onChange(value: Pick<FieldValue, 'items' | 'pending'>): void;
+  id: string;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const add = (entries: string[]) => onChange({ items: addTags(value.items, entries), pending: '' });
+  return (
+    <div
+      className="input tag-editor"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) {
+          event.preventDefault();
+          input.current!.focus();
+        }
+      }}
+    >
+      {value.items.map((tag, index) => (
+        <span key={tag} className="tag-chip">
+          <span className="tag-chip-text">{tag}</span>
+          <button
+            type="button"
+            className="tag-chip-remove"
+            tabIndex={-1}
+            aria-label={`Remove ${tag}`}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              onChange({ ...value, items: value.items.filter((_, i) => i !== index) });
+              input.current!.focus();
+            }}
+          >
+            <Icon name="close" />
+          </button>
+        </span>
+      ))}
+      <input
+        ref={input}
+        id={id}
+        type="text"
+        placeholder={value.items.length ? '' : 'Tag'}
+        autoComplete="off"
+        spellCheck={false}
+        value={value.pending}
+        onChange={(e) => onChange({ ...value, pending: e.target.value })}
+        onBlur={() => {
+          if (value.pending.trim()) add([value.pending]);
+        }}
+        onPaste={(e) => {
+          const text = e.clipboardData.getData('text');
+          if (!text.includes('\n')) return;
+          e.preventDefault();
+          // The pasted text replaces the selection, and the text after it joins the last pasted line.
+          const { selectionStart: start, selectionEnd: end } = e.currentTarget;
+          add((value.pending.slice(0, start!) + text + value.pending.slice(end!)).split(/\r?\n/));
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && value.pending.trim()) {
+            e.preventDefault();
+            add([value.pending]);
+          } else if (e.key === 'Backspace' && !value.pending && value.items.length) {
+            e.preventDefault();
+            onChange({ items: value.items.slice(0, -1), pending: value.items.at(-1)! });
+          }
+        }}
+      />
     </div>
   );
 }
@@ -293,7 +376,9 @@ function Control({
     />
   );
   if (!def.kind) {
-    const placeholder = def.empty !== undefined && value.defined ? def.empty : format(path, inherited) || def.empty;
+    // A number shows what it takes without a value of its own: the default's, or the built-in one.
+    const fallback = inherited ?? (def.number ? get(builtins, path) : undefined);
+    const placeholder = def.empty !== undefined && value.defined ? def.empty : format(path, fallback) || def.empty;
     const input = def.number ? (
       <NumberField
         {...validity}
@@ -301,6 +386,7 @@ function Control({
         name={path}
         min={def.number[0]}
         max={def.number[1]}
+        steps={def.steps}
         value={value.text}
         placeholder={placeholder}
         onValue={(text) => update({ text, defined: true })}
@@ -316,6 +402,7 @@ function Control({
         spellCheck={false}
         value={value.text}
         placeholder={placeholder}
+        aria-required={(path === 'host' && inherited === undefined) || undefined}
         onChange={(e) => update({ text: e.target.value, defined: true })}
       />
     );
@@ -432,15 +519,19 @@ function Control({
     </div>
   );
 }
-type FormError = { path?: string; message: string };
+/** An error under the field at `path`, or for the whole form. `blur` marks a field's own check as focus leaves it. */
+type FormError = { path?: string; message: string; blur?: boolean };
 function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: unknown }) {
   const editing = draft.id !== undefined;
   const dialog = useRef<HTMLDialogElement>(null),
     mounted = useRef(true),
-    pending = useRef(false);
+    pending = useRef(false),
+    focusError = useRef(false);
   const [values, setValues] = useState(() =>
     Object.fromEntries(settings.map(([path]) => [path, initial(path, get(draft.spec, path))])),
   );
+  const latestValues = useRef(values);
+  latestValues.current = values;
   const [touched, setTouched] = useState(new Set<string>()),
     [tags, setTags] = useState({ items: draft.tags, pending: '' }),
     [tagsEdited, setTagsEdited] = useState(false);
@@ -449,7 +540,7 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
   const [errors, setErrors] = useState<FormError[]>([]),
     [busy, setBusy] = useState<string>();
   const [previewOpen, setPreviewOpen] = useState(false),
-    [preview, setPreview] = useState({ text: '', error: false });
+    [preview, setPreview] = useState<{ text: string; error: boolean; inputs?: unknown[] }>({ text: '', error: false });
   const [unsavedNotice, hold] = useUnsavedNotice(),
     unsaved = useRef(false);
   const inherited = (path: string) =>
@@ -475,6 +566,7 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
     setValues((previous) => ({ ...previous, [path]: { ...previous[path], ...patch } }));
     setTouched((previous) => new Set([...previous, path]));
   };
+  const tagValues = addTags(tags.items, [tags.pending]);
   function collect(): { changes: Omit<ProfileChanges, 'token'>; errors: FormError[] } {
     const changed: Record<string, unknown> = {},
       reset: string[] = [],
@@ -490,7 +582,6 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
         issues.push({ path, message: (error as Error).message });
       }
     }
-    const tagValues = listValues(tags);
     return {
       changes: {
         values: changed as Spec,
@@ -512,6 +603,7 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
     return id;
   };
   function showErrors(issues: FormError[]) {
+    focusError.current = true;
     setErrors(issues);
     const first = issues.find((issue) => issue.path && relevant(issue.path));
     if (first?.path) {
@@ -519,20 +611,52 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
     }
   }
   useLayoutEffect(() => {
+    if (!focusError.current) return;
+    focusError.current = false;
     const first = errors.find((issue) => issue.path && relevant(issue.path));
     if (first?.path) dialog.current?.ownerDocument.getElementById(first.path === 'id' ? 'field-profile-id' : idFor(first.path))?.focus();
   }, [errors]);
-  function rejected(error: unknown, saving = false) {
-    const { message, fields } = describeError(error);
+  /** The errors a request failed with, each under the field it names. */
+  function fieldIssues(fields: Record<string, string>): FormError[] {
     const byPath = (path: string) =>
       settings.find(([field]) => path === field || path.startsWith(`${field}.`))?.[0] ??
       (path === 'id' && !editing ? 'id' : undefined);
-    const mapped = Object.entries(fields).map(([issue, message]) => {
+    return Object.entries(fields).map(([issue, message]) => {
       const key = issue.replace(/^values\./, ''),
         path = byPath(key);
       return { path, message: path ? message : `${key}: ${message}` };
     });
+  }
+  function rejected(error: unknown, saving = false) {
+    const { message, fields } = describeError(error);
+    const mapped = fieldIssues(fields);
     showErrors(mapped.length ? mapped : [{ message: saving ? `${message}\n${draft.file}` : message }]);
+  }
+  const setFieldError = (path: string, message?: string) =>
+    setErrors((previous) => [
+      ...previous.filter((error) => error.path !== path),
+      ...(message ? [{ path, message, blur: true }] : []),
+    ]);
+  /**
+   * Checks a changed field as focus leaves it, as the form and then the command preview would on submit. The preview's
+   * answer counts only while the field still has the value it checked.
+   */
+  function validate(path: string) {
+    if (!touched.has(path)) return;
+    const value = values[path];
+    try {
+      read(path, value, get(draft.spec, path));
+    } catch (error) {
+      setFieldError(path, (error as Error).message);
+      return;
+    }
+    const settle = (message?: string) => {
+      if (latestValues.current[path] === value) setFieldError(path, message);
+    };
+    void api.profilePreview({ token: draft.token, ...collect().changes }).then(
+      () => settle(),
+      (error) => settle(fieldIssues(describeError(error).fields).find((issue) => issue.path === path)?.message),
+    );
   }
   useLayoutEffect(() => {
     openModal(
@@ -545,21 +669,26 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
       mounted.current = false;
     };
   }, []);
+  // A preview is current, and so can be copied, only while the form has the inputs it was made from.
+  // State events include a fresh defaults object even when only another session has changed.
+  const previewInputs = [values, JSON.stringify(tagValues), touched, JSON.stringify(store.state.defaults)];
+  const previewCurrent = previewInputs.every((input, index) => input === preview.inputs?.[index]);
   useEffect(() => {
     if (!previewOpen) return;
+    const inputs = previewInputs;
     let active = true;
     const timer = setTimeout(() => {
       const { changes, errors } = collect();
       if (errors.length) {
-        setPreview({ text: errors.map((e) => e.message).join('\n'), error: true });
+        setPreview({ text: errors.map((e) => e.message).join('\n'), error: true, inputs });
         return;
       }
       void api.profilePreview({ token: draft.token, ...changes }).then(
         (args) => {
-          if (active) setPreview({ text: formatCommand(args), error: false });
+          if (active) setPreview({ text: formatCommand(args), error: false, inputs });
         },
         (error) => {
-          if (active) setPreview({ text: describeError(error).message, error: true });
+          if (active) setPreview({ text: describeError(error).message, error: true, inputs });
         },
       );
     }, 250);
@@ -567,7 +696,7 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
       active = false;
       clearTimeout(timer);
     };
-  }, [previewOpen, values, tags, touched, store.state.defaults]);
+  }, [previewOpen, ...previewInputs]);
   function closeThen(next: () => void) {
     if (!mounted.current || !dialog.current?.open) return;
     dialog.current.addEventListener('close', next, { once: true });
@@ -634,7 +763,7 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
     retained.status !== 'closed' &&
     (Object.keys(changes.values).length > 0 || changes.reset.length > 0 || invalid.length > 0);
   const general = errors
-    .filter((error) => !error.path || !relevant(error.path))
+    .filter((error) => !error.path || (!error.blur && !relevant(error.path)))
     .map((error) => error.message)
     .join('\n');
   const errorFor = (path: string) => errors.find((error) => error.path === path && relevant(path))?.message;
@@ -646,29 +775,6 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
   }
   const panel = (id: SectionId) => (
     <>
-      {id === 'connection' && !editing && (
-        <Field
-          label="Profile ID"
-          id="field-profile-id"
-          className={errorFor('id') ? 'invalid' : ''}
-          error={errorFor('id')}
-          trailing={<span className="field-reset-space" />}
-        >
-          <input
-            id="field-profile-id"
-            name="profile-id"
-            className="input mono"
-            type="text"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={suggestedId()}
-            value={profileId}
-            onChange={(e) => setProfileId(e.target.value)}
-            aria-invalid={!!errorFor('id') || undefined}
-            aria-describedby={errorFor('id') ? 'field-profile-id-error' : undefined}
-          />
-        </Field>
-      )}
       {settings
         .filter(([, , section]) => section === id)
         .map(([path, label]) => {
@@ -683,6 +789,10 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
               error={error}
               data-path={path}
               hidden={!relevant(path)}
+              required={path === 'host' && inherited(path) === undefined}
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) validate(path);
+              }}
               trailing={
                 <IconButton
                   icon="undo"
@@ -708,18 +818,41 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
         })}
       {id === 'connection' && (
         <Field label="Tags" id="field-tags" trailing={<span className="field-reset-space" />}>
-          <div className="stack">
-            <ItemList
-              id="field-tags"
-              value={tags}
-              label="Add Tag"
-              placeholder="Tag"
-              onChange={(value) => {
-                setTags(value);
-                setTagsEdited(true);
-              }}
-            />
-          </div>
+          <TagEditor
+            id="field-tags"
+            value={tags}
+            onChange={(value) => {
+              setTags(value);
+              setTagsEdited(true);
+            }}
+          />
+        </Field>
+      )}
+      {id === 'connection' && !editing && (
+        <Field
+          label="Profile ID"
+          id="field-profile-id"
+          className={errorFor('id') ? 'invalid' : ''}
+          error={errorFor('id')}
+          trailing={<span className="field-reset-space" />}
+        >
+          <input
+            id="field-profile-id"
+            name="profile-id"
+            className="input mono"
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={suggestedId()}
+            value={profileId}
+            onChange={(e) => setProfileId(e.target.value)}
+            onBlur={() => {
+              const id = profileId.trim();
+              setFieldError('id', !id || profileIdPattern.test(id) ? undefined : 'Invalid profile ID');
+            }}
+            aria-invalid={!!errorFor('id') || undefined}
+            aria-describedby={errorFor('id') ? 'field-profile-id-error' : undefined}
+          />
         </Field>
       )}
     </>
@@ -731,7 +864,7 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
       icon="terminal"
       title={source ? profileName(source) : (draft.id ?? 'New Profile')}
       context={editing ? draft.id : undefined}
-      onSubmit={() => void submit(editing ? 'save' : 'connect')}
+      onSubmit={() => void submit(editing ? 'save' : 'save-connect')}
       onClose={() => {
         shown = undefined;
         render();
@@ -752,19 +885,32 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
           </p>
           <span className="spacer" />
           <Button onClick={() => dialog.current!.close()}>Cancel</Button>
-          {!editing && (
-            <>
-              <Button disabled={!!busy} onClick={() => void submit('save')}>
-                {busy === 'save' ? 'Saving…' : 'Save'}
-              </Button>
-              <Button disabled={!!busy} onClick={() => void submit('save-connect')}>
-                {busy === 'save-connect' ? 'Connecting…' : 'Save and Connect'}
-              </Button>
-            </>
+          {editing ? (
+            <button type="submit" className="button primary" disabled={!!busy}>
+              {busy ? 'Saving…' : 'Save'}
+            </button>
+          ) : (
+            <div className="split-button primary">
+              <button type="submit" className="button primary" disabled={!!busy}>
+                {busy === 'save' ? 'Saving…' : busy ? 'Connecting…' : 'Save and Connect'}
+              </button>
+              <button
+                type="button"
+                className="button primary split-more"
+                aria-label="More Actions"
+                aria-haspopup="menu"
+                disabled={!!busy}
+                onClick={(event) =>
+                  openMenu(event.currentTarget, [
+                    { label: 'Save', action: () => void submit('save') },
+                    { label: 'Connect', action: () => void submit('connect') },
+                  ])
+                }
+              >
+                <Icon name="down" />
+              </button>
+            </div>
           )}
-          <button type="submit" className="button primary" disabled={!!busy}>
-            {editing ? (busy === 'save' ? 'Saving…' : 'Save') : busy === 'connect' ? 'Connecting…' : 'Connect'}
-          </button>
         </>
       }
     >
@@ -790,6 +936,14 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
         <pre className={`command mono${preview.error ? ' error' : ''}`} tabIndex={0} aria-label="Command">
           {preview.text}
         </pre>
+        <IconButton
+          icon="clipboard"
+          label="Copy Command"
+          className="command-copy"
+          hidden={preview.error || !preview.text}
+          disabled={!previewCurrent}
+          onClick={() => void run('clipboard', api.copy(preview.text))}
+        />
       </section>
       <div className="form-notice" hidden={!reconnectNotice}>
         <p role="status">Changes will apply when you reconnect.</p>

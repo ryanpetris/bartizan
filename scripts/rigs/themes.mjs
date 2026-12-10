@@ -69,7 +69,7 @@ await withDirectory('themes', async (directory, cleanup) => {
     for (const selector of keptSelectors) await page.locator(selector).evaluate(node => { node.rigKept = true; });
     const dialog = await openSettings(page);
     if (id === 'tabs') {
-      await dialog.getByRole('radio', { checked: true }).focus();
+      await dialog.getByRole('radiogroup', { name: 'Theme', exact: true }).getByRole('radio', { checked: true }).focus();
       await dialog.page().keyboard.press('ArrowRight');
       await expect(dialog.getByRole('radio', { name: theme.name, exact: true })).toBeFocused();
     } else await dialog.getByRole('radio', { name: theme.name, exact: true }).click();
@@ -169,12 +169,12 @@ await withDirectory('themes', async (directory, cleanup) => {
       await expect(tip).toHaveText('Settings');
       tipLooks[mode] = await tips.evaluate(() => {
         const style = getComputedStyle(document.querySelector('.tooltip')), probe = document.body.appendChild(document.createElement('div'));
-        probe.style.background = 'var(--bg-dialog)';
-        const dialog = getComputedStyle(probe).backgroundColor;
+        probe.style.background = 'var(--bg-menu)';
+        const menu = getComputedStyle(probe).backgroundColor;
         probe.remove();
-        return { radius: style.borderRadius, font: style.fontFamily, background: style.backgroundColor, dialog };
+        return { radius: style.borderRadius, font: style.fontFamily, background: style.backgroundColor, menu };
       });
-      assert.equal(tipLooks[mode].background, tipLooks[mode].dialog, `${id}: ${mode} tooltip background`);
+      assert.equal(tipLooks[mode].background, tipLooks[mode].menu, `${id}: ${mode} tooltip background`);
       await expect.poll(async () => (await tooltipView()).visible).toBe(true);
       const control = await box(settingsControl), shown = await tooltipView();
       assert.ok((shown.x >= control.right - 1 || shown.x + shown.width <= control.x + 1 || shown.y >= control.bottom - 1 || shown.y + shown.height <= control.y + 1), `${id}: the tooltip keeps clear of its control`);
@@ -394,6 +394,24 @@ await withDirectory('themes', async (directory, cleanup) => {
       console.log('Notifications fit at 800×500 and survive Settings for longer than their timeout.');
     }
     if (id === 'console') {
+      // A wide window shows New Connection and, wider still, the connection's tools as words in place of their icons.
+      await chip.click();
+      await page.locator(`[data-kind="terminal"][data-id="${terminal}"]`).click();
+      await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1450, 820));
+      await page.waitForFunction(() => innerWidth === 1450);
+      for (const [name, word] of [['New Connection', 'New Connection'], ['Add Fixture', 'Add'], ['Disconnect Fixture', 'Disconnect']]) {
+        const control = page.getByRole('button', { name, exact: true });
+        await expect(control.getByText(word, { exact: true })).toBeVisible();
+        await settingsControl.hover();
+        await expect(tip).toHaveText('Settings');
+        await control.hover();
+        await expect(tip).toHaveCount(0);
+        assert.ok((await box(control)).width > 28, `Console's ${name} is wider than an icon`);
+      }
+      await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1250, 820));
+      await page.waitForFunction(() => innerWidth === 1250 && innerHeight === 820);
+      await page.getByRole('button', { name: 'Add Fixture', exact: true }).hover();
+      await expect(tip).toHaveText('Add');
       // A dialog keeps clear of the lines below the view: the windows line and the status line, or at home the status line.
       for (const place of ['connection', 'home']) {
         if (place === 'home') await home.click();

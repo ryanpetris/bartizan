@@ -87,7 +87,8 @@
     --bg-header: #0b0f0d;
     --bg-toolbar: #0b0f0d;
     --bg-page: #0b0f0d;
-    --bg-dialog: #0e1411;
+    --bg-dialog: #101713;
+    --bg-menu: #141d18;
     --text: #b9c9be;
     --text-strong: #e8f5ec;
     --text-muted: #8a9c90;
@@ -156,10 +157,11 @@
 
   /* Controls */
   .button { height: 26px; padding: 0 12px; }
-  .button.primary { font-weight: 700; }
+  .button:is(.primary, .danger) { font-weight: 700; }
   .button:focus-visible, .icon-button:focus-visible { outline-offset: 0; }
   .icon-button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
   .icon-button[aria-pressed="true"]:not(.row-mute):focus-visible, .button.primary:focus-visible { outline-offset: -4px; outline-color: var(--on-accent); }
+  .button.danger:focus-visible { outline-offset: -4px; outline-color: var(--on-danger); }
   .icon-button:disabled { opacity: 0.55; }
   .input { height: 26px; padding: 0 8px; }
   .input:focus { box-shadow: 0 0 0 1px var(--focus); }
@@ -178,7 +180,12 @@
   input[type="checkbox"]::before { width: 8px; height: 8px; }
   .field-body > input[type="checkbox"] { margin-top: 6px; }
   .number-step { width: 26px; border-left-color: var(--border-control); }
-  .number-field > .input { padding-right: 56px; }
+  .number-field:has(.number-steps) > .input { padding-right: 56px; }
+  .secret-field > .input { padding-right: 28px; }
+  .secret-field > .secret-toggle { width: 22px; height: 22px; }
+  .tag-editor { height: auto; min-height: 26px; padding: 1px; }
+  .tag-editor:focus-within { box-shadow: 0 0 0 1px var(--focus); }
+  .tag-chip { border-radius: 0; }
   progress { height: 2px; }
   .status-dot { width: 7px; height: 7px; }
   .status-dot[data-status="closed"] { box-shadow: inset 0 0 0 1px var(--text-faint); }
@@ -334,12 +341,12 @@
   @media (min-width: 961px) {
     .console-new > .icon-button { width: auto; padding: 0 1ch; }
     .console-new > .icon-button .icon { display: none; }
-    .console-new > .icon-button::after { content: attr(title) / ""; }
+    .console-new > .icon-button .icon-button-label { display: inline; }
   }
   @media (min-width: 1400px) {
     .connection-tools > .icon-button { width: auto; padding: 0 1ch; }
     .connection-tools > .icon-button .icon { display: none; }
-    .connection-tools > .icon-button::after { content: attr(title) / ""; }
+    .connection-tools > .icon-button .icon-button-label { display: inline; }
   }
 
   /* Main */
@@ -458,6 +465,14 @@
   .error-row { padding: 6px 16px; }
   .theme-option { gap: 5px; padding: 6px 6px 5px; font-size: 11px; font-weight: 400; }
   .theme-option[aria-checked="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent-text); font-weight: 700; }
+  /* A switch is square, and the chosen segment is in inverse video. */
+  input[type="checkbox"].switch { width: 30px; height: 16px; border-radius: 0; }
+  input[type="checkbox"].switch::before { width: 10px; height: 10px; border-radius: 0; }
+  .field-body > input[type="checkbox"].switch { margin-top: 5px; }
+  .segmented { padding: 0; gap: 0; }
+  .segmented > button { height: 24px; border-radius: 0; font-weight: 400; }
+  .segmented > button[aria-checked="true"] { background: var(--accent); box-shadow: none; color: var(--on-accent); font-weight: 700; }
+  .segmented > button[aria-checked="true"]:focus-visible { outline-color: var(--on-accent); outline-offset: -3px; }
   .font-sample { margin-top: 10px; padding: 8px 10px; }
 }
 

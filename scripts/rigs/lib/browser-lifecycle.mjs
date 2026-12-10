@@ -61,13 +61,13 @@ export async function testTransportDiagnostics(app, serverPid) {
   const peers = (await children(serverPid)).filter(pid => !before.has(pid));
   assert.equal(peers.length, 1);
   const terminal = (await state()).terminals.find(t => t.connectionId === id).id;
-  await page.evaluate(terminal => {
+  await page.evaluate(({ terminal, id }) => {
     window.rigDiagnostics = []; window.rigTerminal = '';
     window.rigDiagnosticsOff = window.bartizan.onEvent(event => {
-      if (event.type === 'errors') window.rigDiagnostics = event.log.history.filter(entry => entry.source === 'ssh').map(entry => entry.message);
+      if (event.type === 'errors') window.rigDiagnostics = event.log.history.filter(entry => entry.source === 'ssh' && entry.connectionId === id).map(entry => entry.message);
       if (event.type === 'data' && event.id === terminal) window.rigTerminal += event.data;
     });
-  }, terminal);
+  }, { terminal, id });
   const { createServer } = await import('node:net');
   const listener = createServer();
   await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));

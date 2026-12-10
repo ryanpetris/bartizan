@@ -161,6 +161,7 @@ export function NewConnectionButton() {
   return (
     <IconButton
       icon="plus"
+      responsiveLabel
       label="New Connection"
       aria-current={store.selection?.kind === 'connect' ? 'page' : undefined}
       onClick={showConnect}

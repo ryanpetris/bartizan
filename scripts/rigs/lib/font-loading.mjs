@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { showSection } from './settings.mjs';
+import { colorMode, showSection } from './settings.mjs';
 import { chooseOption, optionOf, selectList } from './harness.mjs';
 
 /** Exercises the font worker while other settings save, with font access held until the rig releases it. */
@@ -39,11 +39,11 @@ export async function checkFontLoading(page, dialogs) {
   await expect(font).toBeDisabled();
   await expect(dialog.getByRole('textbox', { name: 'Terminal Font Family', exact: true, includeHidden: true })).toBeDisabled();
   await showSection(dialog, 'Appearance');
-  await chooseOption(dialog.locator('#settings-appearance'), 'light');
+  await colorMode(dialog, 'light').click();
   await expect(page.locator('html')).toHaveAttribute('data-appearance', 'light');
   await close();
   await open();
-  await expect(dialog.locator('#settings-appearance')).toHaveAttribute('value', 'light');
+  await expect(colorMode(dialog, 'light')).toBeChecked();
   await expect(ui).toBeDisabled();
   await page.evaluate(() => window.releaseRigFonts());
   await expect(ui).toBeEnabled();
@@ -89,7 +89,7 @@ export async function checkFontLoading(page, dialogs) {
   await expect.poll(() => page.evaluate(() => window.rigFontQueries)).toBe(1);
   await chooseOption(font, 'JetBrains Mono');
   await showSection(dialog, 'Appearance');
-  await chooseOption(dialog.locator('#settings-appearance'), 'dark');
+  await colorMode(dialog, 'dark').click();
   await close();
   console.log('Settings remain editable and save while fonts load; the worker enables and filters the font choices.');
 }

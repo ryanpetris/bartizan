@@ -8,10 +8,113 @@ import { get } from 'node:http';
 import { WebSocket } from 'ws';
 import electron from 'electron';
 import { tabToResults } from './lib/profile-launch.mjs';
-import { withDirectory, startSshd, sshProfile, waitFor } from './lib/harness.mjs';
+import { withDirectory, startSshd, sshProfile, waitFor, chooseOption } from './lib/harness.mjs';
 import { checkFontLoading } from './lib/font-loading.mjs';
 import { checkTerminalPaste, largePaste, pasteIntoTerminal } from './lib/terminal-input.mjs';
 import { checkWebAssets } from './lib/web-assets.mjs';
+
+async function checkDelayedProfilePreviews(page) {
+  await page.locator('.connect').getByRole('button', { name: 'New Profile', exact: true }).click();
+  const form = page.locator('#connection-dialog');
+  const button = name => form.getByRole('button', { name, exact: true });
+  const field = name => form.locator(`[name="${name}"]`);
+  const fieldError = path => form.locator(`[data-path="${path}"] .field-error`);
+  const command = form.locator('.command'), copy = button('Copy Command');
+  const rig = await page.evaluateHandle(() => {
+    const api = window.bartizan;
+    const original = { profilePreview: api.profilePreview, copy: api.copy };
+    const rig = { hold: false, held: [], copied: undefined, restore: () => { Object.assign(api, original); } };
+    api.profilePreview = input => {
+      const response = original.profilePreview(input);
+      if (!rig.hold) return response;
+      const { promise, resolve, reject } = Promise.withResolvers();
+      const delivery = response.then(args => () => resolve(args), error => () => reject(error));
+      rig.held.push({ values: input.values, deliver: async () => (await delivery)() });
+      return promise;
+    };
+    api.copy = async text => { rig.copied = text; };
+    return rig;
+  });
+  const hold = active => rig.evaluate((rig, active) => { rig.hold = active; }, active);
+  const held = () => rig.evaluate(rig => rig.held.map(preview => preview.values));
+  const answer = (index = 0) => rig.evaluate(async ({ held }, index) => {
+    // Settling the form's promise queues its response handler before the render frames.
+    await held.splice(index, 1)[0].deliver();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, index);
+
+  await field('host').fill('example.invalid');
+  await button('Preview Command').click();
+  await expect(command).toContainText('example.invalid');
+  await expect(copy).toBeEnabled();
+  await hold(true);
+  // Reloading the same defaults sends fresh state while the displayed command stays copyable.
+  await page.evaluate(async () => {
+    await window.bartizan.reloadConfig();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await expect(copy).toBeEnabled();
+  await field('host').fill('first.invalid');
+  await expect(copy).toBeDisabled();
+  await expect.poll(held).toEqual([{ host: 'first.invalid' }]);
+  await field('host').fill('second.invalid');
+  await expect.poll(held).toEqual([{ host: 'first.invalid' }, { host: 'second.invalid' }]);
+  await expect(command).toContainText('example.invalid');
+  await expect(copy).toBeDisabled();
+  await answer(1);
+  await expect(command).toContainText('second.invalid');
+  await expect(copy).toBeEnabled();
+  const latestCommand = await command.textContent();
+  await answer();
+  await expect(command).toHaveText(latestCommand);
+  await expect(copy).toBeEnabled();
+  await hold(false);
+  await copy.click();
+  await expect.poll(() => rig.evaluate(rig => rig.copied)).toBe(latestCommand);
+  await button('Preview Command').click();
+
+  // A late blur result neither clears a newer error nor changes focus.
+  await hold(true);
+  await field('port').fill('22');
+  await field('port').blur();
+  await expect.poll(held).toEqual([{ host: 'second.invalid', port: 22 }]);
+  await field('port').fill('70000');
+  await field('label').focus();
+  await expect(fieldError('port')).toHaveText('Enter a whole number from 1 to 65535');
+  await answer();
+  await expect(fieldError('port')).toHaveText('Enter a whole number from 1 to 65535');
+  await expect(field('label')).toBeFocused();
+  await field('port').fill('');
+  await field('port').blur();
+  await expect.poll(held).toEqual([{ host: 'second.invalid' }]);
+  await answer();
+  await expect(fieldError('port')).toBeHidden();
+  await hold(false);
+
+  // An error belongs to its field even when another method hides the field before the check returns.
+  await form.getByRole('tab', { name: /^Authentication/ }).click();
+  await chooseOption(button('Method'), 'agent');
+  await chooseOption(button('Agent'), 'path');
+  const agentPath = form.getByRole('textbox', { name: 'Agent Socket Path', exact: true });
+  await expect(agentPath).toBeFocused();
+  await hold(true);
+  await agentPath.fill('$SSH_AUTH_SOCK');
+  await agentPath.blur();
+  await expect.poll(held).toEqual([{ host: 'second.invalid', auth: { method: 'agent', agent: '$SSH_AUTH_SOCK' } }]);
+  await hold(false);
+  await chooseOption(button('Method'), 'password');
+  await expect(form.locator('[data-path="auth.agent"]')).toBeHidden();
+  await answer();
+  await expect(form.locator('.form-error')).toBeHidden();
+  await chooseOption(button('Method'), 'agent');
+  await expect(fieldError('auth.agent')).toHaveText('Use a literal path');
+  await expect(form.locator('.form-error')).toBeHidden();
+  await button('Cancel').click();
+  await expect(form).toBeHidden();
+  await rig.evaluate(rig => rig.restore());
+  await rig.dispose();
+  console.log('Late command previews leave Copy on the latest command. Late blur checks keep newer errors, leave focus alone, and stay with their fields.');
+}
 
 for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`, async (directory, cleanup) => {
   const executable = runtime === 'node' ? process.execPath : process.env.BARTIZAN_EXECUTABLE ?? electron;
@@ -46,6 +149,18 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto(url);
   await checkFontLoading(page, page);
+  const desktopSize = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const colorMode = page.getByRole('radiogroup', { name: 'Color Mode' });
+  await expect(colorMode).toBeVisible();
+  const panels = page.locator('#settings-dialog .section-panels');
+  assert.ok(await panels.evaluate(node => node.scrollWidth <= node.clientWidth), 'Settings fits without horizontal scrolling');
+  for (const option of await colorMode.getByRole('radio').all()) {
+    assert.ok(await option.evaluate(node => node.scrollWidth <= node.clientWidth), 'The full mode label fits in a narrow window');
+  }
+  await page.locator('#settings-dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  await page.setViewportSize(desktopSize);
   // Connect is a page of the browser build too, marking New Connection as the place in view.
   const start = page.getByRole('button', { name: 'New Connection', exact: true });
   await start.click();
@@ -95,8 +210,9 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
     try { await window.bartizan.copy('Browser clipboard fallback'); }
     finally { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard }); }
   });
-  // Choosing a profile in Connect connects it, and its terminal takes focus.
   await start.click();
+  if (runtime === 'node') await checkDelayedProfilePreviews(page);
+  // Choosing a profile in Connect connects it, and its terminal takes focus.
   await page.locator('.connect .profile-row[data-id="fixture"] .profile-item').click();
   await page.waitForFunction(() => window.rigState?.terminals[0]?.status === 'connected');
   const connection = await page.evaluate(() => window.rigState.connections[0].id);

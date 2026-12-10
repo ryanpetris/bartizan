@@ -1,7 +1,6 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { openSettings, closeSettings, chooseAppearance } from './settings.mjs';
-import { chooseOption } from './harness.mjs';
+import { openSettings, closeSettings, chooseAppearance, colorMode } from './settings.mjs';
 
 export async function testBrowserInteractions(app, httpPort, first) {
   const { application, page, state, api } = app;
@@ -80,7 +79,7 @@ export async function testBrowserInteractions(app, httpPort, first) {
       return shown.length === 2 && shown[0].url.startsWith('http:') && modal.url === 'about:blank' && modal.focused
         && modal.x === 0 && modal.y === top && modal.width === content.width && modal.height === content.height - top;
     }, 'Settings draws over the page from the foot of the title bar').toBe(true);
-    await expect(settings.getByRole('button', { name: 'Appearance', exact: true })).toBeFocused();
+    await expect(settings.getByRole('radiogroup', { name: 'Color Mode', exact: true }).getByRole('radio', { checked: true })).toBeFocused();
     if (mode === 'dark') {
       // The application page takes native focus when the window is activated or its title bar clicked, and hands it back.
       await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.focus());
@@ -103,7 +102,7 @@ export async function testBrowserInteractions(app, httpPort, first) {
         return modal.url === 'about:blank' && modal.y === top && modal.width === content.width && modal.height === content.height - top;
       }).toBe(true);
     }
-    await chooseOption(settings.getByRole('button', { name: 'Appearance', exact: true }), mode);
+    await colorMode(settings, mode).click();
     await expect.poll(async () => (await state()).settings.appearance).toBe(mode);
     await closeSettings(page);
     await expect.poll(pageViews).toBe(1);

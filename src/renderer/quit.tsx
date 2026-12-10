@@ -45,7 +45,7 @@ export function Quit() {
         </header>
         <footer className="dialog-actions">
           <Button onClick={() => dialog!.close()}>Cancel</Button>
-          <Button className="primary" onClick={() => api.quit()}>
+          <Button className="danger" onClick={() => api.quit()}>
             Quit
           </Button>
         </footer>

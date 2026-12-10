@@ -25,7 +25,7 @@ await withDirectory('dismiss', async (directory, cleanup) => {
   // A click on the backdrop dismisses a dialog, and focus returns to where it was; a press inside that is released outside does not.
   await settingsButton.click();
   await expect(settings).toBeVisible();
-  const appearance = settings.getByRole('button', { name: 'Appearance', exact: true });
+  const interfaceFont = settings.getByRole('button', { name: 'Interface Font', exact: true });
   const box = await settings.locator('#settings-title').boundingBox();
   await dialogs.mouse.move(box.x + 10, box.y + box.height / 2);
   await dialogs.mouse.down();
@@ -40,8 +40,8 @@ await withDirectory('dismiss', async (directory, cleanup) => {
   // A click on the backdrop that closes a select's list leaves the dialog open: the popup overlay covers the dialog's
   // overlay while the list is open, so the click reaches the popup overlay alone.
   await settingsButton.click();
-  await appearance.click();
-  const list = await selectList(appearance);
+  await interfaceFont.click();
+  const list = await selectList(interfaceFont);
   await expect(list).toBeVisible();
   await list.page().mouse.click(8, 8);
   await expect(list).toHaveCount(0);
@@ -83,21 +83,31 @@ await withDirectory('dismiss', async (directory, cleanup) => {
   console.log('The connection form closes from the backdrop without changes, holds with a passing notice while it has them, and Escape still closes it.');
 
   // An authentication prompt is cancelled from the backdrop, as Escape does, unless something has been typed.
+  // Its answer is hidden until shown, and hidden again on the next prompt.
+  const passphrase = prompt.locator('#auth-response');
   await api('connect', { profileId: 'fixture' });
   await expect(prompt).toBeVisible();
+  await expect(passphrase).toHaveAttribute('type', 'password');
+  await prompt.getByRole('button', { name: 'Show Passphrase', exact: true }).click();
+  await expect(passphrase).toHaveAttribute('type', 'text');
+  await expect(passphrase).toBeFocused();
   await backdrop();
   await expect(prompt).toBeHidden();
   await waitState(s => s.connections[0]?.status === 'closed', 'the cancelled connection');
   await api('connect', { profileId: 'fixture' });
   await expect(prompt).toBeVisible();
-  const passphrase = prompt.locator('#auth-response');
+  await expect(passphrase).toHaveAttribute('type', 'password');
   await passphrase.fill('rig-passphrase');
+  await prompt.getByRole('button', { name: 'Show Passphrase', exact: true }).click();
+  await expect(passphrase).toHaveValue('rig-passphrase');
+  await prompt.getByRole('button', { name: 'Hide Passphrase', exact: true }).click();
+  await expect(passphrase).toHaveAttribute('type', 'password');
   await backdrop();
   await expect(prompt.locator('.unsaved-notice')).toHaveText('Unsaved changes');
   await expect(prompt).toBeVisible();
   await passphrase.press('Enter');
   await waitState(s => s.connections[0]?.status === 'connected', 'the connection');
-  console.log('A backdrop click cancels an untouched authentication prompt and holds one with a typed answer.');
+  console.log('A backdrop click cancels an untouched authentication prompt and holds one with a typed answer; Show reveals the answer in its field until the next prompt.');
 
   // Only the top dialog of a stack is dismissed.
   await settingsButton.click();

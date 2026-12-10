@@ -262,7 +262,9 @@ await withDirectory('connect', async (directory, cleanup) => {
   const form = dialogs.locator('#connection-dialog');
   await expect(form.locator('#connection-title')).toHaveText('New Profile');
   await form.locator('#field-host').fill('[::1]');
-  await form.getByRole('button', { name: 'Connect', exact: true }).click();
+  await form.getByRole('button', { name: 'More Actions', exact: true }).click();
+  await app.menu.shown();
+  await app.menu.choose('Connect');
   await verify('::1', undefined, undefined);
   await api('connect', { host: '[::1]' });
   await verify('::1', undefined, undefined, { choose: true });

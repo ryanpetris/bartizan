@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, statSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
-import { configurationFile, ensureConfiguration, builtins, loadCatalog, merge, resolveSpec, specSchema, redactSpec, readSecret, secretSchema } from '../src/core/config';
+import { configurationFile, ensureConfiguration, loadCatalog, merge, resolveSpec, specSchema, redactSpec, readSecret, secretSchema } from '../src/core/config';
 import { sshArgs, preflight } from '../src/core/ssh';
+import { builtins } from '../src/shared';
 
 test('defaults, profile overrides and cleared lists', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-test-'));

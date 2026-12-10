@@ -3,7 +3,7 @@ import type RFB from '@novnc/novnc';
 import type { Credentials } from '@novnc/novnc';
 import { normalizeHost, type VncSession } from '../shared';
 import { api, store, render, run, report, connectionOf, describeError, dialogOpen, onFocusRequest, openVnc, vncName } from './store';
-import { Button, Icon, IconButton, NumberField, useUnsavedNotice } from './ui';
+import { Button, Icon, IconButton, NumberField, SecretInput, useUnsavedNotice } from './ui';
 import { openModal } from './dialogs';
 import { openMenu } from './menu';
 import { Select } from './select';
@@ -825,15 +825,19 @@ function PromptDialog({ vnc, viewer }: { vnc: VncSession; viewer: Viewer }) {
         {types.map((type) => (
           <div key={type} className="stack-field">
             <label htmlFor={`vnc-auth-${type}`}>{fields[type]}</label>
-            <input
-              id={`vnc-auth-${type}`}
-              name={type}
-              type={type === 'password' ? 'password' : 'text'}
-              className="input"
-              autoComplete="off"
-              spellCheck={false}
-              maxLength={4096}
-            />
+            {type === 'password' ? (
+              <SecretInput id="vnc-auth-password" name={type} label={fields[type]} maxLength={4096} />
+            ) : (
+              <input
+                id={`vnc-auth-${type}`}
+                name={type}
+                type="text"
+                className="input"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={4096}
+              />
+            )}
           </div>
         ))}
         <footer className="dialog-actions">
