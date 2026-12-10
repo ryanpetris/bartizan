@@ -5,6 +5,7 @@ import { store } from '../store';
 import { rail } from './rail';
 import { tabs } from './tabs';
 import { consoleTheme } from './console';
+import './navigation.css';
 
 /**
  * What the renderer adds to a theme's manifest. `Chrome` draws the window around the selected view: its elements are

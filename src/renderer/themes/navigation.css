@@ -1,0 +1,21 @@
+.terminal-bell {
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warn-text);
+  pointer-events: none;
+}
+:is(.connection-titles, .items-menu) > .terminal-bell { position: absolute; top: 2px; right: 2px; }
+.items-menu:has(> .terminal-bell) { position: relative; }
+:root[data-theme="console"] .console-windows .nav-item > .terminal-bell { order: 1; }
+:root:not([data-theme="console"]) .nav-item > .terminal-bell {
+  position: absolute;
+  top: 5px;
+  left: 22px;
+  box-shadow: 0 0 0 1px var(--bg-panel);
+}
+.tooltip-shortcut { font: inherit; white-space: nowrap; }
+.tooltip-text + .tooltip-shortcut { color: var(--text-muted); }
+.tooltip:has(.tooltip-shortcut) { display: flex; align-items: baseline; gap: 8px; }

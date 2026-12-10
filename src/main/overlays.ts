@@ -1,11 +1,9 @@
 import { WebContentsView, type BrowserWindow, type BrowserWindowConstructorOptions, type WindowOpenHandlerResponse } from 'electron';
 import { overlayNames, type Bounds, type OverlayName } from '../shared';
 
-const frameName = (name: OverlayName) => `overlay-${name}`;
-
 /**
  * Transparent views inside the application window, above the page views, for interface that floats over a page, and for
- * dialogs, which the modal overlay holds. The application renderer opens each one as a named blank child window, which
+ * dialogs, which the modal overlay holds. The application renderer opens each one as a blank child window, which
  * shares its process, and draws into that document itself; an overlay has no preload and takes no part in IPC.
  */
 export class Overlays {
@@ -35,9 +33,9 @@ export class Overlays {
   }
 
   /** Answers the application renderer's `window.open`: a blank overlay that is not open yet becomes a view, and anything else is denied. */
-  open = ({ url, frameName: frame }: { url: string; frameName: string }): WindowOpenHandlerResponse => {
-    const name = overlayNames.find(candidate => frameName(candidate) === frame);
-    if (!name || url !== 'about:blank' || this.views.has(name)) return { action: 'deny' };
+  open = ({ url, frameName, features }: { url: string; frameName: string; features: string }): WindowOpenHandlerResponse => {
+    const name = overlayNames.find(candidate => `overlay-${candidate}` === features);
+    if (!name || url !== 'about:blank' || frameName || this.views.has(name)) return { action: 'deny' };
     return {
       action: 'allow',
       createWindow: options => {

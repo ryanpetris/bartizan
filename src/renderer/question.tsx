@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type MouseEvent } from 'react';
 import type { Question } from '../shared';
-import { api, render, focusView } from './store';
+import { api, render } from './store';
 import { Button, Icon } from './ui';
 import { openModal } from './dialogs';
 import { dismissPopups } from './popup';
@@ -49,7 +49,7 @@ function QuestionDialog({ entry }: { entry: Asked }) {
     dialog.current!.ownerDocument.defaultView!.requestAnimationFrame(() => {
       opened.current = Date.now();
     });
-    openModal(dialog.current!, dialog.current!.querySelector<HTMLElement>(kind === 'leave' ? '.primary' : 'button')!);
+    openModal(dialog.current!, dialog.current!.querySelector<HTMLElement>(kind === 'leave' ? '.primary' : 'button')!, undefined, entry.question.page);
   }, []);
   useLayoutEffect(() => {
     if (entry.withdrawn) dialog.current?.close();
@@ -76,8 +76,6 @@ function QuestionDialog({ entry }: { entry: Asked }) {
         if (!entry.withdrawn) api.answerQuestion(id, proceeded.current);
         asked.shift();
         render();
-        // A page that had the keyboard takes it back, unless another dialog is open.
-        if (entry.question.page) focusView();
       }}
     >
       <div className="dialog-form">

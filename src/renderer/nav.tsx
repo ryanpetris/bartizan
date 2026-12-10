@@ -1,6 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useRef, type CSSProperties, type DragEvent, type HTMLAttributes, type ReactNode, type SyntheticEvent } from 'react';
 import { browserSessionName, pageAddress, type BrowserAction, type Connection, type Workspace, type BrowserTab, type TerminalSession, type VncSession } from '../shared';
-import { Icon, IconButton, colorStyle, distinctLabels, moveFocus, type IconName } from './ui';
+import { Icon, IconButton, colorStyle, distinctLabels, moveFocus, keyHint, pageHint, type IconName } from './ui';
 import {
   api,
   store,
@@ -10,6 +10,8 @@ import {
   activateTab,
   activeTab,
   groups,
+  currentConnection,
+  itemOrdinals,
   connectionOf,
   terminalName,
   sessionColor,
@@ -44,10 +46,13 @@ import { openDetails } from './details';
 import { Identicon, destinationSeed } from './identicon';
 import { disconnect } from './disconnect';
 import { pageName } from './chrome';
+import { connectionNeedsAttention, terminalBellLabel, terminalNeedsAttention } from './terminal-attention';
 
 const actionsStyle = (count: number) => ({ '--actions': count }) as CSSProperties;
 /** Whether rows show their labels as their titles, for a theme that lays the rows out without their labels in sight. */
 export const LabelTitles = createContext(false);
+export const ConsoleOrdinals = createContext<ReadonlyMap<string, number> | undefined>(undefined);
+const bell = <span className="terminal-bell" aria-hidden="true" />;
 /** The unit being dragged, and the unit marked where it would land with the key it would land before. */
 let dragged: { scope: string; key: string; element: HTMLElement } | undefined;
 let marked: { element: HTMLElement; before?: string } | undefined;
@@ -155,6 +160,7 @@ function Row({
   className = '',
   outer = {},
   tooltip,
+  attention,
   ...props
 }: {
   draggable?: boolean;
@@ -175,6 +181,7 @@ function Row({
   outer?: React.HTMLAttributes<HTMLElement>;
   /** The tooltip, where the theme shows the label; a theme that leaves the label out of sight shows it as the tooltip. */
   tooltip?: string;
+  attention?: boolean;
   'aria-description'?: string;
   'data-status'?: string;
   'data-failed'?: string;
@@ -182,6 +189,7 @@ function Row({
   'data-workspace'?: string;
 }) {
   const titled = useContext(LabelTitles);
+  const ordinal = useContext(ConsoleOrdinals)?.get(`${kind}:${id}`);
   return (
     <Tag
       className={`row ${current ? 'current' : ''} ${persistent ? 'has-persistent' : ''} ${actions.some(Boolean) ? 'has-actions' : ''} ${className}`.replace(/\s+/g, ' ').trim()}
@@ -195,6 +203,8 @@ function Row({
         data-kind={kind}
         data-id={id}
         aria-current={current}
+        aria-keyshortcuts={ordinal === undefined ? undefined : `Control+Alt+${ordinal}`}
+        aria-description={attention ? terminalBellLabel : undefined}
         onClick={onSelect}
         // A middle press neither focuses the row nor starts scrolling, and its click closes a row that closes.
         onMouseDown={(event) => event.button === 1 && event.preventDefault()}
@@ -207,28 +217,36 @@ function Row({
         {...props}
       >
         <span className="nav-icon">{icon}</span>
-        <span className="nav-label">{label}</span>
+        <span className="nav-label" data-number={ordinal}>{label}</span>
         <span className="nav-meta">{meta}</span>
+        {attention && bell}
       </button>
       <span className="row-actions">{actions}</span>
     </Tag>
   );
 }
 const closeTerminal = (terminal: TerminalSession) => void run('session', api.closeTerminal(terminal.id), terminal.connectionId);
+function closeTerminalHint(id: string) {
+  // A host browser can close its own window before the page sees this shortcut.
+  const selection = store.selection;
+  return store.state.capabilities.embeddedBrowser && selection?.kind === 'terminal' && selection.id === id ? keyHint('Ctrl+Shift+W') : undefined;
+}
 /** Whether a terminal or VNC tab has closed while its connection stays connected, so that it can reconnect. */
 const reconnectable = (item: TerminalSession | VncSession) =>
   ('host' in item ? item : terminalState(item)).status === 'closed' &&
   connectionOf(item.connectionId)?.status === 'connected';
 function TerminalRow({ terminal }: { terminal: TerminalSession }) {
   const name = terminalName(terminal),
-    state = terminalState(terminal);
+    state = terminalState(terminal),
+    current = store.selection?.kind === 'terminal' && store.selection.id === terminal.id;
   return (
     <Row
       tag="div"
       kind="terminal"
       id={terminal.id}
       label={name}
-      current={store.selection?.kind === 'terminal' && store.selection.id === terminal.id ? 'page' : undefined}
+      current={current ? 'page' : undefined}
+      attention={terminalNeedsAttention(terminal.id)}
       meta={reconnectable(terminal) ? (failed(state) ? 'Failed' : 'Closed') : ''}
       data-status={state.status}
       data-failed={failed(state) ? '' : undefined}
@@ -247,6 +265,7 @@ function TerminalRow({ terminal }: { terminal: TerminalSession }) {
           icon="close"
           label={`Close ${name}`}
           tooltip="Close Terminal"
+          shortcut={closeTerminalHint(terminal.id)}
           className="row-close"
           onClick={() => closeTerminal(terminal)}
         />,
@@ -292,23 +311,26 @@ function closeTabs(workspace: Workspace, kept: BrowserTab, closing: BrowserTab[]
 }
 const closeTab = (workspace: Workspace, tab: BrowserTab) => void run('browser', api.browser(workspace.id, 'close', tab.id), workspace.connectionId);
 const closeSession = (workspace: Workspace) => void run('browser', api.browser(workspace.id, 'close-workspace'), workspace.connectionId);
+const shownSession = (workspace: Workspace) => store.selection?.kind === 'browser' && store.selection.id === workspace.id;
+const shownTab = (workspace: Workspace, tab: BrowserTab) => shownSession(workspace) && activeTab(workspace)?.id === tab.id;
 /** The commands of a tab's row besides those that move it. */
 function tabMenu(workspace: Workspace, tab: BrowserTab): UnitMenu {
   const act = (action: BrowserAction, url?: string) => void run('browser', api.browser(workspace.id, action, tab.id, url), workspace.connectionId);
   const tabs = sessionTabs(workspace), below = tabs.slice(tabs.findIndex((item) => item.id === tab.id) + 1);
+  const current = shownTab(workspace, tab);
   return {
     actions: menuGroups(
       [
-        { label: 'Reload', icon: 'reload', disabled: !tab.url, action: () => act('reload') },
+        { label: 'Reload', icon: 'reload', shortcut: current ? pageHint('reload') : undefined, disabled: !tab.url, action: () => act('reload') },
         { label: 'Duplicate Tab', disabled: !pageAddress(tab.url), action: () => act('new', tab.url) },
         { label: 'Copy Address', icon: 'link', disabled: !tab.url, action: () => void run('browser', api.copy(tab.url), workspace.connectionId) },
         ...(store.state.capabilities.externalBrowser ? [{ label: 'Open in External Browser', icon: 'external' as const, disabled: !/^https?:/i.test(tab.url), action: () => act('external') }] : []),
       ],
       [{ label: tab.muted ? 'Unmute Tab' : 'Mute Tab', icon: tab.muted ? 'volume' : 'volume-off', action: () => toggleMute(workspace, tab) }],
-      [{ label: 'Reopen Closed Tab', disabled: !workspace.closedTabs, action: () => act('reopen') }],
+      [{ label: 'Reopen Closed Tab', shortcut: shownSession(workspace) ? keyHint('CmdOrCtrl+Shift+T') : undefined, disabled: !workspace.closedTabs, action: () => act('reopen') }],
     ),
     closing: [
-      { label: 'Close Tab', icon: 'close', action: () => closeTab(workspace, tab) },
+      { label: 'Close Tab', icon: 'close', shortcut: current ? keyHint('CmdOrCtrl+W') : undefined, action: () => closeTab(workspace, tab) },
       { label: 'Close Other Tabs', disabled: tabs.length < 2, action: () => closeTabs(workspace, tab, tabs.filter((item) => item.id !== tab.id)) },
       { label: horizontal() ? 'Close Tabs to the Right' : 'Close Tabs Below', disabled: !below.length, action: () => closeTabs(workspace, tab, below) },
     ],
@@ -329,6 +351,7 @@ function TabRow({
     state = tab.certificate ? 'certificate' : tab.loading ? 'loading' : tab.error ? 'error' : 'idle';
   const favicon = state === 'idle' ? faviconOf(tab.id) : undefined;
   const sound = tab.audible || tab.muted;
+  const current = shownTab(workspace, tab);
   return (
     <Row
       tag={tag}
@@ -340,13 +363,7 @@ function TabRow({
       tooltip={workspace.application ? undefined : tab.url || undefined}
       aria-description={workspace.application ? undefined : tab.url || undefined}
       data-state={state}
-      current={
-        store.selection?.kind === 'browser' &&
-        store.selection.id === workspace.id &&
-        activeTab(workspace)?.id === tab.id
-          ? 'page'
-          : undefined
-      }
+      current={current ? 'page' : undefined}
       icon={
         state === 'loading' ? (
           <span className="spinner" />
@@ -376,6 +393,7 @@ function TabRow({
           icon="close"
           label={`Close Tab ${title}`}
           tooltip="Close Tab"
+          shortcut={current && !workspace.application ? keyHint('CmdOrCtrl+W') : undefined}
           className="row-close"
           onClick={() => closeTab(workspace, tab)}
         />,
@@ -431,7 +449,7 @@ function showSession(workspace: Workspace) {
   else void openBrowserTab(workspace.connectionId, workspace.id);
 }
 function Session({ workspace }: { workspace: Workspace }) {
-  if (workspace.application) return <>{workspace.tabs.map(tab => <TabRow key={tab.id} tag="div" workspace={workspace} tab={tab} />)}</>;
+  if (workspace.application) return <>{sessionTabs(workspace).map(tab => <TabRow key={tab.id} tag="div" workspace={workspace} tab={tab} />)}</>;
   return (
     <>
       {renaming === workspace.id ? <SessionName workspace={workspace} /> : <Row
@@ -449,6 +467,7 @@ function Session({ workspace }: { workspace: Workspace }) {
             icon="plus"
             label={`New Tab in ${browserSessionName(workspace)}`}
             tooltip="New Tab"
+            shortcut={shownSession(workspace) ? keyHint('CmdOrCtrl+T') : undefined}
             className="row-new"
             onClick={() => void openBrowserTab(workspace.connectionId, workspace.id)}
           />,
@@ -476,7 +495,7 @@ function Session({ workspace }: { workspace: Workspace }) {
   );
 }
 /** Something a connection can open: a kind of item, or an application, which opens in a browser session. */
-type Addition = { name: string; icon: IconName; application?: boolean; asks?: boolean; open(): void };
+type Addition = { name: string; icon: IconName; application?: boolean; asks?: boolean; shortcut?: string; open(): void };
 /** What a connection can open, by what the window can show and what the host has installed, in groups. */
 function additions(connection: Connection): Addition[][] {
   const id = connection.id,
@@ -484,7 +503,7 @@ function additions(connection: Connection): Addition[][] {
   const application = (name: string, app: 't3' | 'vscode'): Addition => ({ name, icon: applicationIcon(app), application: true, open: () => void openApplication(id, app) });
   return [
     [
-      { name: 'Terminal', icon: 'terminal', open: () => void openTerminal(id) },
+      { name: 'Terminal', icon: 'terminal', shortcut: embeddedBrowser && id === currentConnection() && (store.selection?.kind === 'terminal' || store.selection?.kind === 'connection') ? keyHint('Ctrl+Shift+T') : undefined, open: () => void openTerminal(id) },
       ...(embeddedBrowser ? [{ name: 'Browser', icon: 'window', open: () => void openBrowser(id) } satisfies Addition] : []),
       ...(vnc ? [{ name: 'VNC', icon: 'display', asks: true, open: () => openNewVnc(id) } satisfies Addition] : []),
     ],
@@ -497,7 +516,7 @@ function additions(connection: Connection): Addition[][] {
  */
 const additionLabel = ({ name, application, asks }: Addition, terse: boolean) => `${terse || application ? '' : 'New '}${name}${asks ? '…' : ''}`;
 const additionItems = (connection: Connection, terse: boolean, disabled = false): MenuItem[] =>
-  menuGroups(...additions(connection).map((group) => group.map((addition) => ({ label: additionLabel(addition, terse), icon: addition.icon, disabled, action: addition.open }))));
+  menuGroups(...additions(connection).map((group) => group.map((addition) => ({ label: additionLabel(addition, terse), icon: addition.icon, shortcut: disabled ? undefined : addition.shortcut, disabled, action: addition.open }))));
 /** Opens a terminal, browser session, VNC tab or application on a connection; with a single choice, it opens that. */
 export function AddButton({ connection }: { connection: Connection }) {
   const all = additions(connection).flat(),
@@ -508,6 +527,7 @@ export function AddButton({ connection }: { connection: Connection }) {
       icon="plus"
       label={`${name} ${connection.label}`}
       tooltip={name}
+      shortcut={only?.shortcut}
       responsiveLabel
       className="connection-add"
       hidden={connection.status !== 'connected'}
@@ -561,7 +581,7 @@ function entryMenu({ terminal, vnc, workspace }: Group['entries'][number], conne
       connectionId,
       actions: reconnectable(terminal) ? [{ label: 'Reconnect', icon: 'reload', action: () => reconnectTerminal(terminal) }] : [],
       closing: [
-        { label: 'Close', icon: 'close', action: () => closeTerminal(terminal) },
+        { label: 'Close', icon: 'close', shortcut: closeTerminalHint(terminal.id), action: () => closeTerminal(terminal) },
         { label: 'Close Other Terminals', disabled: !others.length, action: () => others.forEach(closeTerminal) },
       ],
     };
@@ -584,7 +604,7 @@ function entryMenu({ terminal, vnc, workspace }: Group['entries'][number], conne
   }
   return {
     actions: [
-      { label: 'New Tab', icon: 'plus', action: () => void openBrowserTab(workspace.connectionId, workspace.id) },
+      { label: 'New Tab', icon: 'plus', shortcut: shownSession(workspace) ? keyHint('CmdOrCtrl+T') : undefined, action: () => void openBrowserTab(workspace.connectionId, workspace.id) },
       { label: 'Rename', action: () => renameSession(workspace.id) },
     ],
     closing: [{ label: 'Close', icon: 'close', action: () => closeSession(workspace) }],
@@ -641,10 +661,14 @@ export function ConnectionPages({ connection, compact = false }: { connection: C
  * technology. Sessions that share a name take numbers in list order. Tabs that share a title show their addresses after
  * it, wrapping to show them whole, and tabs of a session that still share a label take numbers.
  */
-function itemsMenu({ entries }: Group): MenuItem[] {
+function itemsMenu({ entries, connection }: Group): MenuItem[] {
+  const ordinals = itemOrdinals(connection.id);
   const selection = store.selection;
   const shown = (kind: 'terminal' | 'vnc' | 'browser', id: string) => (selection?.kind === kind && selection.id === id) || undefined;
-  const shownTab = (workspace: Workspace, tab: BrowserTab) => (shown('browser', workspace.id) && activeTab(workspace)?.id === tab.id) || undefined;
+  const shortcut = (kind: string, id: string) => {
+    const ordinal = ordinals.get(`${kind}:${id}`);
+    return ordinal === undefined ? undefined : keyHint(`Ctrl+Alt+${ordinal}`);
+  };
   const groups: MenuItem[][] = [];
   let loose: MenuItem[] | undefined;
   const sessions = entries.flatMap(({ workspace }) => (workspace && !workspace.application ? [workspace] : []));
@@ -667,17 +691,20 @@ function itemsMenu({ entries }: Group): MenuItem[] {
           description: name,
           icon: 'globe' as const,
           color: workspace.color,
-          checked: shownTab(workspace, tab),
+          checked: shownTab(workspace, tab) || undefined,
+          shortcut: shortcut('tab', tab.id),
           action: () => selectTab(workspace.id, tab.id),
         })),
       ]);
       continue;
     }
     if (!loose) groups.push((loose = []));
-    if (terminal) loose.push({ label: terminalName(terminal), icon: 'terminal', checked: shown('terminal', terminal.id), action: () => select({ kind: 'terminal', id: terminal.id }) });
-    else if (vnc) loose.push({ label: vncName(vnc), icon: 'display', checked: shown('vnc', vnc.id), action: () => select({ kind: 'vnc', id: vnc.id }) });
+    if (terminal) {
+      const attention = terminalNeedsAttention(terminal.id);
+      loose.push({ label: terminalName(terminal), icon: 'terminal', attention, description: attention ? terminalBellLabel : undefined, shortcut: shortcut('terminal', terminal.id), checked: shown('terminal', terminal.id), action: () => select({ kind: 'terminal', id: terminal.id }) });
+    } else if (vnc) loose.push({ label: vncName(vnc), icon: 'display', shortcut: shortcut('vnc', vnc.id), checked: shown('vnc', vnc.id), action: () => select({ kind: 'vnc', id: vnc.id }) });
     else if (workspace && application)
-      for (const tab of workspace.tabs) loose.push({ label: tab.title, icon: applicationIcon(application.application), checked: shownTab(workspace, tab), action: () => selectTab(workspace.id, tab.id) });
+      for (const tab of sessionTabs(workspace)) loose.push({ label: tab.title, icon: applicationIcon(application.application), shortcut: shortcut('tab', tab.id), checked: shownTab(workspace, tab) || undefined, action: () => selectTab(workspace.id, tab.id) });
   }
   return menuGroups(...groups);
 }
@@ -695,14 +722,18 @@ export function itemsMenuRoom(menu: Element | null | undefined) {
 }
 /** Lists every item of a connection, for a list that runs past its room; choosing one shows it. */
 export function ItemsMenuButton({ group }: { group: Group }) {
+  const attention = connectionNeedsAttention(group.connection.id);
   return (
     <IconButton
       icon="down"
       label="List All Items"
       className="items-menu"
       aria-haspopup="menu"
+      aria-description={attention ? terminalBellLabel : undefined}
       onClick={(event) => openMenu(event.currentTarget, itemsMenu(group), { stale: connectionChanges(group.connection.id) })}
-    />
+    >
+      {attention && bell}
+    </IconButton>
   );
 }
 /** A connection's status, label and current problem, as the head of its entry shows them. */
@@ -729,7 +760,8 @@ export function ConnectionChips({ current }: { current?: string }) {
       {groups().map(({ connection }) => {
         const id = connection.id,
           connected = connection.status === 'connected',
-          closed = connection.status === 'closed';
+          closed = connection.status === 'closed',
+          attention = current !== id && connectionNeedsAttention(id);
         return (
           <li
             key={id}
@@ -760,10 +792,12 @@ export function ConnectionChips({ current }: { current?: string }) {
               data-id={id}
               data-tooltip={connection.label}
               aria-current={current === id ? 'true' : undefined}
+              aria-description={attention ? terminalBellLabel : undefined}
               onClick={() => revisit(id)}
             >
               <Identicon seed={connection.profileId ?? destinationSeed(connection.host, connection.username)} />
               <ConnectionName connection={connection} />
+              {attention && bell}
             </button>
           </li>
         );

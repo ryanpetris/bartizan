@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { browserSessionName } from '../shared';
-import { Icon, IconButton, colorStyle } from './ui';
+import { Icon, IconButton, colorStyle, keyHint } from './ui';
 import { api, run, store, select, showConnect, connectionOf, terminalName, activeTab, sessionColor, statusText, failed, reconnect, reconnectTerminal, terminalState, vncName } from './store';
 import { reconnectVnc, vncStatus } from './vnc';
 import { openSettings } from './settings';
@@ -130,7 +130,7 @@ export function ContextActions() {
   );
 }
 export function FullscreenButton() {
-  return <IconButton icon="fullscreen" label="Toggle Fullscreen" className="fullscreen-button"
+  return <IconButton icon="fullscreen" label="Toggle Fullscreen" shortcut="F11" className="fullscreen-button"
     onClick={() => void run('window', api.setFullscreen(store.fullscreen ? false : 'content'))}
     onContextMenu={event => {
       event.preventDefault();
@@ -154,16 +154,19 @@ export function FullscreenHint() {
 }
 export function AppActions() {
   return <>
-    <IconButton icon="settings" label="Settings" aria-haspopup="dialog" onClick={openSettings} />
+    <IconButton icon="settings" label="Settings" shortcut={keyHint('CmdOrCtrl+,')} aria-haspopup="dialog" onClick={openSettings} />
   </>;
 }
 /** The way to the Connect page, which is current while that page is in view. */
 export function NewConnectionButton() {
+  // The browser can reserve this shortcut for a private window.
+  const shortcut = store.state.capabilities.embeddedBrowser ? keyHint('CmdOrCtrl+Shift+N') : undefined;
   return (
     <IconButton
       icon="plus"
       responsiveLabel
       label="New Connection"
+      shortcut={shortcut}
       aria-current={store.selection?.kind === 'connect' ? 'page' : undefined}
       onClick={showConnect}
     />

@@ -124,8 +124,13 @@ await withDirectory('themes', async (directory, cleanup) => {
     const labels = await app.menu.shown();
     assert.deepEqual(labels.slice(labels.indexOf(firstName), labels.indexOf(firstName) + 2), [firstName, firstLabel], 'the first session heads its tab by its numbered name');
     assert.deepEqual(labels.slice(labels.indexOf(secondName), labels.indexOf(secondName) + 4), [secondName, secondLabel, thirdLabel, copyLabel], 'the second session heads its tabs, which show their addresses');
+    const firstTabItem = await app.menu.item(firstLabel);
+    await expect(firstTabItem.locator('.menu-shortcut')).toHaveText('Ctrl+Alt+2');
+    await expect(firstTabItem).toHaveAccessibleDescription(`${firstName} · Ctrl+Alt+2`);
     for (const [label, name] of [[firstLabel, firstName], [secondLabel, secondName], [thirdLabel, secondName], [copyLabel, secondName]]) {
-      await expect(await app.menu.item(label)).toHaveAttribute('aria-description', name);
+      const entry = await app.menu.item(label);
+      const shortcut = await entry.locator('.menu-shortcut').allTextContents();
+      await expect(entry).toHaveAccessibleDescription([name, ...shortcut].join(' · '));
       await expect((await app.menu.item(label)).locator('.menu-label'), 'an addressed tab wraps').toHaveAttribute('data-wrap', 'true');
     }
     await expect((await app.menu.item(firstName)).locator('.menu-label'), 'other items stay on one line').not.toHaveAttribute('data-wrap');
@@ -290,7 +295,8 @@ await withDirectory('themes', async (directory, cleanup) => {
       await api('settings', { appearance: mode });
       await page.waitForFunction(mode => document.documentElement.dataset.appearance === mode, mode);
       await settingsControl.hover();
-      await expect(tip).toHaveText('Settings');
+      await expect(tip.locator('.tooltip-text')).toHaveText('Settings');
+      await expect(tip.locator('.tooltip-shortcut')).toHaveText('Ctrl+,');
       tipLooks[mode] = await tips.evaluate(() => {
         const style = getComputedStyle(document.querySelector('.tooltip')), probe = document.body.appendChild(document.createElement('div'));
         probe.style.background = 'var(--bg-menu)';
@@ -533,9 +539,10 @@ await withDirectory('themes', async (directory, cleanup) => {
         const control = page.getByRole('button', { name, exact: true });
         await expect(control.getByText(word, { exact: true })).toBeVisible();
         await settingsControl.hover();
-        await expect(tip).toHaveText('Settings');
+        await expect(tip.locator('.tooltip-text')).toHaveText('Settings');
         await control.hover();
-        await expect(tip).toHaveCount(0);
+        if (name === 'New Connection') await expect(tip).toHaveText('Ctrl+Shift+N');
+        else await expect(tip).toHaveCount(0);
         assert.ok((await box(control)).width > 28, `Console's ${name} is wider than an icon`);
       }
       await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1250, 820));

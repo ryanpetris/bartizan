@@ -2,10 +2,14 @@ import { clipboard, shell, type ContextMenuParams, type WebContents } from 'elec
 import { spawn } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import { delimiter, join } from 'node:path';
-import { browserSessionName, shortcutLabel, systemLink, type PageShortcut } from '../shared';
+import { acceleratorLabel, browserSessionName, shortcutLabel, systemLink, type PageShortcut } from '../shared';
 import type { BrowserWindowController } from './browser-window';
 import type { Menus, MenuItem } from './menus';
 import type { Sessions } from './sessions';
+
+const mac = process.platform === 'darwin';
+const editShortcut = (key: string) => acceleratorLabel(`CmdOrCtrl+${key}`, mac);
+const redoShortcut = editShortcut(mac ? 'Shift+Z' : 'Y');
 
 const onPath = (program: string) => (process.env.PATH ?? '').split(delimiter).some(directory => {
   try { accessSync(join(directory, program), constants.X_OK); return true; } catch { return false; }
@@ -70,17 +74,17 @@ export class LinkMenus {
     ]);
     const flags = params.editFlags;
     if (params.isEditable) groups.push([
-      { label: 'Undo', enabled: flags.canUndo, click: run(() => contents.undo()) },
-      { label: 'Redo', enabled: flags.canRedo, click: run(() => contents.redo()) },
+      { label: 'Undo', shortcut: editShortcut('Z'), enabled: flags.canUndo, click: run(() => contents.undo()) },
+      { label: 'Redo', shortcut: redoShortcut, enabled: flags.canRedo, click: run(() => contents.redo()) },
       { type: 'separator' },
-      { label: 'Cut', enabled: flags.canCut, click: run(() => contents.cut()) },
-      { label: 'Copy', enabled: flags.canCopy, click: run(() => contents.copy()) },
-      { label: 'Paste', enabled: flags.canPaste, click: run(() => contents.paste()) },
-      { label: 'Select All', enabled: flags.canSelectAll, click: run(() => contents.selectAll()) },
+      { label: 'Cut', shortcut: editShortcut('X'), enabled: flags.canCut, click: run(() => contents.cut()) },
+      { label: 'Copy', shortcut: editShortcut('C'), enabled: flags.canCopy, click: run(() => contents.copy()) },
+      { label: 'Paste', shortcut: editShortcut('V'), enabled: flags.canPaste, click: run(() => contents.paste()) },
+      { label: 'Select All', shortcut: editShortcut('A'), enabled: flags.canSelectAll, click: run(() => contents.selectAll()) },
     ]);
-    else if (params.selectionText.trim()) groups.push([{ label: 'Copy', click: run(() => contents.copy()) }]);
+    else if (params.selectionText.trim()) groups.push([{ label: 'Copy', shortcut: editShortcut('C'), click: run(() => contents.copy()) }]);
     const own = !groups.some(group => group.length);
-    const shortcut = (name: PageShortcut) => shortcutLabel(name, process.platform === 'darwin');
+    const shortcut = (name: PageShortcut) => shortcutLabel(name, mac);
     if (own) groups.push([
       { label: 'Back', icon: 'back', shortcut: shortcut('back'), enabled: contents.navigationHistory.canGoBack(), click: act('back') },
       { label: 'Forward', icon: 'forward', shortcut: shortcut('forward'), enabled: contents.navigationHistory.canGoForward(), click: act('forward') },
@@ -104,16 +108,16 @@ export class LinkMenus {
     const flags = params.editFlags, pasted = async () => (await clipboard.readText()).trim();
     const pasteable = address && Boolean(await pasted());
     const items: MenuItem[] = [
-      { label: 'Undo', enabled: flags.canUndo, click: () => contents.undo() },
-      { label: 'Redo', enabled: flags.canRedo, click: () => contents.redo() },
+      { label: 'Undo', shortcut: editShortcut('Z'), enabled: flags.canUndo, click: () => contents.undo() },
+      { label: 'Redo', shortcut: redoShortcut, enabled: flags.canRedo, click: () => contents.redo() },
       { type: 'separator' },
-      { label: 'Cut', enabled: flags.canCut, click: () => contents.cut() },
-      { label: 'Copy', enabled: flags.canCopy, click: () => contents.copy() },
-      { label: 'Paste', enabled: flags.canPaste, click: () => contents.paste() },
+      { label: 'Cut', shortcut: editShortcut('X'), enabled: flags.canCut, click: () => contents.cut() },
+      { label: 'Copy', shortcut: editShortcut('C'), enabled: flags.canCopy, click: () => contents.copy() },
+      { label: 'Paste', shortcut: editShortcut('V'), enabled: flags.canPaste, click: () => contents.paste() },
       ...address ? [{ label: 'Paste and Go', enabled: pasteable, click: () => void pasted().then(text => { if (text) address.go(text); }) }] : [],
       { label: 'Delete', enabled: flags.canDelete, click: () => contents.delete() },
       { type: 'separator' },
-      { label: 'Select All', enabled: flags.canSelectAll, click: () => contents.selectAll() },
+      { label: 'Select All', shortcut: editShortcut('A'), enabled: flags.canSelectAll, click: () => contents.selectAll() },
       ...address ? [{ type: 'separator' as const }, { label: 'Copy Address', icon: 'link', enabled: Boolean(address.url), click: () => void clipboard.writeText(address.url) }] : [],
     ];
     this.menus.show(contents, items, params.x, params.y);

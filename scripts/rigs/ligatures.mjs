@@ -109,19 +109,26 @@ await withDirectory('ligatures', async (directory, cleanup) => {
   };
   const clipboard = () => application.evaluate(({ clipboard }) => clipboard.readText());
   const cleared = () => expect.poll(async () => (await pixels()).equals(joined)).toBe(true);
+  const selected = () => expect.poll(async () => (await pixels()).equals(joined)).toBe(false);
+  const clear = async () => {
+    await page.mouse.click(at(20, 3).x, at(20, 3).y);
+    await cleared();
+  };
   await drag(at(0, 0), at(sample.length, 0));
   await expect.poll(clipboard).toBe(sample);
-  await cleared();
+  await selected();
+  await clear();
   assert.deepEqual(await application.evaluate(() => globalThis.rigInput), []);
-  console.log('Selecting joined operators copies their text, clears the selection and sends nothing to the terminal.');
+  console.log('Selecting joined operators copies their text and keeps it selected until a click, and sends nothing to the terminal.');
 
   await application.evaluate(({ clipboard }) => clipboard.writeText('kept'));
   for (const [from, to] of [[at(2, 7), at(20, 7)], [at(2, 7), at(20, 8)]]) {
     await drag(from, to);
-    await cleared();
+    await selected();
+    await clear();
   }
   assert.equal(await clipboard(), 'kept');
-  console.log('Selecting blank cells or rows clears the selection and leaves the clipboard alone.');
+  console.log('Selecting blank cells or rows leaves the clipboard alone.');
 
   // The first round starts from an earlier click, the second right after a copy.
   for (const click of [true, false]) {
@@ -129,11 +136,12 @@ await withDirectory('ligatures', async (directory, cleanup) => {
     if (click) await page.mouse.click(at(20, 3).x, at(20, 3).y);
     await drag(at(0, 0), at(sample.length, 0), true);
     await expect.poll(clipboard).toBe(sample);
-    await cleared();
+    await selected();
   }
   await page.keyboard.down('Shift');
   await page.mouse.click(at(20, 3).x, at(20, 3).y);
   await page.keyboard.up('Shift');
+  await cleared();
   await expect(page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea')).toBeFocused();
   assert.deepEqual(await application.evaluate(() => globalThis.rigInput), []);
   assert.deepEqual(errors, []);

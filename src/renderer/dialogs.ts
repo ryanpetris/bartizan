@@ -41,7 +41,7 @@ function onBackdrop(dialog: HTMLDialogElement, { target, clientX: x, clientY: y 
  * and ends on the backdrop calls `dismiss`, or closes the dialog when none is given, unless it brings the window to the
  * front, closes a popup, or continues a run of clicks that did not start on the backdrop.
  */
-export function openModal(dialog: HTMLDialogElement, focus?: HTMLElement, dismiss?: () => void) {
+export function openModal(dialog: HTMLDialogElement, focus?: HTMLElement, dismiss?: () => void, returnToPage = false) {
   if (!managed.has(dialog)) {
     managed.add(dialog);
     const view = dialog.ownerDocument.defaultView!;
@@ -79,7 +79,7 @@ export function openModal(dialog: HTMLDialogElement, focus?: HTMLElement, dismis
   }
   dismissals.set(dialog, dismiss ?? (() => dialog.close()));
   if (!dialog.open) {
-    if (!restore.has(dialog)) restore.set(dialog, document.activeElement);
+    if (!restore.has(dialog)) restore.set(dialog, returnToPage ? null : document.activeElement);
     forget(dialog);
     modals.push(dialog);
     dialog.showModal();

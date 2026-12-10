@@ -195,7 +195,9 @@ await withDirectory('browsing', async (directory, cleanup) => {
     for (const x of [linkPoint.x - 4, linkPoint.x]) await page.mouse.move(x, linkPoint.y);
     return await page.locator('.terminal-surface:not([hidden]) .xterm-cursor-pointer').count() === 1;
   }, 'the pointer over the terminal link');
+  await page.keyboard.down('Control');
   await page.mouse.click(linkPoint.x, linkPoint.y);
+  await page.keyboard.up('Control');
   await waitState(s => s.workspaces[0].tabs.some(t => t.title === 'Typing' && !t.loading), 'linked page');
   await expect.poll(() => inPage((contents, url) => contents.getURL() === url && contents.isFocused(), `${origin}/typing`), 'the linked page has the keyboard').toBe(true);
   const typedBefore = await app.output(terminal);
@@ -255,17 +257,18 @@ await withDirectory('browsing', async (directory, cleanup) => {
 
   // Find
   const find = page.getByRole('textbox', { name: 'Find in Page', exact: true });
+  const findCount = page.locator('.browser-view .find-count');
   await expect(find).toBeHidden();
   await clickPage('#image');
   press('ctrl+f');
   await expect(find).toBeFocused();
   await find.fill('needle');
-  await expect(page.locator('.find-count')).toHaveText('1/3');
+  await expect(findCount).toHaveText('1/3');
   await expect(find).toBeFocused();
   await find.press('Enter');
-  await expect(page.locator('.find-count')).toHaveText('2/3');
+  await expect(findCount).toHaveText('2/3');
   await find.press('Shift+Enter');
-  await expect(page.locator('.find-count')).toHaveText('1/3');
+  await expect(findCount).toHaveText('1/3');
   await find.press('Escape');
   await expect(find).toBeHidden();
   await expect.poll(() => inPage(contents => contents.isFocused())).toBe(true);
@@ -510,9 +513,8 @@ await withDirectory('browsing', async (directory, cleanup) => {
 
   // Only the application's own overlays open as child windows.
   assert.equal(await page.evaluate(() => window.open('about:blank', 'other')), null);
-  // Opening an overlay's name again reaches the same overlay, which stays blank.
-  await page.evaluate(() => { window.open('https://example.invalid/', 'overlay-status'); });
-  await page.waitForTimeout(500);
+  assert.equal(await page.evaluate(() => window.open('about:blank', '_blank', 'overlay-status')), null);
+  assert.equal(await page.evaluate(() => window.open('https://example.invalid/', '_blank', 'overlay-status')), null);
   // The status, downloads and address suggestions overlays are open, and the modal, popup and tooltip overlays, which open at launch.
   assert.deepEqual(await application.evaluate(({ webContents }) => webContents.getAllWebContents().map(contents => contents.getURL()).filter(url => !/^(file|http):/.test(url))), ['about:blank', 'about:blank', 'about:blank', 'about:blank', 'about:blank', 'about:blank']);
   assert.equal(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);

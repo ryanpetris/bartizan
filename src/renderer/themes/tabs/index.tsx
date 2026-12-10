@@ -3,6 +3,7 @@ import { groups, currentConnection } from '../../store';
 import { HomeButton, ContextTitle, AppActions, FullscreenButton, NewConnectionButton, viewContext } from '../../chrome';
 import { NavGroup, AddButton, ConnectionChips, ConnectionItems, ConnectionPages, ConnectionTools, ItemsMenuButton } from '../../nav';
 import { ErrorsButton } from '../../errors';
+import { useTerminalAttention } from '../../terminal-attention';
 import { Strip } from './strip';
 import './style.css';
 
@@ -14,6 +15,7 @@ import './style.css';
  * scroll. The connection's pill carries its status. The home page has no tab tier.
  */
 function Chrome() {
+  useTerminalAttention();
   const all = groups();
   const current = all.find(({ connection }) => connection.id === currentConnection());
   const { name } = viewContext();

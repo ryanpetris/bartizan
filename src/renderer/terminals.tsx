@@ -3,14 +3,16 @@ import { Terminal, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
-import { terminalInputInterrupted, type TerminalSession } from '../shared';
-import { api, store, run, connectionOf, dialogOpen, onFocusRequest, setTerminalTitle, terminalName, terminalState, reconnect, reconnectPending, reconnectTerminal, failed, focusView } from './store';
-import { Button } from './ui';
+import { SearchAddon, type ISearchOptions } from '@xterm/addon-search';
+import { shortcutKey, terminalInputInterrupted, type TerminalSession } from '../shared';
+import { api, store, run, render, connectionOf, dialogOpen, onFocusRequest, setTerminalTitle, terminalName, terminalState, reconnect, reconnectPending, reconnectTerminal, failed, focusView } from './store';
+import { Button, Icon, IconButton } from './ui';
 import { terminalFontFamily, loadFontStyles } from './fonts';
 import { operatorJoiner } from './ligatures';
 import { activeTheme } from './themes';
 import { localErrors } from './errors';
 import { openMenu, connectionChanges } from './menu';
+import { notifyTerminalBell } from './terminal-attention';
 
 /**
  * `link` is the web link under the pointer; `recentLinks` holds recent OSC 8 hyperlink targets, oldest first. `font` is the
@@ -41,6 +43,11 @@ type Entry = {
   unparsed: number;
   /** The cursor is hidden while the terminal is closed, so it does not look ready for input. */
   cursorHidden?: boolean;
+  search: SearchAddon;
+  /** The search while the find bar is open: its text, the active match from 0 (-1 for none) and the match count. */
+  find?: { text: string; index: number; count: number };
+  /** How many pixels this terminal's font is enlarged, or reduced when negative, from its effective size. */
+  zoom: number;
 };
 const hideCursor = '\x18\x1b[?25l';
 /**
@@ -133,6 +140,30 @@ function webLink(value: string | undefined): value is string {
 }
 const linkLimit = 64;
 const mac = /^Mac/.test(navigator.platform);
+/** A press opens a link only with the platform's link modifier, so a plain press and drag selects text. */
+const linkModifier = (event: MouseEvent) => (mac ? event.metaKey : event.ctrlKey);
+
+type Command = 'copy' | 'find' | 'zoom-in' | 'zoom-out' | 'zoom-reset';
+/**
+ * The terminal command a key press asks for. None of these keys sends anything to the shell, so a terminal takes them
+ * all: Ctrl+C without Shift, or Ctrl+Shift+- for ^_, stays with the shell. Cmd+C, Cmd+V and Cmd+A on macOS, and
+ * Ctrl+Shift+V elsewhere, already copy, paste and select through the browser and xterm.
+ */
+function terminalCommand(event: KeyboardEvent): Command | undefined {
+  const { ctrlKey: control, metaKey: meta, altKey: alt, shiftKey: shift } = event;
+  if (alt || event.isComposing) return;
+  const key = shortcutKey(event);
+  if (control && shift && !meta && (key === 'c' || key === 'f')) return key === 'c' ? 'copy' : 'find';
+  if (!(mac ? meta && !control : control && !meta)) return;
+  if (mac && key === 'f' && !shift) return 'find';
+  return key === '=' || key === '+' ? 'zoom-in' : key === '-' ? 'zoom-out' : key === '0' ? 'zoom-reset' : undefined;
+}
+/** The keys the terminal menu shows for its commands on this platform; Select All has none outside macOS. */
+const menuShortcuts: { copy: string; paste: string; selectAll?: string; find: string } = mac
+  ? { copy: '⌘C', paste: '⌘V', selectAll: '⌘A', find: '⌘F' }
+  : { copy: 'Ctrl+Shift+C', paste: 'Ctrl+Shift+V', find: 'Ctrl+Shift+F' };
+/** The font sizes Settings offers, which a terminal's zoom stays within. */
+const fontSizes = { min: 8, max: 32 };
 
 /** Links offered from the keyboard: the hovered link, web links in the visible rows, then recent hyperlinks, newest first. */
 function keyboardLinks(entry: Entry): string[] {
@@ -276,14 +307,25 @@ export function applyTheme() {
 }
 dark.addEventListener('change', applyTheme);
 
-/** A terminal's font: its connection's override, taken when it connected, or the global setting. */
-function effectiveFont(session: TerminalSession) {
+/**
+ * A terminal's font: its connection's override, taken when it connected, or the global setting, with its size changed
+ * by the terminal's own zoom.
+ */
+function effectiveFont(session: TerminalSession, zoom = 0) {
   const settings = store.state.settings,
-    terminal = connectionOf(session.connectionId)?.terminal;
+    terminal = connectionOf(session.connectionId)?.terminal,
+    size = terminal?.font_size ?? settings.terminalFontSize;
   return {
     family: terminalFontFamily(terminal?.font ?? settings.terminalFont),
-    size: terminal?.font_size ?? settings.terminalFontSize,
+    size: Math.min(Math.max(size + zoom, fontSizes.min), fontSizes.max),
+    base: size,
   };
+}
+/** Zooms a terminal's font in or out by a pixel, or back to its effective size; settings and profiles stay as they are. */
+function zoom(entry: Entry, step?: number) {
+  const { size, base } = effectiveFont(entry.session, entry.zoom);
+  entry.zoom = step === undefined ? 0 : Math.min(Math.max(size + step, fontSizes.min), fontSizes.max) - base;
+  syncFont(entry);
 }
 /** Whether a terminal draws ligatures: its connection's override, taken when it connected, or the global setting. */
 const effectiveLigatures = (session: TerminalSession) =>
@@ -300,7 +342,7 @@ function syncLigatures(entry: Entry) {
 }
 /** Applies a terminal's effective font once all four of its styles have loaded; only the terminal's latest request applies. */
 function syncFont(entry: Entry) {
-  const { family, size } = effectiveFont(entry.session);
+  const { family, size } = effectiveFont(entry.session, entry.zoom);
   const font = `${size}px ${family}`;
   if (font === entry.font) return;
   entry.font = font;
@@ -319,9 +361,9 @@ function create(session: TerminalSession): Entry {
   element.className = 'terminal-surface';
   element.hidden = true;
   host.append(element);
-  // A press and release on a link opens it, unless they selected text to copy.
-  const openLink = (_event: MouseEvent, uri: string) => {
-    if (webLink(uri) && !terminal.hasSelection())
+  // A press and release on a link with the link modifier opens it, unless the press selected text to copy.
+  const openLink = (event: MouseEvent, uri: string) => {
+    if (linkModifier(event) && webLink(uri) && !(press?.entry === entry && press.selecting && terminal.hasSelection()))
       void run('browser', api.openLink(session.id, uri), session.connectionId);
   };
   const hover = (_event: MouseEvent, url: string) => {
@@ -355,7 +397,16 @@ function create(session: TerminalSession): Entry {
     fontReady: false,
     repaint: true,
     unparsed: 0,
+    search: new SearchAddon({ highlightLimit: findLimit + 1 }),
+    zoom: 0,
   };
+  terminal.loadAddon(entry.search);
+  entry.search.onDidChangeResults(({ resultIndex, resultCount }) => {
+    if (!entry.find) return;
+    entry.find = { ...entry.find, index: resultIndex, count: resultCount };
+    render();
+  });
+  terminal.onBell(() => notifyTerminalBell(session.id));
   /** The link a right press landed on, until its context menu opens or output or scrolling moves it. */
   let pressedLink: string | undefined;
   terminal.loadAddon(new WebLinksAddon(openLink, { hover, leave }));
@@ -375,6 +426,11 @@ function create(session: TerminalSession): Entry {
   });
   const tracking = () => terminal.modes.mouseTrackingMode !== 'none';
   const copy = (text: string) => run('clipboard', api.copy(text), session.connectionId);
+  // Copying leaves the selection in place, so it can be copied again or extended.
+  const copySelection = () => {
+    const text = terminal.getSelection();
+    if (text) void copy(text);
+  };
   const inputFailed = (message: string) => localErrors.report({
     source: 'terminal', message, label: connectionOf(session.connectionId)?.label ?? 'App',
     connectionId: session.connectionId, terminalId: session.id,
@@ -433,11 +489,6 @@ function create(session: TerminalSession): Entry {
         return;
       }
       terminal.focus();
-      const copySelection = () => {
-        const text = terminal.getSelection();
-        terminal.clearSelection();
-        if (text) void copy(text);
-      };
       const paste = () => {
         const epoch = transportEpoch, attempt = entry.session.attempt;
         return run('clipboard', api.readClipboard().then(text => {
@@ -447,9 +498,11 @@ function create(session: TerminalSession): Entry {
         }), session.connectionId);
       };
       openMenu({ x: event.clientX, y: event.clientY }, [
-        { label: 'Copy', disabled: !terminal.hasSelection(), action: copySelection },
-        { label: 'Paste', disabled: entry.session.status !== 'connected', action: () => void paste() },
-        { label: 'Select All', action: () => terminal.selectAll() },
+        { label: 'Copy', shortcut: menuShortcuts.copy, disabled: !terminal.hasSelection(), action: copySelection },
+        { label: 'Paste', shortcut: menuShortcuts.paste, disabled: entry.session.status !== 'connected', action: () => void paste() },
+        { label: 'Select All', shortcut: menuShortcuts.selectAll, action: () => terminal.selectAll() },
+        { separator: true },
+        { label: 'Find…', shortcut: menuShortcuts.find, action: () => openFind(entry) },
       ], { stale: connectionChanges(session.connectionId) });
     },
     true,
@@ -480,6 +533,16 @@ function create(session: TerminalSession): Entry {
   // Shift+F10 or the context menu key offers the terminal's links; with none, the key goes to the application.
   let menuKey = false;
   terminal.attachCustomKeyEventHandler((event) => {
+    const command = terminalCommand(event);
+    if (command) {
+      if (event.type === 'keydown') {
+        event.preventDefault();
+        if (command === 'copy' && !event.repeat) copySelection();
+        else if (command === 'find' && !event.repeat) openFind(entry);
+        else if (command !== 'copy' && command !== 'find') zoom(entry, command === 'zoom-in' ? 1 : command === 'zoom-out' ? -1 : undefined);
+      }
+      return false;
+    }
     if (
       event.key === 'ContextMenu' ||
       (event.key === 'F10' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey)
@@ -584,6 +647,116 @@ function stripOf(terminal: TerminalSession) {
     retry: connection?.status === 'connected' ? () => reconnectTerminal(terminal) : undefined,
   };
 }
+let findField: HTMLInputElement | null = null;
+/**
+ * The most matches the find bar counts. The search addon tracks one more, from the top of the scrollback, so that a
+ * count above the limit shows as more, and the active match's position only while it is among those counted.
+ */
+const findLimit = 1000;
+/** The find bar's count: the active match and the number of matches, or only that there are more than the limit. */
+function findCount({ index, count }: { index: number; count: number }) {
+  if (count <= findLimit) return `${index + 1}/${count}`;
+  return index >= 0 && index < findLimit ? `${index + 1}/${findLimit}+` : `${findLimit}+`;
+}
+/** Matches show in the theme's yellow over the terminal background, the active one stronger and outlined. */
+function findOptions(): ISearchOptions {
+  const { yellow = '#e5b96a', background = '#000000' } = theme();
+  const mix = (amount: number) =>
+    `#${[1, 3, 5].map((at) => Math.round(parseInt(yellow.slice(at, at + 2), 16) * amount + parseInt(background.slice(at, at + 2), 16) * (1 - amount)).toString(16).padStart(2, '0')).join('')}`;
+  return {
+    decorations: {
+      matchBackground: mix(0.3),
+      activeMatchBackground: mix(0.55),
+      activeMatchBorder: yellow,
+      matchOverviewRuler: yellow,
+      activeMatchColorOverviewRuler: yellow,
+    },
+  };
+}
+/** Whether the find bar's field takes the keyboard as it mounts, which follows a keypress before the next one. */
+let focusFind = false;
+/** Opens a terminal's find bar, or returns to it, with its text selected. */
+function openFind(entry: Entry) {
+  if (entry.find && findField) {
+    findField.focus();
+    findField.select();
+    return;
+  }
+  entry.find ??= { text: '', index: -1, count: 0 };
+  focusFind = true;
+  render();
+}
+/** Searches a terminal's scrollback upwards, towards older output, or downwards, wrapping at either end. */
+function searchFor(entry: Entry, text: string, up: boolean) {
+  if (!entry.find) return;
+  entry.find = { ...entry.find, text };
+  render();
+  if (up) entry.search.findPrevious(text, findOptions());
+  else entry.search.findNext(text, findOptions());
+}
+function closeFind(entry: Entry) {
+  entry.find = undefined;
+  entry.search.clearDecorations();
+  render();
+  entry.terminal.focus();
+}
+/**
+ * Enter selects the previous match and Shift+Enter selects the next. Escape returns focus to the terminal.
+ */
+function FindBar({ entry }: { entry: Entry | undefined }) {
+  const state = entry?.find;
+  if (!entry || !state) return null;
+  return (
+    <div
+      className="find-bar"
+      role="search"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          closeFind(entry);
+        } else if (terminalCommand(event.nativeEvent) === 'find') {
+          event.preventDefault();
+          findField?.select();
+        }
+      }}
+    >
+      <label className="find-field">
+        <Icon name="search" />
+        <input
+          ref={(node) => {
+            findField = node;
+            if (node && focusFind) {
+              focusFind = false;
+              node.focus();
+              node.select();
+            }
+          }}
+          className="input find-input"
+          type="text"
+          aria-label="Find in Terminal"
+          placeholder="Find"
+          spellCheck={false}
+          autoComplete="off"
+          value={state.text}
+          onChange={(event) => searchFor(entry, event.target.value, true)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229 || event.key !== 'Enter') return;
+            event.preventDefault();
+            if (state.text) searchFor(entry, state.text, !event.shiftKey);
+          }}
+        />
+      </label>
+      <span className="find-count" role="status" hidden={!state.text}>
+        {findCount(state)}
+      </span>
+      <IconButton icon="up" label="Previous Match" disabled={!state.count} onClick={() => searchFor(entry, state.text, true)} />
+      <IconButton icon="down" label="Next Match" disabled={!state.count} onClick={() => searchFor(entry, state.text, false)} />
+      <IconButton icon="close" label="Close Find" onClick={() => closeFind(entry)} />
+    </div>
+  );
+}
+
 /**
  * The terminal in view, with a strip above it while it is not connected. The strip stays in the accessibility tree
  * while the terminal is connected, so that its label is announced from the first change; the label is announced as it
@@ -628,6 +801,7 @@ export function Terminals() {
           </Button>
         )}
       </div>
+      <FindBar entry={session && entries.get(session.id)} />
       <div ref={frame} className="terminal-frame" />
     </section>
   );
@@ -647,18 +821,26 @@ onFocusRequest(() => {
   else entry.focusPending = { from: document.activeElement };
 });
 
-// Selecting text copies it, unless it is blank, and clears the selection. xterm finishes a selection in its document
+/**
+ * The terminal a primary press landed in, and whether the press selects: xterm starts a new selection with every press
+ * unless mouse reporting is on, where only Shift forces one. A press the terminal replaces keeps the original's record.
+ */
+let press: { entry: Entry; selecting: boolean } | undefined;
+// Text a press selects is copied, unless it is blank, and stays selected. xterm finishes a selection in its document
 // mouseup listener, which runs before this one. A press outside the terminals, as in a menu, leaves a selection alone.
-let pressedInTerminal = false;
-window.addEventListener('mousedown', (event) => { pressedInTerminal = event.button === 0 && host.contains(event.target as Node); }, true);
+window.addEventListener('mousedown', (event) => {
+  if (!event.isTrusted) return;
+  const entry = event.button === 0 ? [...entries.values()].find(({ element }) => element.contains(event.target as Node)) : undefined;
+  press = entry && { entry, selecting: event.shiftKey || entry.terminal.modes.mouseTrackingMode === 'none' };
+}, true);
 window.addEventListener('mouseup', (event) => {
-  if (event.button !== 0 || !pressedInTerminal) return;
-  for (const { terminal, session } of entries.values()) {
-    if (!terminal.hasSelection()) continue;
-    const text = terminal.getSelection();
-    terminal.clearSelection();
-    if (text.trim()) void run('clipboard', api.copy(text), session.connectionId);
-  }
+  const pressed = press;
+  if (event.button !== 0 || !pressed) return;
+  press = undefined;
+  const { terminal, session } = pressed.entry;
+  if (!pressed.selecting || !terminal.hasSelection()) return;
+  const text = terminal.getSelection();
+  if (text.trim()) void run('clipboard', api.copy(text), session.connectionId);
 });
 
 function update() {

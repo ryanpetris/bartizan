@@ -27,8 +27,8 @@ export class BrowserSession {
   readonly items = new Map<string, DownloadItem>();
   readonly saved = new Map<string, string>();
   application?: ApplicationSession;
-  /** The tab to give the keyboard once it is selected, or `true` for the next tab selected. */
-  focusing?: string | true;
+  /** The tab to give the keyboard once it is selected. */
+  focusing?: string;
   port?: number;
   network = Promise.resolve();
   closed = false;

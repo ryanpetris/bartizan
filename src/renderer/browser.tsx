@@ -1,8 +1,8 @@
 import { ApplicationStatus } from './application-status';
 import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import { applicationShowsPage, shortcutLabel, type BrowserAction, type BrowserShortcut, type Bounds, type PageShortcut } from '../shared';
-import { Icon, IconButton, Button, colorStyle } from './ui';
-import { api, store, run, render, describeError, dialogOpen, onFocusRequest, focusView, sessionColor, activeManifest, sessionTabs, selectTab } from './store';
+import { Icon, IconButton, Button, colorStyle, keyHint, macKeys } from './ui';
+import { api, store, run, render, describeError, dialogOpen, onFocusRequest, focusView, sessionColor, activeManifest } from './store';
 import type { BrowserTab, CertificateChallenge } from '../shared';
 import { currentTab as current, findText, setFindText, targetOf } from './tab-state';
 import { openMenu } from './menu';
@@ -62,7 +62,7 @@ function focusPage() {
   void act(workspace.id, 'focus', tab.id);
 }
 /** Runs a shortcut on the selected session: one the application takes itself, or the find bar, which the main process asks for once a page has left its key alone. */
-export function shortcut(name: Exclude<BrowserShortcut, 'new-connection'> | 'find') {
+export function shortcut(name: BrowserShortcut | 'find') {
   const { workspace, tab } = current();
   if (name === 'focus-address') focusAddress();
   else if (name === 'find') openFind();
@@ -72,11 +72,6 @@ export function shortcut(name: Exclude<BrowserShortcut, 'new-connection'> | 'fin
   else if (name === 'new-tab') void act(workspace.id, 'new').then(focusAddress);
   else if (name === 'close-tab') { if (tab) void act(workspace.id, 'close', tab.id).then(() => focusView()); }
   else if (name === 'reopen-tab') void act(workspace.id, 'reopen').then(() => focusView());
-  else {
-    const tabs = sessionTabs(workspace), index = tabs.findIndex((item) => item.id === tab?.id);
-    const next = tabs[(index + (name === 'next-tab' ? 1 : -1) + tabs.length) % tabs.length];
-    if (next && next.id !== tab?.id) selectTab(workspace.id, next.id);
-  }
 }
 /** The address the main process makes of what was entered in the address field, or nothing for one it would refuse. */
 function typedAddress(value: string) {
@@ -286,11 +281,12 @@ export function Browser() {
           navigate(listed[chosen] ?? address?.value ?? '', false);
         }}
       >
-        <IconButton icon="back" label="Back" disabled={!tab?.canBack} onClick={() => actOnTab('back')} />
-        <IconButton icon="forward" label="Forward" disabled={!tab?.canForward} onClick={() => actOnTab('forward')} />
+        <IconButton icon="back" label="Back" shortcut={shortcutHint('back')} disabled={!tab?.canBack} onClick={() => actOnTab('back')} />
+        <IconButton icon="forward" label="Forward" shortcut={shortcutHint('forward')} disabled={!tab?.canForward} onClick={() => actOnTab('forward')} />
         <IconButton
           icon={tab?.loading ? 'close' : 'reload'}
           label={tab?.loading ? 'Stop' : 'Reload'}
+          shortcut={!tab?.loading ? shortcutHint('reload') : undefined}
           data-loading={Boolean(tab?.loading)}
           disabled={!tab?.url}
           onClick={(event) => actOnTab(tab?.loading ? 'stop' : event.shiftKey ? 'hard-reload' : 'reload')}
@@ -306,6 +302,8 @@ export function Browser() {
             name="address"
             aria-label="Address"
             placeholder="Address"
+            data-tooltip="Address"
+            data-tooltip-shortcut={keyHint('CmdOrCtrl+L')}
             role="combobox"
             aria-autocomplete="list"
             aria-expanded={listed.length > 0}
@@ -362,6 +360,7 @@ export function Browser() {
             hidden={!zoomed}
             aria-label="Reset Zoom"
             data-tooltip="Reset Zoom"
+            data-tooltip-shortcut={shortcutHint('zoom-reset')}
             onClick={() => actOnTab('zoom-reset')}
           >
             {tab?.zoom}%
@@ -371,6 +370,7 @@ export function Browser() {
         <IconButton
           icon="code"
           label="Developer Tools"
+          shortcut={keyHint(macKeys() ? 'Alt+Cmd+I' : 'F12')}
           aria-pressed={Boolean(tab?.devtools)}
           disabled={!tab?.url}
           onClick={() => actOnTab('devtools')}
@@ -420,6 +420,7 @@ export function Browser() {
         <IconButton
           icon="plus"
           label="New Tab"
+          shortcut={keyHint('CmdOrCtrl+T')}
           onClick={() => {
             if (workspace) void act(workspace.id, 'new').then(focusAddress);
           }}
@@ -427,6 +428,7 @@ export function Browser() {
         <IconButton
           icon="close"
           label="Close Tab"
+          shortcut={keyHint('CmdOrCtrl+W')}
           disabled={!tab}
           onClick={() => {
             if (workspace && tab) void act(workspace.id, 'close', tab.id);

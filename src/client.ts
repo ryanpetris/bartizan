@@ -1,7 +1,7 @@
 import type { HelperEnvelope, HelperMessage } from './helper-messages';
 import { terminalInputInterrupted, vncLimits, type API, type Event } from './shared';
 import { maxTerminalInputChunk, type Transport } from './transport';
-export function createClient(transport: Transport): API {
+export function createClient(transport: Transport, requestAttention: API['requestAttention'] = () => {}): API {
   let nextId = 0;
   const invoke = async (request: Transport['request'], method: string, ...args: unknown[]): Promise<any> => {
     while (args.length && args.at(-1) === undefined) args.pop();
@@ -18,6 +18,7 @@ export function createClient(transport: Transport): API {
   const desktopOnly = () => new Error('VNC is available only in the desktop app');
 return {
   capabilities: () => call('capabilities'),
+  requestAttention,
   graphics: event => notify('graphics', event),
   reportError: input => call('report-error', input),
   clearErrors: () => call('clear-errors'),

@@ -16,7 +16,9 @@ export async function testBrowserInteractions(app, httpPort, first) {
     const box = await page.locator('.terminal-surface:not([hidden]) .xterm-screen').boundingBox();
     await page.mouse.move(box.x + 35, box.y + 8);
     await page.waitForTimeout(300);
+    await page.keyboard.down('Control');
     await page.mouse.click(box.x + 35, box.y + 8);
+    await page.keyboard.up('Control');
   };
   await clickTerminalLink(`http://localhost:${httpPort}/`);
   await waitState(page, s => s.workspaces[0]?.tabs[0]?.title === 'Remote fixture' && !s.workspaces[0]?.tabs[0]?.loading);
@@ -243,7 +245,20 @@ export async function testBrowserInteractions(app, httpPort, first) {
     assert.ok(!JSON.stringify(command).includes('rig-passphrase'));
   }
   const pendingChallenge = (await state()).challenges[0].id;
-  await page.reload();
+  // Keep the old modal alive until the reloaded document starts mounting its own.
+  const previousModal = await application.evaluateHandle(({ BrowserWindow }) => {
+    const { webContents } = BrowserWindow.getAllWindows()[0].contentView.children.find(view => view.getVisible() && view.webContents.getURL() === 'about:blank');
+    const close = webContents.close.bind(webContents);
+    webContents.close = () => {};
+    return () => close({ waitForBeforeUnload: false });
+  });
+  try {
+    await page.reload();
+    await page.locator('.modal-probe').waitFor({ state: 'attached' });
+  } finally {
+    await previousModal.evaluate(close => close());
+    await previousModal.dispose();
+  }
   const recovered = (await app.modal()).locator('#auth-dialog');
   await recovered.waitFor({ state: 'visible' });
   assert.equal((await state()).challenges[0].id, pendingChallenge);

@@ -11,6 +11,7 @@ import { tabToResults } from './lib/profile-launch.mjs';
 import { withDirectory, startSshd, sshProfile, waitFor, chooseOption } from './lib/harness.mjs';
 import { checkFontLoading } from './lib/font-loading.mjs';
 import { checkTerminalPaste, largePaste, pasteIntoTerminal } from './lib/terminal-input.mjs';
+import { checkTerminalCommands } from './lib/terminal-commands.mjs';
 import { checkWebAssets } from './lib/web-assets.mjs';
 import { checkTerminalRecovery } from './lib/terminal-recovery.mjs';
 
@@ -232,6 +233,24 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await page.waitForFunction(() => window.rigOutput.includes('1301 1201'));
   await api('resize', terminal, 80, 24);
   await checkTerminalPaste(page, data => api('input', terminal, data), () => page.evaluate(() => window.rigOutput));
+  // The terminal copies to a clipboard the rig can read back.
+  await page.evaluate(() => {
+    window.rigClipboard = { original: navigator.clipboard, text: '' };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.rigClipboard.text = text; }, readText: async () => window.rigClipboard.text } });
+  });
+  await checkTerminalCommands({
+    page,
+    send: data => api('input', terminal, data),
+    clipboard: { read: () => page.evaluate(() => window.rigClipboard.text), write: text => page.evaluate(text => { window.rigClipboard.text = text; }, text) },
+    menuPage: async () => page,
+    fontSize: () => page.evaluate(() => window.rigState.settings.terminalFontSize),
+    setTheme: async theme => {
+      await api('settings', { theme });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    },
+    narrow: width => page.setViewportSize(width ? { width, height: 600 } : desktopSize),
+  });
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: window.rigClipboard.original }));
   // Output keeps pace with the page, so Ctrl+C during a flood of output returns the prompt promptly.
   const rows = page.locator('.terminal-surface:not([hidden]) .xterm-rows');
   await api('input', terminal, "PS1='WEB''_PROMPT$ '\n");

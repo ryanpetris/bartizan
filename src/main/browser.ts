@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { BrowserWindow, ContextMenuParams } from 'electron';
-import type { BrowserShortcut, Event, Workspace } from '../shared';
+import type { PageKeyAction, Event, Workspace } from '../shared';
 import type { ConnectionController } from './connection';
 import type { BrowserWindowController } from './browser-window';
 import { BrowserSession } from './browser-session';
@@ -16,7 +16,7 @@ export class Browsers {
   pageMenu?: (workspaceId: string, tabId: string, params: ContextMenuParams) => void;
   added?: () => void;
   constructor(readonly connection: ConnectionController, readonly host: BrowserWindowController, readonly window: BrowserWindow,
-    readonly shortcut: (id: string, action: Exclude<BrowserShortcut, 'devtools'> | 'find') => void, readonly send: (event: Event) => void) {}
+    readonly shortcut: (id: string, action: PageKeyAction) => void, readonly send: (event: Event) => void) {}
   async open(url?: string, session?: string, fallback = false, application?: Pick<Workspace, 'name' | 'application'>) {
     const named = session ? this.entries.get(session) : undefined;
     const usable = named && !named.info.application ? named : undefined;

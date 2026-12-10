@@ -242,10 +242,9 @@
   :is(.console-windows, .console-status) .drop-before::before { left: 0; }
   :is(.console-windows, .console-status) .drop-after::after { right: 0; }
 
-  /* Windows line: the shown connection's terminals, VNC tabs and browser sessions, numbered in order; the current one is in inverse video. */
-  .console-windows .connection-items { display: flex; flex: none; gap: 0; counter-reset: console-window -1; }
-  .console-windows .connection-items > li { position: relative; display: flex; flex: none; counter-increment: console-window; }
-  .console-windows .row-entry:has([data-kind="tab"]) { counter-increment: none; }
+  /* Windows line: the shown connection's items, numbered where a jump key selects them. */
+  .console-windows .connection-items { display: flex; flex: none; gap: 0; }
+  .console-windows .connection-items > li { position: relative; display: flex; flex: none; }
   .console-windows .row { display: flex; flex: none; }
   /* An entry always holds room for its buttons at its end, and a numbered one a cell for the flag of the current one: showing them moves nothing and covers nothing. The first entry starts at the lines' inset. */
   .console-windows .nav-item { gap: 6px; width: auto; min-width: 6ch; height: 100%; padding: 0 max(0.5ch, calc(var(--actions) * 3.5ch - 0.5ch)) 0 0.5ch; border-radius: 0; font-weight: 400; }
@@ -261,7 +260,7 @@
   .console-windows .nav-meta:not(:empty)::before { content: "(" / ""; }
   .console-windows .nav-meta:not(:empty)::after { content: ")" / ""; }
   .console-windows :is([data-kind="terminal"], [data-kind="vnc"], [data-kind="browser"]) .nav-icon { display: none; }
-  .console-windows :is([data-kind="terminal"], [data-kind="vnc"], [data-kind="browser"]) .nav-label::before { content: counter(console-window) ":" / ""; color: var(--text-muted); }
+  .console-windows .nav-label[data-number]::before { content: attr(data-number) ":" / ""; color: var(--text-muted); }
   .console-windows .nav-item:is([aria-current="page"], [data-status="closed"]) .nav-label::before { color: inherit; }
   /* A browser session is a bracketed group in its colour: its name, then its tabs. */
   .console-windows .session { margin-left: 1ch; color: var(--session-color); }
@@ -395,6 +394,9 @@
   .find-field .icon { left: 8px; width: 14px; height: 14px; }
   .find-input { height: 24px; padding-left: 29px; }
   .find-count { font-size: 12px; }
+  @container terminal-view (max-width: 299px) { .find-bar { height: auto; padding: 3px 4px; row-gap: 3px; } }
+  @container terminal-view (max-width: 179px) { .find-bar .icon-button { width: 24px; } }
+  @container terminal-view (max-width: 79px) { .find-input { padding: 0 4px; } }
   :is(.browser-error, .certificate-notice) { padding: 4px 8px 4px 12px; }
   .certificate-warning { padding: 32px 24px 24px; }
   /* Empty states are plain text; Nothing Open is the outline of a terminal over its words. */

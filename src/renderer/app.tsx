@@ -3,7 +3,7 @@ import '@xterm/xterm/css/xterm.css';
 import { Component, useInsertionEffect, useLayoutEffect, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { browserShortcut, type BrowserShortcut, type State } from '../shared';
+import { browserShortcut, shortcutKey, type State } from '../shared';
 import {
   api,
   groups,
@@ -20,9 +20,11 @@ import {
   dialogOpen,
   dialogHost,
   rows,
+  itemRows,
   sameRow,
   selectedRow,
   activateTab,
+  selectTab,
   activeTab,
   sessionTabs,
   renumber,
@@ -31,6 +33,7 @@ import {
   connectionOf,
   openTerminal,
   openBrowser,
+  run,
 } from './store';
 import { recordVisits } from './browser-suggestions';
 import * as terminals from './terminals';
@@ -41,7 +44,7 @@ import * as errors from './errors';
 import { activeTheme } from './themes';
 import { windowTitle, FullscreenHint } from './chrome';
 import { Challenges } from './challenges';
-import { Settings } from './settings';
+import { Settings, openSettings } from './settings';
 import { ModalLayer, Modal } from './overlay';
 import { Connect } from './connect';
 import { Details } from './details';
@@ -66,8 +69,38 @@ onDialogChange(render);
 onRefocusView(refocus);
 let loaded = false;
 const startupConnect = { kind: 'connect' } as const;
-const tabShortcuts = new Set<BrowserShortcut>(['new-tab', 'close-tab', 'reopen-tab', 'next-tab', 'previous-tab']);
 let startupError: string | undefined;
+
+function pressShortcut(shortcut: NonNullable<ReturnType<typeof browserShortcut>> | 'find', repeat = false) {
+  const selection = store.selection;
+  if (typeof shortcut === 'number' || shortcut === 'next-tab' || shortcut === 'previous-tab') {
+    const connectionId = currentConnection();
+    if (!connectionId || !selection) return false;
+    const items = itemRows(connectionId);
+    if (!items.length || typeof shortcut === 'number' && repeat) return true;
+    const shown = selectedRow(store.state, selection);
+    const current = shown ? items.findIndex(row => sameRow(row, shown)) : -1;
+    const next = typeof shortcut === 'number' ? shortcut - 1 :
+      shortcut === 'next-tab' ? (current + 1) % items.length :
+        (current < 0 ? items.length - 1 : (current + items.length - 1) % items.length);
+    const row = items[next];
+    if (row && next !== current) {
+      if (row.kind === 'browser') selectTab(row.id, row.tab);
+      else select({ kind: row.kind, id: row.id });
+    }
+  } else if (shortcut === 'settings') {
+    if (!repeat) openSettings();
+  } else if (shortcut === 'new-connection') {
+    if (!repeat) showConnect();
+  } else {
+    if (selection?.kind !== 'browser') return false;
+    if ((shortcut === 'new-tab' || shortcut === 'close-tab' || shortcut === 'reopen-tab') &&
+        store.state.workspaces.find(w => w.id === selection.id)?.application) return false;
+    if (!repeat) browser.shortcut(shortcut);
+  }
+  return true;
+}
+
 /** State comes only from state events, which arrive in order; the main process sends one whenever the page loads. */
 function applyState(state: State) {
   const earlier = store.state;
@@ -272,9 +305,10 @@ function App() {
             select({ kind: 'browser', id: event.id });
           break;
         case 'browser-shortcut':
-          if (store.selection?.kind !== 'browser' || store.selection.id !== event.id || dialogOpen()) break;
-          if (event.action === 'new-connection') showConnect();
-          else browser.shortcut(event.action);
+          if (store.selection?.kind === 'browser' && store.selection.id === event.id && !dialogOpen()) pressShortcut(event.action);
+          break;
+        case 'open-settings':
+          if (!dialogOpen()) openSettings();
           break;
         case 'paste-and-go':
           if (store.selection?.kind === 'browser' && !dialogOpen()) browser.go(event.text);
@@ -297,19 +331,25 @@ function App() {
     });
 
     const keydown = (event: KeyboardEvent) => {
+      if (dialogOpen() || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.getModifierState('AltGraph')) return;
       const { key, code, ctrlKey: control, metaKey: meta, altKey: alt, shiftKey: shift } = event;
       const shortcut = browserShortcut({ key, code, control, meta, alt, shift }), selection = store.selection;
-      if (shortcut === 'new-connection') {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!dialogOpen()) showConnect();
-      } else if (shortcut && selection?.kind === 'browser' && !dialogOpen()) {
-        // An application's session keeps the keys that manage tabs.
-        if (tabShortcuts.has(shortcut) && store.state.workspaces.find((w) => w.id === selection.id)?.application) return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (!event.repeat || shortcut === 'next-tab' || shortcut === 'previous-tab') browser.shortcut(shortcut);
+      const target = event.target;
+      const editing = target instanceof HTMLElement && !target.closest('.xterm') &&
+        (target.isContentEditable || target.matches('input, textarea, select'));
+      const terminalKey = control && shift && !alt && !meta && shortcutKey({ key, code });
+      if ((terminalKey === 't' || terminalKey === 'w') && !editing && (selection?.kind === 'terminal' || selection?.kind === 'connection')) {
+        const connectionId = currentConnection();
+        if (terminalKey === 't' && connectionId && connectionOf(connectionId)?.status === 'connected') {
+          if (!event.repeat) void openTerminal(connectionId);
+        } else if (terminalKey === 'w' && selection.kind === 'terminal') {
+          if (!event.repeat) void run('session', api.closeTerminal(selection.id), connectionId);
+        } else return;
+      } else if (shortcut === undefined || !pressShortcut(shortcut, event.repeat)) {
+        return;
       }
+      event.preventDefault();
+      event.stopPropagation();
     };
     window.addEventListener('keydown', keydown, true);
     return () => {

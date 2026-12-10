@@ -1,11 +1,12 @@
 import { useInsertionEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { Theme } from '..';
 import { HomeButton, ContextTitle, ContextActions, AppActions, NewConnectionButton } from '../../chrome';
-import { NavGroup, AddButton, ConnectionItems, ConnectionChips, ConnectionPages, ConnectionTools, ItemsMenuButton, itemsMenuRoom } from '../../nav';
+import { NavGroup, AddButton, ConnectionItems, ConnectionChips, ConnectionPages, ConnectionTools, ItemsMenuButton, itemsMenuRoom, ConsoleOrdinals } from '../../nav';
 import { ErrorsButton } from '../../errors';
 import { hoveredLink } from '../../browser';
 import { terminalFontFamily } from '../../fonts';
-import { store, groups, currentConnection } from '../../store';
+import { store, groups, currentConnection, itemOrdinals } from '../../store';
+import { useTerminalAttention } from '../../terminal-attention';
 import './style.css';
 
 /**
@@ -85,6 +86,7 @@ function Strip({ name, children }: { name?: string; children: ReactNode }) {
  * terminal read as one.
  */
 function Chrome() {
+  useTerminalAttention();
   const all = groups(),
     current = currentConnection(),
     font = store.state.settings.terminalFont;
@@ -94,6 +96,7 @@ function Chrome() {
     return () => void root.style.removeProperty('--console-font');
   }, [font]);
   const selected = all.find((group) => group.connection.id === current);
+  const ordinals = selected && itemOrdinals(selected.connection.id);
   // What the lines below the view take of the window's height, which a dialog stays clear of. Dialogs draw in a document
   // of their own, which takes the root's attributes.
   const lines = store.fullscreen === 'content' ? 0 : selected ? 2 : 1;
@@ -116,18 +119,20 @@ function Chrome() {
         </div>
       </header>
       <nav className="console-windows" aria-label={selected?.connection.label} hidden={!selected}>
-        <NavGroup name="windows" className="console-nav">
-          <Strip>{selected && <ConnectionItems group={selected} />}</Strip>
-          {selected && (
-            <>
-              <AddButton connection={selected.connection} />
-              <span className="console-fill" />
-              <ItemsMenuButton group={selected} />
-              <ConnectionPages connection={selected.connection} compact />
-              <ConnectionTools connection={selected.connection} />
-            </>
-          )}
-        </NavGroup>
+        <ConsoleOrdinals.Provider value={ordinals}>
+          <NavGroup name="windows" className="console-nav">
+            <Strip>{selected && <ConnectionItems group={selected} />}</Strip>
+            {selected && (
+              <>
+                <AddButton connection={selected.connection} />
+                <span className="console-fill" />
+                <ItemsMenuButton group={selected} />
+                <ConnectionPages connection={selected.connection} compact />
+                <ConnectionTools connection={selected.connection} />
+              </>
+            )}
+          </NavGroup>
+        </ConsoleOrdinals.Provider>
       </nav>
       <footer className="console-status">
         <div className="console-places">

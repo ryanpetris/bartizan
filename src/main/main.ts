@@ -1,4 +1,4 @@
-import { app, BrowserWindow, WebContentsView, Menu, ipcMain, dialog, nativeTheme, clipboard, type IpcMainInvokeEvent, type IpcMainEvent, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, WebContentsView, Menu, ipcMain, dialog, nativeTheme, clipboard, type IpcMainInvokeEvent, type IpcMainEvent } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,13 +7,14 @@ import { configurationFile } from '../core/config';
 import { createBackend } from '../backend/app';
 import { dispatch, type Request } from '../transport';
 import { graphicsLog, observeGraphics } from './graphics';
+import { applicationMenu } from './application-menu';
 import { Browsers } from './browser';
 import { BrowserWindowController } from './browser-window';
 import { LinkMenus, externalBrowserAvailable } from './link-menu';
 import { Overlays } from './overlays';
 import { Menus } from './menus';
 import { themes } from '../themes';
-import { applications, defaultSettings, browserActions, overlayNames, pageShortcuts, type ApplicationId, type PageShortcut, type FullscreenMode, type Event, type Question } from '../shared';
+import { applications, defaultSettings, browserActions, overlayNames, type ApplicationId, type PageShortcut, type FullscreenMode, type Event, type Question } from '../shared';
 
 const args = process.argv.slice(process.defaultApp ? 2 : 1);
 if (args[0] === 'serve') {
@@ -59,7 +60,12 @@ else void app.whenReady().then(async () => {
   window.on('leave-full-screen', () => { fullscreen = false; fullscreenChanged(); });
   const reveal = () => { if (window.isMinimized()) window.restore(); window.focus(); };
   let activatedAt = -Infinity;
-  window.on('focus', () => { activatedAt = performance.now(); });
+  let clearAttention: (() => void) | undefined;
+  window.on('focus', () => {
+    activatedAt = performance.now();
+    clearAttention?.();
+    clearAttention = undefined;
+  });
   const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) => event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === origin;
   const backend = await createBackend({
     file, directory: app.getPath('userData'), helper: join(__dirname, 'askpass.cjs'),
@@ -154,13 +160,9 @@ else void app.whenReady().then(async () => {
   menus.observe(window.webContents);
   app.on('web-contents-created', created);
   window.once('closed', () => app.off('web-contents-created', created));
-  const menu: MenuItemConstructorOptions[] = process.platform === 'darwin' ? [{ role: 'appMenu' }, { role: 'editMenu' }] : [];
-  menu.push({ label: 'Page', submenu: (Object.keys(pageShortcuts) as PageShortcut[]).flatMap(name => pageShortcuts[name]
-    .filter(accelerator => process.platform === 'darwin' || !accelerator.startsWith('Cmd+'))
-    .map(accelerator => ({ label: name, accelerator, click: () => pageShortcut(name) }))) });
-  menu.push({ label: 'View', submenu: [{ label: 'Toggle Fullscreen', accelerator: 'F11', click: toggleFullscreen }] });
-  if (process.platform === 'darwin') menu.push({ role: 'windowMenu' });
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menu));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(applicationMenu(process.platform === 'darwin', pageShortcut, () => {
+    if (!overlays.holdsModal() && !overlays.visible('popup')) send({ type: 'open-settings' });
+  }, toggleFullscreen)));
   const linkMenus = new LinkMenus(menus, sessions, browsers, serialize, id => send({ type: 'select-browser', id }), (message, id, label) => reportError('link', message, id, label));
   // Text fields of the application and its dialogs have a menu of their own; the address field's names the page it shows.
   // A terminal's input is a text field too, but the terminal has its own handling of the mouse.
@@ -300,6 +302,17 @@ else void app.whenReady().then(async () => {
   ipcMain.handle('vnc-write', (event, connectionId, id, attempt, data) => {
     if (!trusted(event)) throw new Error('Untrusted caller');
     return backend.writeVnc(connectionId, id, attempt, data);
+  });
+  ipcMain.on('request-attention', event => {
+    if (!trusted(event) || window.isFocused() || clearAttention) return;
+    const dock = app.dock;
+    if (dock) {
+      const request = dock.bounce('informational');
+      if (request !== -1) clearAttention = () => dock.cancelBounce(request);
+    } else {
+      window.flashFrame(true);
+      clearAttention = () => window.flashFrame(false);
+    }
   });
   // A page that has gone, or been replaced and is still loading, holds no terminal back; once loaded it attaches.
   window.webContents.on('render-process-gone', () => backend.detach('desktop'));

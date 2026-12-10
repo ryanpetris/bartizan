@@ -4,6 +4,7 @@ import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { withDirectory, startSshd, sshProfile, launch, waitFor } from './lib/harness.mjs';
+import { checkTerminalCommands } from './lib/terminal-commands.mjs';
 
 await withDirectory('links', async (directory, cleanup) => {
   const requests = [], posts = [];
@@ -115,10 +116,16 @@ await withDirectory('links', async (directory, cleanup) => {
     return position;
   };
   const rightClick = (row, link) => async () => { const { x, y } = await point(row, link); await page.mouse.click(x, y, { button: 'right' }); };
-  const leftClick = async row => { const { x, y } = await point(row); await page.mouse.click(x, y); };
+  /** Clicks a link, with Ctrl unless `plain`. */
+  const leftClick = async (row, plain = false) => {
+    const { x, y } = await point(row);
+    if (!plain) await page.keyboard.down('Control');
+    await page.mouse.click(x, y);
+    if (!plain) await page.keyboard.up('Control');
+  };
   const shiftF10 = async () => { await surface.locator('textarea').focus(); await page.keyboard.press('Shift+F10'); };
   const single = ['Open in New Browser', 'Open in External Browser', '-', 'Copy Link'];
-  const terminalMenu = ['Copy (disabled)', 'Paste', 'Select All'];
+  const terminalMenu = ['Copy (disabled)', 'Paste', 'Select All', '-', 'Find…'];
   const shiftRightClick = row => async () => {
     const { x, y } = await point(row, false);
     await page.keyboard.down('Shift');
@@ -190,10 +197,32 @@ await withDirectory('links', async (directory, cleanup) => {
   await pasted(() => page.keyboard.press('Shift+Insert'));
   await menu(rightClick(0, false), terminalMenu);
   await choose('Select All');
-  await menu(rightClick(0, false), ['Copy', 'Paste', 'Select All']);
+  await menu(rightClick(0, false), ['Copy', 'Paste', 'Select All', '-', 'Find…']);
   await choose('Copy');
   await expect.poll(clipboard).toContain('PASTE-SCREEN');
   console.log('Elsewhere the terminal menu copies, pastes and selects all, and Paste, Ctrl+Shift+V and Shift+Insert paste in bracketed paste mode.');
+
+  const otherTerminal = await api('newTerminal', connection);
+  await waitState(s => s.terminals.find(t => t.id === otherTerminal)?.status === 'connected', 'second terminal');
+  await checkTerminalCommands({
+    page,
+    send: data => api('input', terminal, data),
+    clipboard: { read: clipboard, write: text => application.evaluate(({ clipboard }, text) => clipboard.writeText(text), text) },
+    menuPage: app.popup,
+    fontSize: async () => (await app.state()).settings.terminalFontSize,
+    setTheme: async theme => {
+      await api('settings', { theme });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    },
+    other: async () => {
+      await page.locator(`.nav-item[data-kind="terminal"][data-id="${otherTerminal}"]`).click();
+      await expect(page.locator(`.terminal-surface:not([hidden]) .xterm-rows`)).toContainText('$');
+    },
+    back: showTerminal,
+  });
+  await api('closeTerminal', otherTerminal);
+  await waitState(s => !s.terminals.some(t => t.id === otherTerminal), 'second terminal closed');
+  await showTerminal();
 
   await show(`${plain}\r\n\x1b]8;;${osc}\x07Linked label\x1b]8;;\x07`);
   await application.evaluate(({ clipboard }) => clipboard.writeText(''));
@@ -202,9 +231,22 @@ await withDirectory('links', async (directory, cleanup) => {
   await page.mouse.move(x + 100, y, { steps: 5 });
   await page.mouse.up();
   await expect.poll(async () => { const text = await clipboard(); return text.length > 5 && plain.includes(text); }).toBe(true);
+  // Ctrl+dragging selects and copies without opening a link, even when it selects the text already selected.
+  for (const [row, width, source] of [[0, 100, plain], [0, 100, plain], [1, 40, 'Linked label'], [1, 40, 'Linked label']]) {
+    await application.evaluate(({ clipboard }) => clipboard.writeText(''));
+    const at = await point(row);
+    await page.keyboard.down('Control');
+    await page.mouse.down();
+    await page.mouse.move(at.x + width, at.y, { steps: 5 });
+    await page.mouse.up();
+    await page.keyboard.up('Control');
+    await expect.poll(async () => { const text = await clipboard(); return text.length > 3 && source.includes(text); }).toBe(true);
+  }
+  await leftClick(0, true);
+  await leftClick(1, true);
   await page.waitForTimeout(300);
   assert.equal((await app.state()).workspaces.length, 0);
-  console.log('Dragging across a terminal link copies the selected part without opening it.');
+  console.log('Dragging across a terminal link, with or without Ctrl, copies the selected part without opening it, and a click without Ctrl opens neither kind of link.');
   await leftClick(0);
   let state = await waitState(s => s.workspaces.length === 1 && s.workspaces[0].tabs.length === 1, 'first browser');
   const first = state.workspaces[0].id;
@@ -214,7 +256,7 @@ await withDirectory('links', async (directory, cleanup) => {
   await leftClick(1);
   state = await waitState(s => s.workspaces[0].tabs.length === 2, 'second tab');
   assert.deepEqual([state.workspaces.length, state.workspaces[0].tabs[1].url], [1, osc]);
-  console.log('Clicking a terminal link opens it in the connection\'s browser session.');
+  console.log('Ctrl+clicking a terminal link opens it in the connection\'s browser session.');
 
   await showTerminal();
   const withBrowser = ['Open in New Browser', 'Open in Browser', 'Open in External Browser', '-', 'Copy Link'];
@@ -522,8 +564,12 @@ await withDirectory('links', async (directory, cleanup) => {
   await expect.poll(pageFocused).toBe(true);
   await pageKey('PageUp', ['control']);
   await toolsState((tabs, w) => w.activeTab === tabs[0].id);
-  await pageKey('Tab', ['control', 'shift']);
-  await toolsState((tabs, w) => w.activeTab === tabs[3].id);
+  await pageKey('PageDown', ['control']);
+  await toolsState((tabs, w) => w.activeTab === tabs[1].id);
+  for (const [key, modifiers, to] of [['Tab', ['control'], 2], ['Tab', ['control'], 3], ['Tab', ['control', 'shift'], 2], ['Tab', ['control'], 3]]) {
+    await pageKey(key, modifiers);
+    await toolsState((tabs, w) => w.activeTab === tabs[to].id);
+  }
   await pageKey('W', ['control']);
   tabs = await toolsState(tabs => tabs.length === 3);
   await toolsState((tabs, w) => w.activeTab === tabs[2].id && w.closedTabs === 1);
@@ -534,10 +580,10 @@ await withDirectory('links', async (directory, cleanup) => {
   tabs = await toolsState(tabs => tabs.length === 5);
   await expect(address).toBeFocused();
   await page.keyboard.press('Control+w');
-  tabs = await toolsState(tabs => tabs.length === 4);
+  tabs = await toolsState((tabs, w) => tabs.length === 4 && w.activeTab === tabs[3].id);
   await address.focus();
-  await page.keyboard.press('Control+PageDown');
-  await toolsState((tabs, w) => w.activeTab === tabs[0].id);
+  await page.keyboard.press('Control+PageUp');
+  await toolsState((tabs, w) => w.activeTab === tabs[2].id);
   await page.keyboard.press('Control+t');
   await toolsState(tabs => tabs.length === 5);
   await page.keyboard.press('Control+Shift+t');

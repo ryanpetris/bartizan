@@ -10,4 +10,4 @@ contextBridge.exposeInMainWorld('bartizan', createClient({
     ipcRenderer.on('event', listener);
     return () => ipcRenderer.removeListener('event', listener);
   },
-}));
+}, () => ipcRenderer.send('request-attention')));

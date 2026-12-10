@@ -5,6 +5,7 @@ import { NavGroup, AddButton, ConnectionChips, ConnectionItems, ConnectionName, 
 import { ErrorsButton } from '../../errors';
 import { IconButton } from '../../ui';
 import { groups, currentConnection, render, type Group } from '../../store';
+import { useTerminalAttention } from '../../terminal-attention';
 import './style.css';
 
 /** Brings the entry a list marks as current into view whenever another entry becomes the current one or the list is new. */
@@ -46,6 +47,7 @@ const narrow = (group: Group) => thin && !group.entries.some(({ workspace }) => 
  * connection's items by its icon alone. The rail's tooltips, and a thin panel's, show beside their controls.
  */
 function Chrome() {
+  useTerminalAttention();
   const current = shownGroup();
   const connection = current?.connection;
   const rail = useReveal('.rail-connections [aria-current="true"]'),

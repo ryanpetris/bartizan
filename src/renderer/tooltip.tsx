@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useReducer, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { Popup, popupOpen, windowRect } from './popup';
 import { watchOverlays } from './overlay';
 import { useStore } from './store';
@@ -11,11 +11,11 @@ import { useStore } from './store';
  * that moves its control from under the pointer, the window resizing or losing focus, or the control going, and as the
  * pointer leaves the control or reaches the tooltip, or focus leaves the control. It shows below its control, or above
  * where there is no room, or beside a control inside an element with `data-tooltip-side`. It does not show where the
- * control's text already says the same in full.
+ * control's text already says the same in full, except for an accompanying shortcut.
  */
 const delay = 500,
   grace = 400;
-type Tip = { anchor: HTMLElement; text: string };
+type Tip = { anchor: HTMLElement; text: string; shortcut?: string };
 let shown: Tip | undefined;
 let update: ((tip: Tip | undefined) => void) | undefined;
 /** The control whose tooltip waits for the delay, and the timer that shows it. */
@@ -61,12 +61,20 @@ function saysSame(anchor: HTMLElement, text: string) {
   }
   return squash(parts.join('')) === squash(text);
 }
-function show(anchor: HTMLElement) {
+function tipOf(anchor: HTMLElement): Tip | undefined {
   const text = anchor.dataset.tooltip;
-  if (!text || !anchor.isConnected || !anchor.getClientRects().length || popupOpen() || saysSame(anchor, text)) return hide();
+  if (!text) return;
+  const shortcut = anchor.dataset.tooltipShortcut;
+  if (saysSame(anchor, text)) return shortcut ? { anchor, text: '', shortcut } : undefined;
+  return { anchor, text, shortcut };
+}
+function show(anchor: HTMLElement) {
+  if (!anchor.isConnected || !anchor.getClientRects().length || popupOpen()) return hide();
+  const tip = tipOf(anchor);
+  if (!tip) return hide();
   clearTimeout(timer);
   pending = undefined;
-  set({ anchor, text });
+  set(tip);
 }
 /** Shows a control's tooltip after the delay, or at once while one is showing or has just gone; without one, hides it. */
 function want(anchor: HTMLElement | undefined) {
@@ -142,7 +150,6 @@ export function Tooltip() {
   // The interface changing around the control, as a row added above it, can move it.
   useStore();
   const [tip, setTip] = useState(shown);
-  const [, redraw] = useReducer((count: number) => count + 1, 0);
   useLayoutEffect(() => {
     update = setTip;
     setTip(shown);
@@ -157,16 +164,20 @@ export function Tooltip() {
     // The control going, or losing its tooltip, takes the tooltip with it; a new one replaces it; one that resizes moves it.
     const resized = new view.ResizeObserver(() => {
       if (!anchor.isConnected || !anchor.getClientRects().length) hide();
-      else redraw();
+      else if (shown?.anchor === anchor) {
+        const next = tipOf(anchor);
+        if (!next) hide();
+        else set(next);
+      }
     });
     resized.observe(anchor);
     const changed = new view.MutationObserver(() => {
       if (shown?.anchor !== anchor) return;
-      const text = anchor.dataset.tooltip;
-      if (!text || saysSame(anchor, text)) hide();
-      else if (text !== shown.text) set({ ...shown, text });
+      const next = tipOf(anchor);
+      if (!next) hide();
+      else if (next.text !== shown.text || next.shortcut !== shown.shortcut) set(next);
     });
-    changed.observe(anchor, { attributes: true, attributeFilter: ['data-tooltip'] });
+    changed.observe(anchor, { attributes: true, attributeFilter: ['data-tooltip', 'data-tooltip-shortcut'] });
     return () => {
       resized.disconnect();
       changed.disconnect();
@@ -181,7 +192,8 @@ export function Tooltip() {
     : { ...box, y: box.y - gap, height: box.height + 2 * gap };
   return (
     <Popup anchor={around} side={side} tooltip className="tooltip" role="tooltip">
-      <span className="tooltip-text">{tip.text}</span>
+      {tip.text && <span className="tooltip-text">{tip.text}</span>}
+      {tip.shortcut && <kbd className="tooltip-shortcut">{tip.shortcut}</kbd>}
     </Popup>
   );
 }

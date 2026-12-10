@@ -21,7 +21,8 @@ export function watchOverlays(watch: (target: Document) => void) {
 function open(name: OverlayName) {
   let ready = documents.get(name);
   if (!ready) {
-    const child = window.open('about:blank', `overlay-${name}`);
+    // A reloaded page opens a fresh overlay even if the previous one is still closing.
+    const child = window.open('about:blank', '_blank', `overlay-${name}`);
     ready = child
       ? prepare(child.document, name).then((target) => {
           for (const watch of watchers) watch(target);

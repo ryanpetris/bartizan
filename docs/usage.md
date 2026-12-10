@@ -36,11 +36,15 @@ printf '\033]2;Build & tests\007'
 
 While a terminal is not connected, a status strip above it shows **Connecting**, **Connection closed**, **Connection failed**, **Terminal closed**, or **Terminal failed**, and disappears once the shell connects. The terminal's scrollback stays visible and selectable below the strip. When the connection or terminal is closed or failed, **Reconnect** in the strip reconnects the connection or starts a fresh shell in the terminal while keeping its scrollback.
 
-Drag to select text. Releasing the mouse copies nonblank text to the clipboard and clears the selection. Hold Shift while dragging when a remote program handles mouse input. Remote programs can also write to the clipboard using OSC 52; clipboard queries are ignored.
+When a terminal that is not in view rings the bell, a bell indicator marks its row, its connection when that connection is not in view, and, when items overflow, **List All Items** (and the terminal's entry in that menu) until you view that terminal. In the desktop app, a terminal bell while Bartizan's window is unfocused also requests attention from the operating system until the window is focused.
 
-Right-click a terminal away from links for **Copy**, **Paste** and **Select All**. Select All selects the whole scrollback for **Copy**. When a remote program handles mouse input, right clicks go to the program; hold Shift for the menu. Ctrl+Shift+V and Shift+Insert also paste, or Cmd+V on macOS. A disconnect discards any unsent text. If the web client reconnects to the same shell, that shell may already have received part of a bracketed paste. Press Ctrl+C to cancel that input.
+Drag to select text. Releasing the mouse copies nonblank text to the clipboard and keeps the selection. Ctrl+Shift+C (or Cmd+C on macOS) also copies selected text. Hold Shift while dragging when a remote program handles mouse input. Remote programs can also write to the clipboard using OSC 52; clipboard queries are ignored.
 
-Click an HTTP or HTTPS link to open it in the nearest browser below the terminal in navigation, or else the nearest one above it. Without a browser, Bartizan creates one at the end of the list. Right-click a link to choose a different destination. Shift+F10 offers links from the terminal, each with its destinations in a submenu when there are several; when there are none, the key goes to the remote program.
+Right-click a terminal away from links for **Copy**, **Paste**, **Select All** and **Find…**. Select All (or Cmd+A on macOS) selects the whole scrollback for **Copy**. When a remote program handles mouse input, right clicks go to the program; hold Shift for the menu. Ctrl+Shift+V and Shift+Insert also paste, or Cmd+V on macOS. A disconnect discards any unsent text. If the web client reconnects to the same shell, that shell may already have received part of a bracketed paste. Press Ctrl+C to cancel that input.
+
+Ctrl+Shift+F (or Cmd+F on macOS) opens **Find in Terminal** above the terminal to search its scrollback. Enter and Shift+Enter move between matches, and Escape closes it. Ctrl+=, Ctrl+- and Ctrl+0 (with Cmd on macOS) increase, decrease and reset that terminal's text size without changing Settings. Ctrl+Shift+T opens another terminal on the current connected connection, and Ctrl+Shift+W closes the current terminal.
+
+Ctrl+click an HTTP or HTTPS link (Cmd+click on macOS) to open it in the nearest browser below the terminal in navigation, or else the nearest one above it. Without a browser, Bartizan creates one at the end of the list. Right-click a link to choose a different destination. Shift+F10 offers links from the terminal, each with its destinations in a submenu when there are several; when there are none, the key goes to the remote program.
 
 ## Use VNC through SSH
 
@@ -112,26 +116,30 @@ Cancelling a sign-in, certificate warning, download save dialog or **Open in Ano
 
 ## Shortcuts
 
-A page sees the find, reload, print, zoom, back and forward keys first, so a site that uses them itself keeps them; Bartizan acts when the page leaves the key alone. Ctrl+L, Ctrl+Shift+N, F11, the tab keys and the developer tools keys always belong to Bartizan. Visual Studio Code and T3 Code keep every key but Ctrl+Shift+N and F11. On macOS, use Cmd in place of Ctrl, apart from Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down and Ctrl+Page Up.
+A page sees the find, reload, print, zoom, back and forward keys first, so a site that uses them itself keeps them; Bartizan acts when the page leaves the key alone. Ctrl+L, Ctrl+Shift+N, F11, the connection item keys, the browser tab keys, the developer tools keys and Ctrl+, always belong to Bartizan. Visual Studio Code and T3 Code keep every key except Ctrl+Shift+N and F11 while their page has focus, including item switching, browser tab keys and Ctrl+,.
+
+On macOS, use Cmd in place of Ctrl unless a macOS key is listed below; Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down, Ctrl+Page Up, Ctrl+Alt+1–9 (Control+Option+1–9), and terminal Ctrl+Shift+T and Ctrl+Shift+W use the Control key (terminal Ctrl+Shift+C and Ctrl+Shift+F also work with the Control key). In the desktop app, Bartizan handles these shortcuts directly. In the browser server (`bartizan serve`), the host browser reserves keys such as Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down, Ctrl+Page Up and Ctrl+W (which closes the browser tab), and may also reserve Ctrl+Shift+N, Ctrl+Shift+T, Ctrl+Shift+W and zoom keys; Ctrl+Alt+1–9 (when the desktop environment delivers it to the browser), Ctrl+Shift+F and Ctrl+, reach Bartizan in the web client.
 
 | Keys | Where | Action |
 | --- | --- | --- |
 | Ctrl+Shift+N | Main window | New connection |
+| Ctrl+, (Cmd+, on macOS) | Main window | Open Settings |
 | F11 | Main window | Enter or leave fullscreen showing only the current view |
+| Ctrl+Tab or Ctrl+Page Down | Connection (desktop) | Next item in the current connection (terminals, VNC tabs, remote applications and browser tabs in navigation order) |
+| Ctrl+Shift+Tab or Ctrl+Page Up | Connection (desktop) | Previous item in the current connection |
+| Ctrl+Alt+1–9 | Connection | Jump to the 1st through 9th item of the current connection |
 | Ctrl+L | Browser | Focus Address |
 | Ctrl+T | Browser | New tab |
 | Ctrl+W | Browser | Close tab |
 | Ctrl+Shift+T | Browser | Reopen the browser's most recently closed tab |
-| Ctrl+Tab or Ctrl+Page Down | Browser | Next tab |
-| Ctrl+Shift+Tab or Ctrl+Page Up | Browser | Previous tab |
 | Alt+Left, or Cmd+[ on macOS | Browser | Back |
 | Alt+Right, or Cmd+] on macOS | Browser | Forward |
 | Ctrl+F | Browser | Find in page |
 | Ctrl+R or F5 | Browser | Reload |
 | Ctrl+Shift+R, Ctrl+F5 or Shift+F5 | Browser | Reload without the cache |
-| Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Browser | Zoom in, zoom out, reset zoom |
+| Ctrl+= (or Ctrl+Plus), Ctrl+-, Ctrl+0 | Browser | Zoom in, zoom out, reset zoom |
 | Ctrl+P | Browser | Print |
-| F12 or Ctrl+Shift+I | Browser | Open or close the selected tab's developer tools |
+| F12 or Ctrl+Shift+I; F12 or Cmd+Option+I on macOS | Browser | Open or close the selected tab's developer tools |
 | Shift+F10 | Navigation item | Open the row's context menu |
 | Shift+F10 | Terminal with links | Open the link menu |
 | Up, Down, Home, End or a letter | Menu | Move to an item |
@@ -143,11 +151,17 @@ A page sees the find, reload, print, zoom, back and forward keys first, so a sit
 | Up, Down, Home, End, Page Up, Page Down or typing | Select list | Move to an option; Up and Down start from the checked one |
 | Enter, Space, Alt+Up or Alt+Down | Select list | Choose the highlighted option, or close the list when none is |
 | Escape or Tab | Select list | Close the list unchanged |
+| Ctrl+Shift+T | Terminal or empty connected view | New terminal on the current connection |
+| Ctrl+Shift+W | Terminal | Close current terminal |
+| Ctrl+Shift+C; Cmd+C on macOS | Terminal | Copy selected text |
 | Ctrl+Shift+V or Shift+Insert; Cmd+V on macOS | Terminal | Paste |
+| Cmd+A on macOS | Terminal | Select all scrollback |
+| Ctrl+Shift+F; Cmd+F on macOS | Terminal | Find in terminal scrollback |
+| Ctrl+= (or Ctrl+Plus), Ctrl+-, Ctrl+0 | Terminal | Increase, decrease or reset that terminal's text size |
 
 ## Appearance and Errors
 
-Open **Settings** and choose **Appearance** to set **Color Mode** (System, Light, or Dark), the theme, and the interface font. Under **Terminal**, choose the terminal font, its size, and ligatures. **Advanced** holds the WebGL rendering and remote session switches.
+Open **Settings** (Ctrl+, or Cmd+, on macOS; also **Bartizan → Settings…** on macOS) and choose **Appearance** to set **Color Mode** (System, Light, or Dark), the theme, and the interface font. Under **Terminal**, choose the terminal font, its size, and ligatures. **Advanced** holds the WebGL rendering and remote session switches.
 
 A theme is a layout of the window with its own colours, terminal colours and scroll bars, in both appearances:
 

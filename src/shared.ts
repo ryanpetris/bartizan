@@ -9,16 +9,26 @@ export function shortcutKey({ key, code }: { key: string; code: string }): strin
   return !/^[a-z]$/i.test(key) && /^Key[A-Z]$/.test(code) ? code.slice(3).toLowerCase() : key.toLowerCase();
 }
 /** A key press, as a page's input event or the application's keyboard event describes it. */
-export type KeyPress = { key: string; code: string; control: boolean; meta: boolean; alt: boolean; shift: boolean };
-export type BrowserShortcut = 'devtools' | 'focus-address' | 'new-connection' | 'new-tab' | 'close-tab' | 'reopen-tab' | 'next-tab' | 'previous-tab';
+export type KeyPress = { key: string; code: string; control: boolean; meta: boolean; alt: boolean; shift: boolean; isComposing?: boolean };
+export type BrowserShortcut = 'devtools' | 'focus-address' | 'new-tab' | 'close-tab' | 'reopen-tab';
+export type ItemShortcut = 'next-tab' | 'previous-tab' | number;
+type Shortcut = BrowserShortcut | ItemShortcut | 'new-connection' | 'settings';
+export type PageKeyAction = Exclude<Shortcut, 'devtools'> | 'find';
 /** The shortcut the application takes from a key press before a page sees it; it is the same in a page and in the application around it. */
-export function browserShortcut(input: KeyPress): BrowserShortcut | undefined {
+export function browserShortcut(input: KeyPress): Shortcut | undefined {
+  if (input.isComposing || input.key === 'Process') return;
   const { control, meta, alt, shift } = input, key = shortcutKey(input);
   if (key === 'f12' && !control && !meta && !alt && !shift) return 'devtools';
   if (key === 'i' && (control && shift && !meta && !alt || meta && alt && !control && !shift)) return 'devtools';
+  if (input.key === 'Dead') return;
   if (control && !meta && !alt && (key === 'tab' || !shift && (key === 'pagedown' || key === 'pageup')))
     return key === 'pagedown' || key === 'tab' && !shift ? 'next-tab' : 'previous-tab';
-  if (!(control || meta) || alt) return;
+  if (control && !meta && alt && !shift) {
+    if (/^[1-9]$/.test(key)) return Number(key);
+    if (/^Digit[1-9]$/.test(input.code)) return Number(input.code.slice(-1));
+  }
+  if (control === meta || alt) return;
+  if (key === ',' && !shift) return 'settings';
   if (key === 't') return shift ? 'reopen-tab' : 'new-tab';
   return key === 'l' && !shift ? 'focus-address' : key === 'n' && shift ? 'new-connection' : key === 'w' && !shift ? 'close-tab' : undefined;
 }
@@ -38,12 +48,15 @@ export const pageShortcuts = {
   'zoom-reset': ['CmdOrCtrl+0', 'CmdOrCtrl+num0'],
 } as const;
 export type PageShortcut = keyof typeof pageShortcuts;
-/** A page shortcut's accelerator as a menu shows it: the platform's first, in its notation. */
-export function shortcutLabel(name: PageShortcut, mac: boolean): string {
+export function pageAccelerator(name: PageShortcut, mac: boolean): string {
   const accelerators: readonly string[] = pageShortcuts[name];
-  const accelerator = (mac ? accelerators.find(value => value.startsWith('Cmd')) : accelerators.find(value => !value.startsWith('Cmd+'))) ?? accelerators[0]!;
+  return (mac ? accelerators.find(value => value.startsWith('Cmd')) : accelerators.find(value => !value.startsWith('Cmd+'))) ?? accelerators[0]!;
+}
+/** A page shortcut's first accelerator in the platform's notation. */
+export const shortcutLabel = (name: PageShortcut, mac: boolean) => acceleratorLabel(pageAccelerator(name, mac), mac);
+export function acceleratorLabel(accelerator: string, mac: boolean): string {
   if (!mac) return accelerator.replace('CmdOrCtrl+', 'Ctrl+');
-  const symbols: Record<string, string> = { CmdOrCtrl: '⌘', Cmd: '⌘', Shift: '⇧', Alt: '⌥', Left: '←', Right: '→' };
+  const symbols: Record<string, string> = { CmdOrCtrl: '⌘', Cmd: '⌘', Ctrl: '⌃', Shift: '⇧', Alt: '⌥', Left: '←', Right: '→' };
   return accelerator.split('+').map(part => symbols[part] ?? part).join('');
 }
 /** A size in bytes in the largest unit that keeps it at least 1, to one decimal place below 10. */
@@ -206,7 +219,7 @@ export type State = {
   capabilities: Capabilities; settings: Settings; configError?: string; profiles: PublicProfile[]; defaults: PublicSpec; file: string; connections: Connection[]; terminals: TerminalSession[]; vncs: VncSession[]; workspaces: Workspace[]; challenges: AuthChallenge[] };
 export type FullscreenMode = false | 'window' | 'content';
 /** `transport` reports the page losing its link to the backend, with `error`, and regaining it, without. */
-export type Event = { type: 'fullscreen'; mode: FullscreenMode } | { type: 'helper'; connectionId: string; message: HelperMessage } | { type: 'transport'; error?: string } | { type: 'select-browser'; id: string } | { type: 'state'; state: State } | { type: 'data'; id: string; data: string } | { type: 'errors'; log: ErrorLog; initial?: boolean } | { type: 'browser-shortcut'; id: string; action: Exclude<BrowserShortcut, 'devtools'> | 'find' }
+export type Event = { type: 'fullscreen'; mode: FullscreenMode } | { type: 'helper'; connectionId: string; message: HelperMessage } | { type: 'transport'; error?: string } | { type: 'select-browser'; id: string } | { type: 'state'; state: State } | { type: 'data'; id: string; data: string } | { type: 'errors'; log: ErrorLog; initial?: boolean } | { type: 'browser-shortcut'; id: string; action: PageKeyAction } | { type: 'open-settings' }
   /**
    * A menu to show at a point of the application page, drawn for the main process or the web client; it closes once
    * connection `connectionId` connects or disconnects. Choosing an item, or closing the menu, is reported with
@@ -252,6 +265,7 @@ export const browserActions = ['new', 'close', 'select', 'focus', 'navigate', 'b
 export type BrowserAction = (typeof browserActions)[number];
 export interface API {
   capabilities(): Promise<Capabilities>;
+  requestAttention(): void;
   graphics(event: { event: 'started' | 'lost' | 'restored' | 'fallback'; backend?: string }): void;
   reportError(input: ErrorReport): Promise<void>;
   clearErrors(): Promise<void>;

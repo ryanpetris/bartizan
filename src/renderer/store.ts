@@ -389,6 +389,13 @@ export function rows(state = store.state): Row[] {
     { kind: 'details' as const, id: connection.id, connectionId: connection.id },
   ]);
 }
+export function itemRows(connectionId: string): Row[] {
+  return rows().filter(row => row.connectionId === connectionId && (row.kind === 'terminal' || row.kind === 'vnc' || row.kind === 'browser'));
+}
+/** The items reachable by the nine numbered shortcuts, keyed by navigation row. */
+export function itemOrdinals(connectionId: string) {
+  return new Map(itemRows(connectionId).slice(0, 9).map((row, index) => [row.tab ? `tab:${row.tab}` : `${row.kind}:${row.id}`, index + 1]));
+}
 /** The row a selection shows; a browser session shows its active tab. */
 export function selectedRow(state: State, selection: NonNullable<Selection>): Row | undefined {
   if (selection.kind === 'connect') return undefined;

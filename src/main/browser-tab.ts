@@ -117,18 +117,19 @@ export class BrowserTabController {
       if (input.type !== 'keyDown') return;
       if (!input.control && !input.meta && !input.alt && ['Enter', ' '].includes(input.key)) entry.muted.delete(tab.id);
       const shortcut = browserShortcut(input);
+      // An application owns Cmd+, even when it leaves the key unhandled.
+      if (process.platform === 'darwin' && entry.info.application)
+        view.webContents.setIgnoreMenuShortcuts(shortcut === 'settings' && input.meta);
       // An application's page keeps every key but the one for a new connection.
       if (!shortcut || entry.info.application && shortcut !== 'new-connection') { this.gesture = performance.now(); return; }
       event.preventDefault();
-      // With no other tab to move to, the page keeps the keyboard.
-      if ((shortcut === 'next-tab' || shortcut === 'previous-tab') && entry.tabs.size < 2) return;
       if (input.isAutoRepeat && shortcut !== 'next-tab' && shortcut !== 'previous-tab') return;
-      // The address and the connection form belong to the application.
       if (shortcut === 'devtools') void this.action(shortcut, undefined, true).catch(() => {});
       else {
-        // The tab a page's keys move to takes the keyboard from it.
-        if (shortcut === 'next-tab' || shortcut === 'previous-tab') entry.focusing = true;
-        this.owner.window.webContents.focus(); this.owner.shortcut(id, shortcut);
+        // Navigation hands off focus only when it selects another item.
+        if (typeof shortcut !== 'number' && shortcut !== 'next-tab' && shortcut !== 'previous-tab' && shortcut !== 'settings')
+          this.owner.window.webContents.focus();
+        this.owner.shortcut(id, shortcut);
       }
     });
     view.webContents.on('audio-state-changed', event => { tab.audible = event.audible; this.changed(); });
@@ -296,7 +297,7 @@ export class BrowserTabController {
     }
     this.renderOwner(); this.changed();
     if (action === 'select') {
-      if (entry.focusing === key || entry.focusing === true) this.focus();
+      if (entry.focusing === key) this.focus();
       entry.focusing = undefined;
     }
   }
