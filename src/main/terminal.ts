@@ -5,8 +5,10 @@ import type { TerminalSession } from '../shared';
 import type { ConnectionController } from './connection';
 import type { SshConnection } from './ssh-connection';
 
+// The PTY window's row and column fields are unsigned 16-bit integers.
+export const maxPtyDimension = 0xffff;
 // Return to normal output and reset input modes without clearing scrollback.
-const freshOutput = '\x1b[?1049l\x1b[!p\x1b[?1000;1006;1016l\x1b[999;1H\r\n';
+const freshOutput = `\x1b[?1049l\x1b[!p\x1b[?1000;1006;1016l\x1b[${maxPtyDimension};1H\r\n`;
 /** Output a client has received but not yet processed, in string length: the PTY pauses above `pause` and resumes at `resume`. */
 export const flowLimits = { pause: 256 * 1024, resume: 64 * 1024 };
 
@@ -35,6 +37,7 @@ export class TerminalController {
     this.info.exitCode = undefined;
     try {
       const child = this.process = pty.spawn('ssh', [...channelArgs(transport.socket, transport.spec), '-tt', '-e', 'none', '--', transport.spec.host!, ...(this.command ? [this.command] : [])], { name: 'xterm-256color', cols: this.cols, rows: this.rows, env: { ...process.env, LC_ALL: 'C', TERM: 'xterm-256color' } });
+      this.info.attempt = randomUUID();
       if (this.paused) this.hold(true);
       this.info.status = 'connected';
       let output = '';
@@ -43,7 +46,7 @@ export class TerminalController {
         if (this.process !== child) return;
         clearTimeout(this.repaint); this.repaint = undefined;
         clearInterval(this.watch); this.watch = undefined;
-        this.info.status = 'closed'; this.info.exitCode = exitCode; this.process = undefined;
+        this.info.status = 'closed'; this.info.exitCode = exitCode; this.info.attempt = undefined; this.process = undefined;
         this.reconnectOnConnect = false;
         this.connection.terminalEnded(this);
         if (exitCode !== 0) {
@@ -66,7 +69,12 @@ export class TerminalController {
     } catch (error) { this.failure(`Could not open terminal: ${String(error)}`); this.connection.terminalEnded(this); }
     this.connection.changed();
   }
-  input(data: string) { this.process?.write(data); }
+  input(data: string, attempt?: string) {
+    const current = this.info.attempt;
+    if (!this.process || !current || attempt !== undefined && attempt !== current) throw new Error('Terminal session is closed');
+    this.process.write(data);
+    return current;
+  }
   /** Pauses the PTY while every attached client is too far behind, so output keeps pace with the fastest client. */
   pace() {
     const paused = this.unprocessed.size > 0 && Math.min(...this.unprocessed.values()) > (this.paused ? flowLimits.resume : flowLimits.pause);
@@ -113,7 +121,7 @@ export class TerminalController {
     clearTimeout(this.repaint); this.repaint = undefined;
     clearInterval(this.watch); this.watch = undefined;
     const process = this.process; this.process = undefined;
-    this.info.status = 'closed'; process?.kill();
+    this.info.status = 'closed'; this.info.attempt = undefined; process?.kill();
     this.connection.terminalEnded(this);
   }
   close() { this.stop(); this.connection.removeTerminal(this); this.connection.changed(); }

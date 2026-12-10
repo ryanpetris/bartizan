@@ -3,7 +3,7 @@ import { Terminal, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
-import type { TerminalSession } from '../shared';
+import { terminalInputInterrupted, type TerminalSession } from '../shared';
 import { api, store, run, connectionOf, dialogOpen, onFocusRequest, setTerminalTitle, terminalName } from './store';
 import { terminalFontFamily, loadFontStyles } from './fonts';
 import { operatorJoiner } from './ligatures';
@@ -49,8 +49,8 @@ const pending = new Map<string, string[]>();
  */
 const processed = new Map<string, number>();
 const acknowledgeEvery = 16 * 1024;
-/** Advances when the page loses the backend, which counts this page's output afresh once it reconnects. */
-let flowEpoch = 0;
+/** Changes when the page loses or regains its link to the backend. */
+let transportEpoch = 0;
 /** A hidden page parses output rarely, so it acknowledges output on arrival while less than this awaits parsing. */
 const hiddenAllowance = 4 * 1024 * 1024;
 /** Output arriving while this much awaits parsing is dropped, short of the backlog at which xterm's own write throws. */
@@ -70,17 +70,17 @@ function writeOutput(entry: Entry, data: string) {
     acknowledge(entry.session.id, data.length);
     return;
   }
-  const epoch = flowEpoch, early = document.hidden && entry.unparsed + data.length <= hiddenAllowance;
+  const epoch = transportEpoch, early = document.hidden && entry.unparsed + data.length <= hiddenAllowance;
   entry.unparsed += data.length;
   if (early) acknowledge(entry.session.id, data.length);
   entry.terminal.write(entry.discarded ? `\x18${data}` : data, () => {
     entry.unparsed -= data.length;
-    if (!early && epoch === flowEpoch) acknowledge(entry.session.id, data.length);
+    if (!early && epoch === transportEpoch) acknowledge(entry.session.id, data.length);
   });
   entry.discarded = false;
 }
 export function detached() {
-  flowEpoch++;
+  transportEpoch++;
   processed.clear();
   // Output during the gap is never replayed, so what follows it is a gap too.
   for (const entry of entries.values()) entry.discarded = true;
@@ -90,6 +90,7 @@ export function detached() {
  * programs: the visible one now, the others when next shown.
  */
 export function reattached() {
+  transportEpoch++;
   for (const entry of entries.values())
     if (entry.element.dataset.sized) {
       delete entry.element.dataset.sized;
@@ -355,6 +356,10 @@ function create(session: TerminalSession): Entry {
   });
   const tracking = () => terminal.modes.mouseTrackingMode !== 'none';
   const copy = (text: string) => run('clipboard', api.copy(text), session.connectionId);
+  const inputFailed = (message: string) => localErrors.report({
+    source: 'terminal', message, label: connectionOf(session.connectionId)?.label ?? 'App',
+    connectionId: session.connectionId, terminalId: session.id,
+  });
   // A right press on a link, or a Shift+right press, opens a menu; neither the press nor its release reaches the
   // application's mouse reporting.
   let rightTaken = false;
@@ -414,7 +419,14 @@ function create(session: TerminalSession): Entry {
         terminal.clearSelection();
         if (text) void copy(text);
       };
-      const paste = () => run('clipboard', api.readClipboard().then((text) => terminal.paste(text)), session.connectionId);
+      const paste = () => {
+        const epoch = transportEpoch, attempt = entry.session.attempt;
+        return run('clipboard', api.readClipboard().then(text => {
+          if (!attempt || entry.session.attempt !== attempt || transportEpoch !== epoch || entries.get(session.id) !== entry) {
+            inputFailed(terminalInputInterrupted);
+          } else terminal.paste(text);
+        }), session.connectionId);
+      };
       openMenu({ x: event.clientX, y: event.clientY }, [
         { label: 'Copy', disabled: !terminal.hasSelection(), action: copySelection },
         { label: 'Paste', disabled: entry.session.status !== 'connected', action: () => void paste() },
@@ -471,7 +483,11 @@ function create(session: TerminalSession): Entry {
     }
     return true;
   });
-  terminal.onData((data) => api.input(session.id, data));
+  terminal.onData(data => {
+    const { attempt } = entry.session;
+    if (!attempt) return;
+    void api.input(session.id, data, attempt).catch(error => inputFailed(error.message));
+  });
   terminal.onResize(({ cols, rows }) => api.resize(session.id, cols, rows));
   terminal.onTitleChange((title) => setTerminalTitle(session.id, title));
   for (const chunk of pending.get(session.id) ?? []) writeOutput(entry, chunk);

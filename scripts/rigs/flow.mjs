@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withDirectory, startSshd, sshProfile, launch } from './lib/harness.mjs';
+import { checkTerminalPaste } from './lib/terminal-input.mjs';
 
 /** Keeps the end of each terminal's output in the page, which floods of output would otherwise fill. */
 const recordTails = page => page.evaluate(() => {
@@ -32,6 +33,11 @@ await withDirectory('flow', async (directory, cleanup) => {
   const rows = page.locator('.terminal-surface:not([hidden]) .xterm-rows');
   await api('input', first, "PS1='FLOW''_PROMPT$ '\n");
   await expect(rows).toContainText('FLOW_PROMPT$');
+  await api('resize', first, 1201, 1301);
+  await api('input', first, 'stty size\n');
+  await expect.poll(() => tail(first)).toContain('1301 1201');
+  await api('resize', first, 80, 24);
+  await checkTerminalPaste(page, data => api('input', first, data), () => tail(first));
 
   /** Floods the shown terminal, then interrupts it and waits for the prompt on screen. */
   const interrupt = async id => {

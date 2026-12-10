@@ -35,10 +35,12 @@ await withDirectory('vnc', async (directory, cleanup) => {
   `, payload.root], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
   await application.evaluate(({ BrowserWindow }) => {
     globalThis.vncHistory = [];
+    globalThis.errorLog = { current: [], history: [] };
     const contents = BrowserWindow.getAllWindows()[0].webContents;
     const send = contents.send.bind(contents);
     contents.send = (channel, event) => {
       if (event?.type === 'state') globalThis.vncHistory.push(structuredClone({ vncs: event.state.vncs, connections: event.state.connections }));
+      if (event?.type === 'errors') globalThis.errorLog = structuredClone(event.log);
       return send(channel, event);
     };
   });
@@ -456,11 +458,27 @@ await withDirectory('vnc', async (directory, cleanup) => {
   const clipboardText = panel.getByRole('textbox', { name: 'Clipboard Text', exact: true });
   await expect(clipboardText).toBeFocused();
   await expect(clipboardText).toHaveValue('Remote clipboard text', { timeout: 15000 });
+  /** The number of times the clipboard reported a message. */
+  const reports = message => application.evaluate((_, message) => {
+    return globalThis.errorLog.history.filter(entry => entry.source === 'clipboard' && entry.message === message)
+      .reduce((total, entry) => total + entry.count, 0);
+  }, message);
+  const copy = panel.getByRole('button', { name: 'Copy', exact: true });
   const oversizedClipboard = 'x'.repeat(clipboardLimit + 1);
   await clipboardText.fill(oversizedClipboard);
   await expect(clipboardText).toHaveValue('Remote clipboard text');
-  await panel.getByRole('button', { name: 'Copy', exact: true }).click();
+  await expect.poll(() => reports('Clipboard text is too large')).toBe(1);
+  await copy.click();
   await expect.poll(() => application.evaluate(({ clipboard }) => clipboard.readText())).toBe('Remote clipboard text');
+  // An oversized desktop copy replaces the earlier one with nothing, each time it arrives.
+  await host.command('copy', 0, oversizedClipboard);
+  await expect(clipboardText).toHaveValue('', { timeout: 15000 });
+  await expect(copy).toBeDisabled();
+  await expect.poll(() => reports('Desktop clipboard text is too large')).toBe(1);
+  await host.command('copy', 0, `${oversizedClipboard}y`);
+  await expect.poll(() => reports('Desktop clipboard text is too large'), { timeout: 15000 }).toBe(2);
+  await expect(clipboardText).toHaveValue('');
+  assert.equal((await session(first)).status, 'connected', 'An oversized desktop copy keeps the VNC channel connected');
   await clipboardText.fill('Sent from Bartizan');
   await panel.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(panel).toBeHidden();
@@ -480,6 +498,8 @@ await withDirectory('vnc', async (directory, cleanup) => {
   assert.equal(await clipboardText.evaluate((field, text) => field.value === text, boundaryClipboard), true);
   await clipboardText.fill(`${boundaryClipboard}x`);
   assert.equal(await clipboardText.evaluate((field, text) => field.value === text, boundaryClipboard), true, 'An oversized edit is rejected whole');
+  await expect.poll(() => reports('Clipboard text is too large')).toBe(2);
+  assert.equal((await session(first)).status, 'connected');
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   await expect(tool('Clipboard')).toBeFocused();
@@ -496,7 +516,7 @@ await withDirectory('vnc', async (directory, cleanup) => {
   await page.mouse.click(opener.x + opener.width / 2, opener.y + opener.height / 2);
   await page.waitForTimeout(300);
   await expect(panel).toBeHidden();
-  console.log('The clipboard panel shows remote text, rejects oversized edits whole, copies locally and sends normal and boundary non-ASCII text to the desktop without closing the channel; a press beside it only closes it.');
+  console.log('The clipboard panel shows remote text, reports and rejects oversized edits whole, clears and reports an oversized desktop copy, copies locally and sends normal and boundary non-ASCII text to the desktop without closing the channel; a press beside it only closes it.');
 
   // The VNC menu opens at the window's edge, below or over the toolbar's last button, so its submenus open to its left.
   const popup = await app.popup();

@@ -49,6 +49,7 @@ export class Askpass {
           const request = requestSchema.parse(JSON.parse(buffer.slice(0, buffer.indexOf('\n'))));
           const credential = this.credentials.get(request.token);
           if (!credential) { socket.destroy(); return; }
+          socket.setTimeout(0);
           const confirm = request.hint === 'confirm';
           const notification = request.hint === 'none';
           const kind = !notification && !confirm && /^Enter passphrase for key '.+':\s*$/.test(request.prompt) ? 'passphrase' :

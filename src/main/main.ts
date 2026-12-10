@@ -224,7 +224,9 @@ else void app.whenReady().then(async () => {
   const findSchema = z.strictObject({ text: z.string().max(4096), forward: z.boolean(), next: z.boolean() }).nullable();
   handle('find', (id: unknown, tab: unknown, request: unknown) => browsers.find(z.string().parse(id), z.string().parse(tab), findSchema.parse(request)));
   handle('download', (id: unknown, action: unknown, download: unknown) => browsers.download(z.string().parse(id), z.enum(['cancel', 'show', 'clear']).parse(action), z.string().optional().parse(download)));
-  const boundsSchema = z.object({ x: z.number().int().min(0), y: z.number().int().min(0), width: z.number().int().min(0).max(10000), height: z.number().int().min(0).max(10000) });
+  const dimension = z.number().int().nonnegative();
+  const boundsSchema = z.object({ x: dimension, y: dimension, width: dimension, height: dimension }).refine(bounds =>
+    Object.values(bounds).every(value => Math.round(value * window.webContents.getZoomFactor()) <= 0x7fffffff));
   handle('show-browser', (id, bounds, tools) => {
     const parsed = boundsSchema.optional().safeParse(bounds), parsedTools = boundsSchema.optional().safeParse(tools);
     if (parsed.success && parsedTools.success && (id === null || typeof id === 'string')) browsers.show(id, parsed.data, parsedTools.data);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createClient } from '../src/client';
-import { dispatch, type Request } from '../src/transport';
+import { dispatch, maxRequestBytes, maxTerminalInputChunk, type Request, type Transport } from '../src/transport';
 import { serverOptions, isLoopback } from '../src/web/options';
 
 test('the client uses the same JSON requests, responses and errors across transports', async () => {
@@ -23,6 +23,96 @@ test('the client uses the same JSON requests, responses and errors across transp
   assert.deepEqual(received[2].args, ['challenge', null]);
   await assert.rejects(api.newBrowser('connection'), /Unsupported operation/);
   await assert.rejects(dispatch({ id: 0, method: 'input', args: 'bad' }, () => {}), /Invalid request/);
+});
+
+const terminalId = '00000000-0000-4000-8000-000000000001';
+const firstAttempt = '00000000-0000-4000-8000-000000000002';
+const secondAttempt = '00000000-0000-4000-8000-000000000003';
+function terminalClient(request: Transport['request'], captureRequest?: Transport['captureRequest']) {
+  return createClient({ request, captureRequest, onEvent: () => () => {} });
+}
+
+test('terminal input bounds encoded requests and keeps paste bytes ahead of later keystrokes', async () => {
+  const received: Request[] = [];
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const api = terminalClient(async request => {
+    received.push(request);
+    if (received.length === 1) await held;
+    return { id: request.id, result: firstAttempt };
+  });
+  const data = '\x1b[200~' + '\0'.repeat(maxTerminalInputChunk - 7) + '\u{1f642}' + '\0'.repeat(maxTerminalInputChunk) + '\x1b[201~';
+  const paste = api.input(terminalId, data);
+  const typing = api.input(terminalId, 'xy');
+  assert.equal(received.length, 1);
+  release();
+  await Promise.all([paste, typing]);
+  assert.ok(received.length > 2);
+  assert.ok(received.every(request => Buffer.byteLength(JSON.stringify(request)) <= maxRequestBytes));
+  assert.equal(received[0].args[2], undefined);
+  assert.ok(received.slice(1).every(request => request.args[2] === firstAttempt));
+  assert.deepEqual(Buffer.concat(received.map(request => Buffer.from(request.args[1] as string))), Buffer.from(data + 'xy'));
+});
+
+test('ordinary keystrokes do not wait for earlier acknowledgements', async () => {
+  const received: Request[] = [];
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const api = terminalClient(async request => {
+    received.push(request);
+    await held;
+    return { id: request.id, result: firstAttempt };
+  });
+  const writes = ['x', 'y'].map(data => api.input(terminalId, data));
+  assert.deepEqual(received.map(request => request.args[1]), ['x', 'y']);
+  release();
+  await Promise.all(writes);
+});
+
+test('a paste cannot continue on a replacement socket', async () => {
+  const received: [number, unknown][] = [];
+  let socket = 0, release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const capture = () => {
+    const current = socket;
+    return async (request: Request) => {
+      if (current !== socket) throw new Error('Socket closed');
+      received.push([current, request.args[1]]);
+      if (current === 0) await held;
+      return { id: request.id, result: firstAttempt };
+    };
+  };
+  const api = terminalClient(request => capture()(request), capture);
+  const first = 'x'.repeat(maxTerminalInputChunk);
+  const paste = assert.rejects(api.input(terminalId, first + 'remainder'), /Terminal input interrupted/);
+  const queued = assert.rejects(api.input(terminalId, 'queued key'), /Terminal input interrupted/);
+  socket++;
+  release();
+  await Promise.all([paste, queued]);
+  await api.input(terminalId, 'new key');
+  assert.deepEqual(received, [[0, first], [1, 'new key']]);
+});
+
+test('a paste and queued input keep the original PTY attempt after it changes', async () => {
+  let attempt = firstAttempt, release!: () => void;
+  const received: unknown[] = [];
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const api = terminalClient(async request => {
+    const current = attempt;
+    if (request.args[2] !== current) return { id: request.id, error: 'Terminal session is closed' };
+    received.push(request.args[1]);
+    if (current === firstAttempt) await held;
+    return { id: request.id, result: current };
+  });
+  const first = 'x'.repeat(maxTerminalInputChunk);
+  const paste = assert.rejects(api.input(terminalId, first + 'remainder', firstAttempt), /Terminal input interrupted/);
+  const queued = assert.rejects(api.input(terminalId, 'queued key', firstAttempt), /Terminal input interrupted/);
+  attempt = secondAttempt;
+  await api.input(terminalId, 'new key', secondAttempt);
+  release();
+  await Promise.all([paste, queued]);
+  await assert.rejects(api.input(terminalId, 'stale first chunk', firstAttempt), /Terminal input interrupted/);
+  assert.deepEqual(received, [first, 'new key']);
 });
 
 test('server CLI defaults to loopback, accepts host and port, and validates arguments', () => {

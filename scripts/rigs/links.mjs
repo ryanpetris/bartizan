@@ -780,9 +780,29 @@ await withDirectory('links', async (directory, cleanup) => {
   // The rig's driver would answer the page's question itself; here the application asks.
   (await waitFor(() => application.windows().find(candidate => candidate.url() === `${origin}/unload`), 'the page that asks')).on('dialog', () => {});
   await at(`${origin}/unload`, contents => { for (const type of ['mouseDown', 'mouseUp']) contents.sendInputEvent({ type, x: 5, y: 5, button: 'left', clickCount: 1 }); });
+  // The suspended renderer cannot answer the close request. Stay must also survive its eventual reply.
+  const [suspended] = await at(`${origin}/unload`, contents => {
+    const pid = contents.getOSProcessId();
+    process.kill(pid, 'SIGSTOP');
+    return pid;
+  });
+  try {
+    const blocked = api('browser', tools, 'close', tabs[1].id);
+    await expect(question).toBeVisible({ timeout: 12000 });
+    await page.waitForTimeout(600);
+    await question.getByRole('button', { name: 'Stay', exact: true }).click();
+    await blocked;
+  } finally { process.kill(suspended, 'SIGCONT'); }
+  await expect(question).toBeHidden();
+  assert.deepEqual(await at(`${origin}/unload`, contents => contents.mainFrame.executeJavaScript('document.title')), ['Unload']);
+
+  // The first objection arrives after the renderer has spent six seconds in its beforeunload handlers.
+  await at(`${origin}/unload`, contents => contents.executeJavaScript(`
+    addEventListener('beforeunload', () => { const end = performance.now() + 6000; while (performance.now() < end) {} }, { once: true })
+  `));
   const closeTab = page.getByRole('button', { name: 'Close Tab', exact: true }).first();
   await closeTab.click();
-  await expect(question).toBeVisible();
+  await expect(question).toBeVisible({ timeout: 12000 });
   await expect(question.getByRole('heading')).toHaveText('Leave Page?');
   await expect(question.locator('#question-detail')).toHaveText('Unload');
   assert.deepEqual(await question.getByRole('button').allTextContents(), ['Stay', 'Leave']);

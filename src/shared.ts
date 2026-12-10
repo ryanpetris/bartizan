@@ -112,7 +112,8 @@ export type ProcessReport = RemoteProcess | { id: string; status: 'stopped' };
 export type RemoteSessions = { sessions: RemoteSession[]; loading: boolean; errors: SessionFailure[] };
 /** `installed` lists the optional applications found on the host since it connected; it is absent until they have been looked for. */
 export type Connection = { id: string; profileId?: string; label: string; host: string; username?: string; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; terminal: NonNullable<Spec['terminal']>; processes: RemoteProcess[]; remoteSessions?: RemoteSessions; installed?: ApplicationId[] };
-export type TerminalSession = { remoteSession?: RemoteSession; id: string; connectionId: string; status: 'connecting' | 'connected' | 'closed'; exitCode?: number };
+export type TerminalSession = { remoteSession?: RemoteSession; id: string; connectionId: string; status: 'connecting' | 'connected' | 'closed'; attempt?: string; exitCode?: number };
+export const terminalInputInterrupted = 'Terminal input interrupted.';
 export type VncDestination = { host: string; port: number };
 /**
  * A VNC tab keeps its destination and ID across attempts. Connected means the SSH channel has spawned, before RFB
@@ -306,7 +307,7 @@ export interface API {
   readClipboard(): Promise<string>;
   /** Reports the item chosen from the menu of a `menu` event, or `null` when it closes without one. */
   menuChosen(id: number, item: number | null): void;
-  input(id: string, data: string): void;
+  input(id: string, data: string, attempt?: string): Promise<void>;
   resize(id: string, cols: number, rows: number, repaint?: boolean): void;
   /** Reports that the page has processed `size` more of a terminal's output, in string length. */
   acknowledge(id: string, size: number): void;

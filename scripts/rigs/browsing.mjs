@@ -115,7 +115,10 @@ await withDirectory('browsing', async (directory, cleanup) => {
   await waitState(s => tabOf(s).title === 'Fixture /' && !tabOf(s).loading, 'page');
   await expect.poll(async () => (await views()).length).toBe(1);
   await expect.poll(() => inPage(contents => contents.isFocused()), 'Address submission focuses a new page').toBe(true);
-
+  const browserBounds = await slotBounds('.browser-slot');
+  await api('showBrowser', session, { ...browserBounds, width: 12001 });
+  await expect.poll(async () => (await views()).find(view => view.url === origin + '/')?.width).toBe(12001);
+  await api('showBrowser', session, browserBounds);
 
   // Page titles and icons
   await expect(page.locator('#view-title .titlebar-item')).toHaveText('Fixture /');
@@ -329,9 +332,13 @@ await withDirectory('browsing', async (directory, cleanup) => {
   const popupDocument = await app.popup();
   const menuBox = await popupDocument.evaluate(() => document.querySelector('.menu').getBoundingClientRect().toJSON());
   const shown = await popupView(), [pressX, pressY] = await inPage(contents => contents.executeJavaScript('window.rigPress'));
+  const { focused, ...popupBounds } = shown;
+  await api('overlay', 'popup', { ...popupBounds, height: 12001 });
+  await expect.poll(async () => (await popupView())?.height).toBe(12001);
+  await api('overlay', 'popup', popupBounds);
   const pressed = { x: pageSlot.x + pressX * 1.25, y: pageSlot.y + pressY * 1.25 };
   assert.ok(Math.abs(shown.x + menuBox.x - pressed.x) <= 2 && Math.abs(shown.y + menuBox.y - pressed.y) <= 2, JSON.stringify({ shown, menuBox, pressed }));
-  assert.equal(shown.focused, true);
+  assert.equal(focused, true);
   click(at.x - 40, at.y);
   await expect.poll(() => app.menu.open()).toBe(false);
   await expect.poll(() => inPage(contents => contents.isFocused())).toBe(true);

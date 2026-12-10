@@ -8,7 +8,7 @@ import { openModal } from './dialogs';
 import { openMenu } from './menu';
 import { Select } from './select';
 import { VncChannel } from './vnc-channel';
-import { changesVncClipboard, fitsVncClipboard } from './vnc-clipboard';
+import { fitsVncClipboard, keptVncClipboard } from './vnc-clipboard';
 import { parseZoom, stepZoom, zoomRange } from './vnc-zoom';
 
 /**
@@ -211,9 +211,11 @@ function create(RFBViewer: typeof RFB, vnc: VncSession): Viewer {
     viewer.reason = detail.reason || 'Authentication failed';
   });
   rfb.addEventListener('clipboard', ({ detail }) => {
-    const settings = controlsOf(vnc.id);
-    if (!changesVncClipboard(settings.clipboard, detail.text)) return;
-    settings.clipboard = detail.text;
+    const settings = controlsOf(vnc.id),
+      text = keptVncClipboard(detail.text);
+    if (text !== detail.text) report('clipboard', 'Desktop clipboard text is too large', vnc.connectionId);
+    if (text === settings.clipboard) return;
+    settings.clipboard = text;
     render();
   });
   rfb.addEventListener('serververification', ({ detail }) => {
@@ -574,7 +576,7 @@ function ClipboardPanel({ vnc, settings, input }: { vnc: VncSession; settings: C
           value={text}
           onChange={(event) => {
             const value = event.target.value;
-            if (!fitsVncClipboard(value)) return;
+            if (!fitsVncClipboard(value)) return report('clipboard', 'Clipboard text is too large', vnc.connectionId);
             setText(value);
             settings.clipboard = value;
           }}
@@ -587,7 +589,7 @@ function ClipboardPanel({ vnc, settings, input }: { vnc: VncSession; settings: C
             className="primary"
             disabled={!input}
             onClick={() => {
-              if (!input || !fitsVncClipboard(text)) return;
+              if (!input) return;
               input.rfb.clipboardPasteFrom(text);
               closeClipboard();
               input.rfb.focus({ preventScroll: true });

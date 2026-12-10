@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { isIP } from 'node:net';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createBackend } from '../backend/app';
-import { dispatch } from '../transport';
+import { dispatch, maxRequestBytes } from '../transport';
 import { bindAddress, confirmRemote, serverOptions, isLoopback } from './options';
 
 export async function serve(args: string[], dataDirectory?: string) {
@@ -14,7 +14,7 @@ export async function serve(args: string[], dataDirectory?: string) {
   const address = await bindAddress(options.host);
   await confirmRemote(options.host, address, options.allowRemote);
   const directory = dataDirectory ?? process.env.BARTIZAN_DATA_DIR ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'bartizan');
-  const clients = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024, perMessageDeflate: false });
+  const clients = new WebSocketServer({ noServer: true, maxPayload: maxRequestBytes, perMessageDeflate: false });
   const owners = new WeakMap<WebSocket, string>();
   const limit = 8 * 1024 * 1024;
   // A client far behind, on output still to be sent or output it has yet to process, reconnects to the live output.

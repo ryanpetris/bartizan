@@ -30,15 +30,10 @@ def desktop(directory, index):
     canvas.bind("<KeyRelease>", lambda event: record("release", event, "#22bb44"))
     canvas.bind("<ButtonPress>", lambda event: record("mouse", event, "#2244cc"))
 
-    # The driver sets the desktop's clipboard through a file, and each text the clipboard takes is recorded.
+    # Each text the clipboard takes is recorded.
     copied = [None]
 
     def clipboard():
-        request = directory / f"copy-{index}"
-        if request.exists():
-            root.clipboard_clear()
-            root.clipboard_append(request.read_text())
-            request.unlink()
         try:
             text = root.clipboard_get()
         except tk.TclError:
@@ -172,7 +167,10 @@ def serve(directory, port):
             elif request["action"] == "drop-ssh":
                 drop_ssh()
             elif request["action"] == "copy":
-                (directory / f"copy-{request['index']}").write_text(request["text"])
+                # Each xclip takes the selection anew, which the X server announces, and hands over the whole text at
+                # once; Tk sends large selections incrementally, which Xvnc does not read.
+                subprocess.run(["xclip", "-selection", "clipboard"], input=request["text"].encode(), check=True,
+                               env=dict(os.environ, DISPLAY=f":{80 + request['index']}"), stdout=subprocess.DEVNULL)
             elif request["action"] == "pointer":
                 (directory / f"pointer-{request['index']}").write_text(request["text"])
             print(json.dumps({"done": True}), flush=True)

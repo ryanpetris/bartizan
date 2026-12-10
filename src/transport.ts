@@ -3,8 +3,12 @@ import type { API, Event } from './shared';
 export type Request = { id: number; method: string; args: unknown[] };
 export type Response = { id: number; result?: unknown; error?: string };
 export type Message = Response | { event: Event };
+export const maxRequestBytes = 2 * 1024 * 1024;
+// JSON can use six bytes per UTF-16 code unit. Reserve space for the envelope and two 36-unit strings.
+export const maxTerminalInputChunk = Math.floor((maxRequestBytes - 512) / 6);
 export interface Transport {
   request(request: Request): Promise<Response>;
+  captureRequest?(): Transport['request'];
   onEvent(callback: (event: Event) => void): () => void;
   readVnc?: API['readVnc'];
   writeVnc?: API['writeVnc'];

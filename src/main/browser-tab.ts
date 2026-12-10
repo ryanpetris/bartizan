@@ -69,7 +69,7 @@ export class BrowserTabController {
     const clearAuthentication = () => entry.finishLogins(entry.challenges.filter(challenge => challenge.tabId === tab.id).map(challenge => challenge.id));
     view.webContents.on('destroyed', () => {
       if (this.owner.display.visible === id && entry.info.activeTab === tab.id && !this.owner.window.isDestroyed()) this.owner.window.webContents.focus();
-      this.forget();
+      void this.close();
       clearAuthentication();
       if (entry.closed) return;
       this.renderOwner(); this.changed();
@@ -91,7 +91,7 @@ export class BrowserTabController {
       this.pending = undefined; tab.error = 'Page crashed'; this.refresh(); tab.loading = false; this.changed();
     });
     // An application's page is left in view while it does not respond.
-    view.webContents.on('unresponsive', () => { if (entry.info.application) return; this.hung = true; tab.loading = false; tab.error ??= unresponsive; this.changed(); });
+    view.webContents.on('unresponsive', () => { this.hung = true; if (entry.info.application) return; tab.loading = false; tab.error ??= unresponsive; this.changed(); });
     view.webContents.on('responsive', () => { this.hung = false; if (tab.error === unresponsive) { tab.error = undefined; this.refresh(); } });
     view.webContents.on('did-start-navigation', details => { if (details.isMainFrame && !details.isSameDocument) clearAuthentication(); });
     view.webContents.on('login', (event, details, auth, callback) => {
@@ -285,7 +285,7 @@ export class BrowserTabController {
       case 'forward': if (view.webContents.navigationHistory.canGoForward()) view.webContents.navigationHistory.goForward(); break;
       case 'reload': case 'hard-reload':
         // A page that has stopped responding is ended first, so that it loads in a new process.
-        if (this.hung) { this.hung = false; this.restarting = true; view.webContents.forcefullyCrashRenderer(); }
+        if (this.hung && !entry.info.application) { this.hung = false; this.restarting = true; view.webContents.forcefullyCrashRenderer(); }
         // A tab whose first page never arrived has nothing to reload, so it is sent there again.
         if (!view.webContents.getURL() && this.requested) void view.webContents.loadURL(this.requested).catch(() => {});
         else if (action === 'reload') view.webContents.reload();
@@ -468,23 +468,43 @@ export class BrowserTabController {
     // it leaves fullscreen.
     if (this.fullscreenWindow !== undefined && !this.owner.window.isDestroyed()) this.owner.window.setFullScreen(this.fullscreenWindow);
   }
-  /**
-   * Lets the page ask before the user closes it, settling to whether the tab may close: a page that asks keeps its tab
-   * unless the user chooses to leave it, and one that does not answer within a few seconds is closed anyway.
-   */
+  /** Waits for the page to close or the user's decision when the page objects or stops responding. */
   leave() {
     const contents = this.view.webContents;
-    if (this.closing || contents.isDestroyed() || this.owner.hasDownloadDialog()) return Promise.resolve(true);
+    if (this.closed || contents.isDestroyed()) return Promise.resolve(true);
+    if (this.owner.hasDownloadDialog()) return Promise.reject(new Error('Close the download dialog first'));
     return this.leaving ??= new Promise<boolean>(resolve => {
-      const done = (leave: boolean | Promise<boolean>) => { clearTimeout(timer); contents.off('will-prevent-unload', ask); contents.off('destroyed', gone); resolve(leave); };
-      // The page's objection cancels the close, and the user decides; leaving closes the tab without asking the page again.
-      const ask = () => done(this.owner.owner.host.ask({ kind: 'leave', detail: (this.info.title || this.info.url).replace(/[\u202a-\u202e\u2066-\u2069]/g, '').slice(0, 160) }, this.questions.signal).then(leave => leave === true));
-      // A page that does not object is gone by now; its view still leaves the window.
-      const gone = () => { void this.close(); done(true); };
-      const timer = setTimeout(() => done(true), 5000);
-      contents.once('will-prevent-unload', ask);
+      let waiting = true;
+      let timer: NodeJS.Timeout | undefined;
+      const done = (leave: boolean | Promise<boolean>) => {
+        waiting = false;
+        clearTimeout(timer);
+        contents.off('unresponsive', ask);
+        contents.off('will-prevent-unload', ask);
+        contents.off('destroyed', gone);
+        resolve(leave);
+      };
+      const ask = () => {
+        if (!waiting) return;
+        const detail = (this.info.title || this.info.url).replace(/[\u202a-\u202e\u2066-\u2069]/g, '').slice(0, 160);
+        done(this.owner.owner.host.ask({ kind: 'leave', detail }, this.questions.signal).then(leave => leave === true));
+      };
+      const gone = () => done(true);
       contents.once('destroyed', gone);
-      contents.close({ waitForBeforeUnload: true });
+      contents.once('unresponsive', ask);
+      contents.once('will-prevent-unload', ask);
+      if (this.hung) { ask(); return; }
+      const closePage = () => {
+        if (!waiting || this.closed) return;
+        clearTimeout(timer);
+        contents.off('unresponsive', ask);
+        contents.close({ waitForBeforeUnload: true });
+      };
+      // A new tab has no document to run the probe until its first navigation.
+      if (contents.isCrashed() || !this.adopted && !contents.getURL()) { closePage(); return; }
+      // A busy renderer may not have reported a hang yet. Once Electron starts closing it, Stay cannot cancel that close.
+      timer = setTimeout(ask, 5000);
+      void contents.mainFrame.executeJavaScript('void 0').then(closePage, ask);
     }).finally(() => { this.leaving = undefined; });
   }
   close() {

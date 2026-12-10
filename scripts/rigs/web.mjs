@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { get } from 'node:http';
 import { WebSocket } from 'ws';
@@ -9,11 +10,12 @@ import electron from 'electron';
 import { tabToResults } from './lib/profile-launch.mjs';
 import { withDirectory, startSshd, sshProfile, waitFor } from './lib/harness.mjs';
 import { checkFontLoading } from './lib/font-loading.mjs';
+import { checkTerminalPaste, largePaste, pasteIntoTerminal } from './lib/terminal-input.mjs';
 
 for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`, async (directory, cleanup) => {
   const executable = runtime === 'node' ? process.execPath : process.env.BARTIZAN_EXECUTABLE ?? electron;
   const prefix = runtime === 'node' ? ['out/main/server.cjs'] : [...(process.env.BARTIZAN_EXECUTABLE ? [] : ['.']), 'serve'];
-  const sshd = await startSshd(directory);
+  const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
   const config = join(directory, 'config.yaml');
   await writeFile(config, `version: 1\ndefaults:\n  remote_sessions: false\nprofiles:\n  fixture:\n${sshProfile(sshd)}`);
@@ -102,9 +104,11 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await page.locator(`[data-kind="terminal"][data-id="${terminal}"]`).click();
   await api('input', terminal, "printf 'WEB_%s\\n' READY\n");
   await page.waitForFunction(() => window.rigOutput.includes('WEB_READY'));
-  await api('resize', terminal, 91, 37);
+  await api('resize', terminal, 1201, 1301);
   await api('input', terminal, 'stty size\n');
-  await page.waitForFunction(() => window.rigOutput.includes('37 91'));
+  await page.waitForFunction(() => window.rigOutput.includes('1301 1201'));
+  await api('resize', terminal, 80, 24);
+  await checkTerminalPaste(page, data => api('input', terminal, data), () => page.evaluate(() => window.rigOutput));
   // Output keeps pace with the page, so Ctrl+C during a flood of output returns the prompt promptly.
   const rows = page.locator('.terminal-surface:not([hidden]) .xterm-rows');
   await api('input', terminal, "PS1='WEB''_PROMPT$ '\n");
@@ -128,9 +132,29 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   // live output. Sockets opened while `held` reach no server and stay open until released.
   const routed = await browser.newPage();
   routed.on('pageerror', error => errors.push(error.message));
-  const servers = [], held = [];
-  let holding = false;
-  await routed.routeWebSocket(/\/socket\?/, socket => { if (holding) held.push(socket); else servers.push(socket.connectToServer()); });
+  const servers = [], held = [], routedInput = [];
+  let holding = false, interruptPaste = false, prefixBytes;
+  await routed.routeWebSocket(/\/socket\?/, socket => {
+    if (holding) { held.push(socket); return; }
+    const upstream = socket.connectToServer();
+    servers.push(upstream);
+    socket.onMessage(message => {
+      const request = JSON.parse(message);
+      if (request.method === 'input') {
+        routedInput.push(request.args[0]);
+        if (interruptPaste) {
+          if (!prefixBytes) prefixBytes = Buffer.from(request.args[1]);
+          else {
+            interruptPaste = false;
+            holding = true;
+            void upstream.close();
+            return;
+          }
+        }
+      }
+      upstream.send(message);
+    });
+  });
   await routed.goto(url);
   await routed.locator(`.connection-chip[data-id="${connection}"] .connection-titles`).click();
   await routed.locator(`[data-kind="terminal"][data-id="${terminal}"]`).click();
@@ -139,9 +163,26 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await expect(routedRows).toContainText('BEFORE_DROP');
   const routedDraft = await routed.evaluate(() => window.bartizan.profileDraft());
   const lost = routed.getByText('Connection to Bartizan server closed.', { exact: true });
-  holding = true;
-  await servers[0].close();
+  const sink = await api('newTerminal', connection);
+  await page.waitForFunction(id => window.rigState.terminals.some(t => t.id === id && t.status === 'connected'), sink);
+  const sinkFile = join(directory, 'paste-prefix');
+  await api('input', sink, `stty raw -echo; printf '\\033[?2004hPASTE_SINK_%s\\r\\n' READY; exec cat > '${sinkFile}'\n`);
+  await routed.locator(`[data-kind="terminal"][data-id="${sink}"]`).click();
+  await expect(routedRows).toContainText('PASTE_SINK_READY');
+  await routed.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      readText: () => new Promise(resolve => { window.rigClipboardRead = resolve; }),
+    } });
+  });
+  await routed.locator('.terminal-surface:not([hidden]) .xterm-screen').click({ button: 'right' });
+  await routed.getByRole('menuitem', { name: 'Paste', exact: true }).click();
+  await routed.waitForFunction(() => window.rigClipboardRead);
+  interruptPaste = true;
+  await pasteIntoTerminal(routed, largePaste);
   await expect(lost).toBeVisible();
+  await expect(routed.getByText('Terminal input interrupted.', { exact: true })).toBeVisible();
+  assert.ok(prefixBytes.length < Buffer.byteLength(largePaste), 'The socket closed during a multi-request paste');
+  await expect.poll(async () => (await stat(sinkFile)).size).toBe(prefixBytes.length);
   await waitFor(() => held.length, 'a held reconnection');
   const missed = await api('newTerminal', connection);
   await api('input', terminal, "printf 'MISSED_%s\\n' OUTPUT\n");
@@ -151,6 +192,14 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await expect(routed.locator(`[data-kind="terminal"][data-id="${missed}"]`)).toBeVisible();
   await expect(lost).toBeHidden();
   assert.equal(servers.length, 2);
+  await routed.evaluate(async () => {
+    window.rigClipboardRead('LATE CLIPBOARD');
+    await Promise.resolve();
+    await window.bartizan.capabilities();
+  });
+  assert.deepEqual(routedInput, [sink, sink], 'Neither queued paste nor delayed clipboard input reaches the replacement socket');
+  const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+  assert.equal(digest(await readFile(sinkFile)), digest(prefixBytes), 'The PTY receives exactly the first paste chunk');
   assert.ok((await routed.evaluate(token => window.bartizan.profilePreview({ token, values: { host: '127.0.0.1' }, reset: [] }), routedDraft.token)).includes('127.0.0.1'), 'A profile draft survives reconnection');
   await routed.locator(`[data-kind="terminal"][data-id="${terminal}"]`).click();
   await routed.evaluate(id => window.bartizan.input(id, "printf 'AFTER_%s\\n' DROP\n"), terminal);
@@ -158,6 +207,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await expect(routedRows).toContainText('BEFORE_DROP');
   await expect(routedRows).not.toContainText('MISSED_OUTPUT');
   await routed.close();
+  await api('closeTerminal', sink);
   await api('closeTerminal', missed);
   await page.locator('.connection-add').click();
   await page.waitForFunction(() => window.rigState.terminals.length === 2);

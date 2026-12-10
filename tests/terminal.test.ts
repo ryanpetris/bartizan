@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { IPty } from 'node-pty';
 import { connectionFixture } from './connection-fixture';
-import { TerminalController, flowLimits } from '../src/main/terminal';
+import { TerminalController, flowLimits, maxPtyDimension } from '../src/main/terminal';
 import { Sessions } from '../src/main/sessions';
 import type { Askpass } from '../src/main/askpass';
 
@@ -28,6 +28,28 @@ test('repainting changes rows while preserving the requested final geometry', t 
   assert.equal(terminal.rows, 24);
   t.mock.timers.tick(100);
   assert.deepEqual(sizes, [[80, 23], [80, 24]]);
+});
+
+test('repainting fits the native window size at both row extremes', t => {
+  const { terminal, sizes } = fixture(t);
+  terminal.resize(maxPtyDimension, 1, true);
+  t.mock.timers.tick(100);
+  terminal.resize(maxPtyDimension, maxPtyDimension, true);
+  t.mock.timers.tick(100);
+  assert.deepEqual(sizes, [[maxPtyDimension, 2], [maxPtyDimension, 1],
+    [maxPtyDimension, maxPtyDimension - 1], [maxPtyDimension, maxPtyDimension]]);
+});
+
+test('terminal input reaches only its named PTY attempt', t => {
+  const { terminal } = fixture(t);
+  const writes: string[] = [];
+  Object.assign(terminal.process!, { write: (data: string) => writes.push(data) });
+  terminal.info.attempt = 'old';
+  assert.equal(terminal.input('first'), 'old');
+  terminal.info.attempt = 'current';
+  assert.throws(() => terminal.input('stale', 'old'), /Terminal session is closed/);
+  terminal.input('next', 'current');
+  assert.deepEqual(writes, ['first', 'next']);
 });
 
 test('resizes during repaint coalesce to the latest geometry', t => {

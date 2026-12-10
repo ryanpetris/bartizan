@@ -1,18 +1,20 @@
 import type { HelperEnvelope, HelperMessage } from './helper-messages';
-import { vncLimits, type API, type Event } from './shared';
-import type { Transport } from './transport';
+import { terminalInputInterrupted, vncLimits, type API, type Event } from './shared';
+import { maxTerminalInputChunk, type Transport } from './transport';
 export function createClient(transport: Transport): API {
   let nextId = 0;
-  const call = async (method: string, ...args: unknown[]): Promise<any> => {
+  const invoke = async (request: Transport['request'], method: string, ...args: unknown[]): Promise<any> => {
     while (args.length && args.at(-1) === undefined) args.pop();
-    const response = await transport.request({ id: ++nextId, method, args });
+    const response = await request({ id: ++nextId, method, args });
     if (response.error !== undefined) throw new Error(response.error);
     return response.result;
   };
+  const call = (method: string, ...args: unknown[]) => invoke(transport.request, method, ...args);
   const notify = (method: string, ...args: unknown[]) => {
     void call(method, ...args).catch(error => console.error(`${method}:`, error));
   };
   const reads = new Set<string>(), writes = new Map<string, number>();
+  const inputs = new Map<string, { attempt?: string; done: Promise<string> }>();
   const desktopOnly = () => new Error('VNC is available only in the desktop app');
 return {
   capabilities: () => call('capabilities'),
@@ -89,7 +91,31 @@ return {
   copy: text => call('copy', text),
   readClipboard: () => call('read-clipboard'),
   menuChosen: (id, item) => notify('menu-chosen', id, item),
-  input: (id, data) => notify('input', id, data),
+  async input(id, data, expected) {
+    if (typeof id !== 'string' || id.length > 36 || typeof data !== 'string' ||
+        expected !== undefined && (typeof expected !== 'string' || expected.length > 36)) throw new Error('Invalid terminal input');
+    if (!data.length) return;
+    const active = inputs.get(id);
+    const previous = active && (!active.attempt || !expected || active.attempt === expected) ? active.done : undefined;
+    const request = transport.captureRequest?.() ?? transport.request;
+    const send = async (): Promise<string> => {
+      const earlier = previous ? await previous : undefined;
+      let attempt = expected ?? earlier;
+      for (let start = 0; start < data.length;) {
+        let end = Math.min(start + maxTerminalInputChunk, data.length);
+        if (end < data.length && /[\uD800-\uDBFF]/.test(data[end - 1])) end--;
+        attempt = await invoke(request, 'input', id, data.slice(start, end), attempt);
+        start = end;
+      }
+      return attempt!;
+    };
+    const delivery = send();
+    const queued = previous || data.length > maxTerminalInputChunk ? { attempt: expected, done: delivery } : undefined;
+    if (queued) inputs.set(id, queued);
+    try { await delivery; }
+    catch { throw new Error(terminalInputInterrupted); }
+    finally { if (queued && inputs.get(id) === queued) inputs.delete(id); }
+  },
   resize: (id, cols, rows, repaint) => notify('resize', id, cols, rows, repaint),
   acknowledge: (id, size) => notify('acknowledge', id, size),
   answer: (id, value) => call('answer', id, value),

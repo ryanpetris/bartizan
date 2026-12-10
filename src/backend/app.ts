@@ -5,10 +5,12 @@ import { ensureConfiguration, loadCatalog, resolveSpec, redactSpec, specSchema, 
 import { masterArgs } from '../core/ssh';
 import { Askpass } from '../main/askpass';
 import { Sessions } from '../main/sessions';
+import { maxPtyDimension } from '../main/terminal';
 import { Configuration } from '../core/configuration';
 import { Errors } from '../core/errors';
 import { vncDestinationSchema } from '../main/vnc';
 import { defaultSettings, type Capabilities, type Settings, type State, type Event } from '../shared';
+import { maxTerminalInputChunk } from '../transport';
 import { profileDraft, profileChangesSchema, profileSaveSchema, prepareProfile, saveProfile, saveSettings, resolveDraft, draftSpec, type Draft } from '../core/profiles';
 
 export type Handler = (...args: any[]) => unknown;
@@ -185,9 +187,15 @@ export async function createBackend(options: BackendOptions) {
     if (value === null && connectionId) void serialize(() => disconnect(connectionId)).catch(error => { if (!closed) reportError('ssh', String(error), connectionId); });
   });
   handle('capabilities', () => capabilities);
-  handle('input', (id, data) => { if (typeof id !== 'string' || typeof data !== 'string' || data.length > 1024 * 1024) throw new Error('Invalid terminal input'); sessions.terminals.get(id)?.input(data); });
+  handle('input', (id, data, attempt) => {
+    if (typeof id !== 'string' || typeof data !== 'string' || data.length > maxTerminalInputChunk || attempt !== undefined && typeof attempt !== 'string') throw new Error('Invalid terminal input');
+    const terminal = sessions.terminals.get(id);
+    if (!terminal) throw new Error('Terminal session is closed');
+    return terminal.input(data, attempt);
+  });
   handle('acknowledge', (id, size) => { if (typeof id !== 'string' || !Number.isSafeInteger(size) || size < 0) throw new Error('Invalid acknowledgement'); sessions.processed(client, id, size); });
-  handle('resize', (id, cols, rows, repaint) => { if (typeof id !== 'string' || !Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1 || cols > 1000 || rows > 1000) throw new Error('Invalid terminal size'); sessions.terminals.get(id)?.resize(cols, rows, repaint === true); });
+  const ptyDimension = (value: number) => Number.isInteger(value) && value >= 1 && value <= maxPtyDimension;
+  handle('resize', (id, cols, rows, repaint) => { if (typeof id !== 'string' || !ptyDimension(cols) || !ptyDimension(rows)) throw new Error('Invalid terminal size'); sessions.terminals.get(id)?.resize(cols, rows, repaint === true); });
   const extension = options.extend?.({ sessions, changed, send, handle, serialize, terminalConnection, reportError });
   await askpass.start();
   options.appearance?.(settings);

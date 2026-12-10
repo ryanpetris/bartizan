@@ -1,6 +1,6 @@
 import { createClient } from '../client';
 import type { API, Event, FullscreenMode } from '../shared';
-import type { Message, Response } from '../transport';
+import type { Message, Request, Response } from '../transport';
 
 export function createWebAPI(): API {
   const pending = new Map<number, { resolve(value: Response): void; reject(error: Error): void }>();
@@ -31,13 +31,17 @@ export function createWebAPI(): API {
     });
   };
   connect();
+  const requestOn = async (current: WebSocket, request: Request) => {
+    // Requests wait for the first socket; once the page has been connected, calls made while it is away fail at once.
+    if (current.readyState === WebSocket.CONNECTING && !opened) await new Promise(resolve => { current.addEventListener('open', resolve, { once: true }); current.addEventListener('close', resolve, { once: true }); });
+    if (current.readyState !== WebSocket.OPEN) throw new Error('Bartizan server is disconnected');
+    return new Promise<Response>((resolve, reject) => { current.send(JSON.stringify(request)); pending.set(request.id, { resolve, reject }); });
+  };
   const api = createClient({
-    async request(request) {
-      // Requests wait for the first socket; once the page has been connected, calls made while it is away fail at once.
+    request: request => requestOn(socket, request),
+    captureRequest() {
       const current = socket;
-      if (current.readyState === WebSocket.CONNECTING && !opened) await new Promise(resolve => { current.addEventListener('open', resolve, { once: true }); current.addEventListener('close', resolve, { once: true }); });
-      if (current.readyState !== WebSocket.OPEN) throw new Error('Bartizan server is disconnected');
-      return new Promise<Response>((resolve, reject) => { pending.set(request.id, { resolve, reject }); current.send(JSON.stringify(request)); });
+      return request => requestOn(current, request);
     },
     onEvent(callback) {
       listeners.add(callback);

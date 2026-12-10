@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect, createServer } from 'node:net';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { fork } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -61,6 +61,59 @@ test('withdraws disconnected challenges and reports unreadable configured creden
   } finally { broker.close(); }
 });
 
+test('askpass times out idle sockets and withdraws accepted prompts on completion', { timeout: 5000 }, async t => {
+  const events = new EventEmitter();
+  const withdrawn: string[] = [];
+  const broker = new Askpass(challenge => events.emit('shown', challenge), id => { withdrawn.push(id); events.emit('withdrawn', id); });
+  t.after(() => broker.close());
+  await broker.start();
+  const env = broker.register('connection', {}, '', '');
+  const accepted = () => once(broker['server'], 'connection');
+  const idlePeer = accepted();
+  const idle = connect(env.BARTIZAN_SOCKET);
+  t.after(() => { idle.destroy(); });
+  const idleClosed = once(idle, 'close');
+  const [idleSocket] = await idlePeer;
+  assert.equal(idleSocket.timeout, 120000);
+  idleSocket.emit('timeout');
+  await idleClosed;
+  assert.deepEqual(broker.challenges, []);
+
+  const pending = async () => {
+    const peer = accepted();
+    const shown = once(events, 'shown');
+    const reply = request(env.BARTIZAN_SOCKET, env.BARTIZAN_TOKEN, 'Verification code:');
+    const [socket] = await peer;
+    const [challenge] = await shown;
+    assert.equal(socket.timeout, 0);
+    return { challenge, reply };
+  };
+  for (const value of ['manual', null]) {
+    const { challenge, reply } = await pending();
+    assert.equal(broker.answer(challenge.id, value), 'connection');
+    assert.deepEqual(await reply, { value });
+    assert.deepEqual(broker.challenges, []);
+    assert.equal(withdrawn.at(-1), challenge.id);
+  }
+
+  const shown = once(events, 'shown');
+  const client = connect(env.BARTIZAN_SOCKET);
+  t.after(() => { client.destroy(); });
+  await once(client, 'connect');
+  client.write(JSON.stringify({ token: env.BARTIZAN_TOKEN, prompt: 'Verification code:', hint: '' }) + '\n');
+  const [disconnected] = await shown;
+  const removed = once(events, 'withdrawn');
+  client.destroy();
+  assert.deepEqual(await removed, [disconnected.id]);
+  assert.deepEqual(broker.challenges, []);
+
+  const { challenge, reply } = await pending();
+  broker.close();
+  assert.deepEqual(await reply, { value: null });
+  assert.deepEqual(broker.challenges, []);
+  assert.equal(withdrawn.at(-1), challenge.id);
+});
+
 test('invalid interactive responses remain pending and fragmented prompts retain Unicode', async () => {
   const withdrawn: string[] = [];
   let prompt!: Challenge, notified!: () => void;
@@ -91,22 +144,34 @@ test('invalid interactive responses remain pending and fragmented prompts retain
   } finally { socket.destroy(); broker.close(); }
 });
 
-test('askpass helper decodes a UTF-8 character split across socket chunks', async () => {
+test('askpass helper waits for an answer and decodes UTF-8 split across socket chunks', { timeout: 5000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'bartizan-helper-'));
+  let child: ReturnType<typeof fork> | undefined;
   const server = createServer(socket => socket.once('data', () => {
-    const response = Buffer.from(JSON.stringify({ value: 'λ secret' }) + '\n');
-    const cut = response.indexOf(0xce) + 1;
-    socket.write(response.subarray(0, cut));
-    setTimeout(() => socket.end(response.subarray(cut)), 30);
+    child!.once('message', () => {
+      const response = Buffer.from(JSON.stringify({ value: 'λ secret' }) + '\n');
+      const cut = response.indexOf(0xce) + 1;
+      socket.write(response.subarray(0, cut));
+      setTimeout(() => socket.end(response.subarray(cut)), 30);
+    });
+    child!.send(130000);
   }));
-  let child: ReturnType<typeof spawn> | undefined;
   try {
     const path = join(directory, 'broker');
     await new Promise<void>(resolve => server.listen(path, resolve));
     const helper = fileURLToPath(new URL('../src/main/askpass-helper.ts', import.meta.url));
-    child = spawn(process.execPath, ['--import', 'tsx', helper, 'Password:'], { env: { ...process.env, BARTIZAN_SOCKET: path, BARTIZAN_TOKEN: 'test' } });
+    const clock = 'data:text/javascript,' + encodeURIComponent(`
+      import { mock } from 'node:test';
+      mock.timers.enable({ apis: ['setTimeout'] });
+      process.once('message', elapsed => {
+        mock.timers.tick(elapsed);
+        process.send('clock advanced');
+        process.disconnect();
+      });
+    `);
+    child = fork(helper, ['Password:'], { execArgv: ['--import', 'tsx', '--import', clock], silent: true, env: { ...process.env, BARTIZAN_SOCKET: path, BARTIZAN_TOKEN: 'test' } });
     let output = ''; child.stdout!.setEncoding('utf8').on('data', chunk => output += chunk);
-    const [code] = await once(child, 'close');
+    const [code] = await once(child, 'close', { signal: t.signal });
     assert.equal(code, 0); assert.equal(output, 'λ secret\n');
   } finally { child?.kill(); server.close(); await rm(directory, { recursive: true, force: true }); }
 });
