@@ -204,7 +204,7 @@ class Launch:
         directory = cache / release["name"]
         identity = lambda record: tuple(record.get(key) for key in ("name", "version", "sha256hash")) if isinstance(record, dict) else None
         version_lock = cache / ("." + release["name"] + ".lock")
-        with launch.lock(cache / "install.lock"):
+        with launch.lock(cache / ("." + release["name"] + ".install.lock")):
             if identity(read_json(directory / "release.json")) != identity(release) or not os.access(directory / executable, os.X_OK):
                 # Replacing a damaged cache must not remove files from a running server.
                 with launch.lock(version_lock), tempfile.TemporaryDirectory(prefix=".download-", dir=cache) as temporary:
@@ -318,9 +318,6 @@ class Applications:
             launch = self.launches.get(identifier)
             if kind == "applications.launch":
                 if launch:
-                    return
-                if len(self.launches) >= 16:
-                    self.emit(dict(type="applications.ended", launchId=identifier, reason="failed", error=dict(code="launch_limit", message="Application limit reached")))
                     return
                 launch = Launch(self, message)
                 self.launches[identifier] = launch

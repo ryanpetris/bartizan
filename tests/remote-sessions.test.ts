@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { quoteShell, channelArgs, sessionError, loginCommand } from '../src/main/remote-sessions';
-import { parseHelperMessage } from '../src/main/remote-helper';
+import { helperMessageReader } from '../src/main/remote-helper';
 import { HelperMessages, type HelperMessage, type RemoteSession } from '../src/helper-messages';
 import { connectionFixture } from './connection-fixture';
 import type { RemoteHelper } from '../src/main/remote-helper';
@@ -14,18 +14,41 @@ const session = (key: string, source = 'one'): RemoteSession => ({ source, key, 
 const snapshot = (sources: string[], sessions: RemoteSession[], errors: { source?: string; message: string }[] = []): HelperMessage => ({ type: 'sessions.snapshot', sources, sessions, errors });
 
 test('helper messages validate reconciliation boundaries and preserve literal commands', () => {
+  const parseHelperMessage = helperMessageReader();
   const value = session('a');
   value.label = 'work\u001b\u202eend';
   value.commands.resume = "printf '%s' '雪\nquoted'";
   const parsed = parseHelperMessage(JSON.stringify(snapshot(['one'], [value])));
-  assert.equal(parsed.type, 'sessions.snapshot');
-  if (parsed.type !== 'sessions.snapshot') return;
+  assert.equal(parsed?.type, 'sessions.snapshot');
+  if (parsed?.type !== 'sessions.snapshot') return;
   assert.equal(parsed.sessions[0].label, 'work  end');
   assert.equal(parsed.sessions[0].commands.resume, value.commands.resume);
   for (const invalid of [snapshot([], [value]), snapshot(['one'], [value, value]), { type: 'sessions.upsert', source: 'other', session: value }, snapshot(['one'], [{ ...value, commands: { resume: 'null\0byte' } }])]) {
-    assert.throws(() => parseHelperMessage(JSON.stringify(invalid)));
+    assert.throws(() => helperMessageReader()(JSON.stringify(invalid)));
   }
-  assert.throws(() => parseHelperMessage(JSON.stringify(snapshot(['one'], Array.from({ length: 101 }, (_, i) => session(String(i)))))));
+});
+
+test('large snapshots reconcile once per channel, after the final bounded record', () => {
+  const sessions = Array.from({ length: 150 }, (_, i) => ({ ...session(String(i)), commands: { resume: '雪'.repeat(2000) } }));
+  const errors = [{ source: 'unavailable', message: 'timeout' }];
+  const input = JSON.stringify({ sources: ['one'], sessions, errors });
+  const lines = execFileSync('python3', ['-B', '-c', [
+    "import json, sys; sys.path.insert(0, 'src/main/remote-helper')",
+    'from helper.messages import emit_snapshot',
+    'emit_snapshot(**json.load(sys.stdin))',
+  ].join('\n')], { input, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }).trimEnd().split('\n');
+  assert.ok(lines.length > 1);
+  assert.ok(lines.every(line => Buffer.byteLength(line) <= 1024 * 1024));
+  const read = helperMessageReader();
+  for (const line of lines.slice(0, -1)) assert.equal(read(line), undefined);
+  assert.deepEqual(read(lines.at(-1)!), snapshot(['one'], sessions, errors));
+
+  const sockets = Array.from({ length: 1025 }, (_, i) => String(i));
+  const inventory = snapshot(sockets, [], sockets.map(source => ({ source, message: 'timeout' })));
+  assert.deepEqual(read(JSON.stringify(inventory)), inventory);
+  const duplicate = helperMessageReader();
+  assert.equal(duplicate(JSON.stringify({ ...snapshot(['one'], [session('same')]), more: true })), undefined);
+  assert.throws(() => duplicate(JSON.stringify({ ...snapshot([], [session('same')]), more: true })), /Invalid session snapshot/);
 });
 
 test('subscribers independently receive messages and unsubscribe without consuming them', async () => {
@@ -72,17 +95,21 @@ test('login commands preserve literal arguments and channels require the existin
   assert.equal(sessionError('x'.repeat(5000)).length, 1024);
 });
 
-test('fresh records take priority over retained failures at the session limit', () => {
+test('fresh records and retained failed sources coexist across large inventories', () => {
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-helper-'));
   try {
     const { connection: entry } = connectionFixture(directory);
-    entry.info.remoteSessions = { sessions: Array.from({ length: 100 }, (_, i) => session(String(i), 'failed')), loading: false, errors: [] };
+    entry.info.remoteSessions = { sessions: Array.from({ length: 101 }, (_, i) => session(String(i), 'failed')), loading: false, errors: [] };
     for (const session of entry.info.remoteSessions!.sessions) entry.remoteSessions.set(session.key, session);
     entry.receiveHelperMessage(snapshot(['fresh'], [session('new', 'fresh')], [{ source: 'failed', message: 'timeout' }]));
-    assert.equal(entry.info.remoteSessions!.sessions.length, 100);
+    assert.equal(entry.info.remoteSessions!.sessions.length, 102);
     assert.ok(entry.info.remoteSessions!.sessions.some(s => s.key === 'new'));
     entry.receiveHelperMessage({ type: 'sessions.upsert', source: 'fresh', session: session('newer', 'fresh') });
-    assert.ok(entry.info.remoteSessions!.sessions.some(s => s.key === 'newer'));
+    assert.equal(entry.remoteSessions.size, 103);
+    entry.receiveHelperMessage({ type: 'sessions.remove', source: 'fresh', key: 'new' });
+    assert.equal(entry.remoteSessions.size, 102);
+    assert.ok(entry.remoteSessions.has('0'));
+    assert.ok(entry.remoteSessions.has('newer'));
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 

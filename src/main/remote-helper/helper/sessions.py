@@ -12,14 +12,13 @@ import stat
 import struct
 import sys
 import time
-from .messages import MAX_BYTES, emit
+from .messages import MAX_BYTES, emit, emit_snapshot
 
 
 session_discovery = False
 
 INTERVAL = 2.0
 SNAPSHOT_INTERVAL = 60.0
-LIMIT = 100
 HEADER = struct.Struct("=IHHII")
 
 
@@ -112,8 +111,6 @@ def tmux(path, source, stamp, deadline):
     executable = shutil.which("tmux") or "tmux"
     prefix = [executable, "-u", "-S", path]
     rows = tmux_query(path, ["list-sessions", "-F", "#{pid} #{session_id} #{session_attached} #{session_windows} #{session_created}"], deadline).splitlines()
-    if len(rows) > LIMIT:
-        raise ValueError("Too many tmux sessions")
     found = []
     for row in rows:
         pid, target, clients, windows, created = row.split()
@@ -239,7 +236,8 @@ def monitor(applications):
                 known.clear()
                 previous.clear()
             known.update(paths)
-            covered, sessions = [], []
+            full = now >= next_snapshot
+            covered, sessions, changes = [], [], []
             deadline = time.monotonic() + 10
             for path, backend in list(known.items()):
                 source = identity(backend, path)
@@ -251,8 +249,6 @@ def monitor(applications):
                         raise ValueError("Session socket is not owned by this user")
                     stamp = [metadata.st_dev, metadata.st_ino, metadata.st_mtime_ns]
                     found = globals()[backend](path, source, stamp, min(deadline, time.monotonic() + 2))
-                    if len(sessions) + len(found) > LIMIT:
-                        raise ValueError("Too many remote sessions")
                 except OSError as error:
                     if error.errno in (errno.ENOENT, errno.ECONNREFUSED):
                         found = []
@@ -262,24 +258,30 @@ def monitor(applications):
                 except Exception as error:
                     errors.append(dict(source=source, message=(backend + ": " + path + ": " + str(error))[:1024]))
                     continue
-                covered.append(source)
-                sessions.extend(found)
                 current = {s["key"]: s for s in found}
-                old = previous.get(source, {})
-                for key in old.keys() - current.keys():
-                    emit(dict(type="sessions.remove", source=source, key=key))
-                for key, session in current.items():
-                    if old.get(key) != session:
-                        emit(dict(type="sessions.upsert", source=source, session=session))
+                if full:
+                    covered.append(source)
+                    sessions.extend(found)
+                else:
+                    old = previous.get(source, {})
+                    for key in old.keys() - current.keys():
+                        changes.append(dict(type="sessions.remove", source=source, key=key))
+                    for key, session in current.items():
+                        if old.get(key) != session:
+                            changes.append(dict(type="sessions.upsert", source=source, session=session))
                 previous[source] = current
-            if now >= next_snapshot:
-                emit(dict(type="sessions.snapshot", sources=covered, sessions=sessions, errors=errors))
+            if full:
+                emit_snapshot(covered, sessions, errors)
                 next_snapshot = time.monotonic() + SNAPSHOT_INTERVAL
                 for path in list(known):
                     source = identity(known[path], path)
                     if path not in paths and source in covered and not previous.get(source):
                         del known[path]
                         previous.pop(source, None)
+            for index, change in enumerate(changes):
+                if index + 1 < len(changes):
+                    change["more"] = True
+                emit(change)
             next_scan = time.monotonic() + INTERVAL
         ready = select.select([sys.stdin, wakeup], [], [], max(0, next_scan - time.monotonic()) if configured else None)[0]
         if wakeup in ready:

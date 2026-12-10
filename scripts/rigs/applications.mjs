@@ -7,6 +7,7 @@ import { userInfo } from 'node:os';
 import { withDirectory, startSshd, sshProfile, launch, freePort } from './lib/harness.mjs';
 
 execFileSync('python3', ['-B', 'tests/remote-applications.py'], { stdio: 'inherit' });
+execFileSync('python3', ['-B', 'tests/vscode-startup.py'], { stdio: 'inherit' });
 await withDirectory('applications', async (directory, cleanup) => {
   const helperPid = join(directory, 'helper.pid');
   const tmuxRoot = join(directory, `tmux-${userInfo().uid}`), tmuxSocket = join(tmuxRoot, 'test');

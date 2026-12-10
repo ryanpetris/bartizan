@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseHelperMessage, applicationRequest } from '../src/main/remote-helper';
+import { helperMessageReader, applicationRequest } from '../src/main/remote-helper';
 import { namedByAddress } from '../src/shared';
 
 test('application wire messages validate endpoints and correlate consent without application-specific types', () => {
+  const parseHelperMessage = helperMessageReader();
   assert.equal(applicationRequest.parse({ type: 'applications.launch', launchId: 'launch-1', application: 'another-editor' }).type, 'applications.launch');
-  assert.equal(parseHelperMessage(JSON.stringify({ type: 'applications.consent', launchId: 'launch-1', consentId: 'notice-1', content: { text: 'Remote notice\nhttps://example.com/terms' } })).type, 'applications.consent');
+  assert.equal(parseHelperMessage(JSON.stringify({ type: 'applications.consent', launchId: 'launch-1', consentId: 'notice-1', content: { text: 'Remote notice\nhttps://example.com/terms' } }))?.type, 'applications.consent');
   const ready = (url: string) => JSON.stringify({ type: 'applications.ready', launchId: 'launch-1', view: { kind: 'browser', url } });
-  assert.equal(parseHelperMessage(ready('http://127.0.0.1:12345/?tkn=secret')).type, 'applications.ready');
+  assert.equal(parseHelperMessage(ready('http://127.0.0.1:12345/?tkn=secret'))?.type, 'applications.ready');
   for (const url of ['file:///etc/passwd', 'http://example.com/', 'http://user:password@localhost/', 'javascript:alert(1)']) assert.throws(() => parseHelperMessage(ready(url)));
   assert.throws(() => parseHelperMessage(JSON.stringify({ type: 'applications.progress', launchId: 'launch-1', phase: 'downloading', transfer: { receivedBytes: -1 } })));
 });

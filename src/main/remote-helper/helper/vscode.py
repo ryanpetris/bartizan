@@ -85,8 +85,22 @@ class VSCode:
             launch.consent(text)
             atomic_json(consent_file, {"accepted": True})
         launch.progress("loading", release=release["name"])
-        deadline = time.monotonic() + 180
+        inactivity = 180
+        deadline = time.monotonic() + inactivity
         phase = "loading"
+        milestones = ("waiting", "downloading", "extracting", "starting", "loading")
+        milestone, downloaded = "waiting", 0
+
+        def advance(next_phase, received=0):
+            nonlocal deadline, milestone, downloaded
+            # An HTTP response can change the displayed phase without advancing startup.
+            if next_phase == "loading" and milestone != "starting":
+                return
+            if (milestones.index(next_phase) > milestones.index(milestone)
+                    or next_phase == milestone == "downloading" and received > downloaded):
+                milestone, downloaded = next_phase, received
+                deadline = time.monotonic() + inactivity
+
         # The launcher fetches and runs the server itself, so that stretch of the launch reports on the server.
         application, server = launch.component, launch.component + " Server"
         # The CLI prints its address before downloading and starting the web server.
@@ -103,6 +117,7 @@ class VSCode:
                     next_phase = ("downloading" if phase == "loading" else phase) if response.status == 202 else "loading"
                     if next_phase != phase:
                         phase = next_phase
+                        advance(phase)
                         launch.component = application if phase == "loading" else server
                         launch.progress(phase, release=release["name"])
                     if response.status == 200 and b"workbench" in body and b"vscode" in body:
@@ -123,9 +138,11 @@ class VSCode:
                     if total:
                         transfer["totalBytes"] = total
                     phase = "extracting" if total and received == total else "downloading"
+                    advance(phase, received)
                     update = dict(transfer=transfer) if phase == "downloading" else {}
                 elif re.fullmatch(rb"\[\d{4}-\d{2}-\d{2} [^]]+\] info Starting server [a-f0-9]{40}\r?", line):
                     phase, update = "starting", {}
+                    advance(phase)
             if update is not None:
                 launch.component = application if phase == "loading" else server
                 launch.progress(phase, release=release["name"], **update)

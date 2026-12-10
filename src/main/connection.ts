@@ -90,9 +90,9 @@ export class ConnectionController {
       this.helper?.stop(); this.helper = undefined;
     } else if (this.helper) this.helper.setNeeded(needed);
     else if (needed) {
-      const helper = new RemoteHelper(this.socket, this.transport!.spec, message => {
+      const helper = new RemoteHelper(this.socket, this.transport!.spec, (message, publishState) => {
         if (this.helper !== helper) return;
-        this.receiveHelperMessage(message);
+        this.receiveHelperMessage(message, publishState);
         this.receive(message);
       }, () => [this.integration.configuration()], record => this.processes.report(record));
       this.helper = helper;
@@ -149,7 +149,7 @@ export class ConnectionController {
   removeTerminal(terminal: TerminalController) {
     this.terminals.delete(terminal.info.id); this.terminalIndex.delete(terminal.info.id);
   }
-  receiveHelperMessage(message: HelperMessage) {
+  receiveHelperMessage(message: HelperMessage, publishState = true) {
     if (message.type === 'helper.error') { for (const application of this.applications.values()) application.fail(message.message); }
     else if (message.type === 'applications.spawned') this.applications.get(message.launchId)?.receiveSpawned(message);
     else if ('launchId' in message) this.applications.get(message.launchId)?.receive(message);
@@ -168,13 +168,11 @@ export class ConnectionController {
       if (this.remoteSessions.get(message.key)?.source === message.source) this.remoteSessions.delete(message.key);
     } else if (message.type === 'sessions.upsert') {
       const error = this.remoteSessions.get(message.session.key)?.error;
-      if (!this.remoteSessions.has(message.session.key) && this.remoteSessions.size >= 100) this.remoteSessions.delete(this.remoteSessions.keys().next().value!);
       this.remoteSessions.set(message.session.key, { ...message.session, error });
     }
-    this.publishRemoteSessions(); this.changed();
+    if (publishState) { this.publishRemoteSessions(); this.changed(); }
   }
   publishRemoteSessions() {
-    while (this.remoteSessions.size > 100) this.remoteSessions.delete([...this.remoteSessions.keys()].at(-1)!);
     if (this.info.remoteSessions) this.info.remoteSessions.sessions = [...this.remoteSessions.values()];
   }
   resumeRemoteSessions(keys: string[], takeover: boolean): string[] {

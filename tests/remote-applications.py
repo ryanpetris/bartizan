@@ -1,4 +1,6 @@
 """Exercises remote launches with real child processes and isolated caches."""
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import io
 import json
 import os
@@ -135,26 +137,33 @@ class ApplicationsTest(unittest.TestCase):
         self.assertEqual(self.event('ended')['reason'], 'cancelled')
         self.assertTrue(self.manager.launches['second'].process.poll() is None)
 
+    def archive(self, archive_format, payload):
+        archive = io.BytesIO()
+        if archive_format == 'zip':
+            with zipfile.ZipFile(archive, 'w') as output:
+                member = zipfile.ZipInfo('code'); member.external_attr = (stat.S_IFREG | 0o755) << 16
+                output.writestr(member, payload)
+        else:
+            with tarfile.open(fileobj=archive, mode='w:gz') as output:
+                member = tarfile.TarInfo('code'); member.size = len(payload); member.mode = 0o700
+                output.addfile(member, io.BytesIO(payload))
+        content = archive.getvalue()
+        release = dict(name='1.2.3', version='a' * 40, url='https://example.com/archive', sha256hash=hashlib.sha256(content).hexdigest())
+
+        def response(url, **kwargs):
+            result = io.BytesIO(content)
+            result.url = url
+            result.headers = {'Content-Length': str(len(content))}
+            return result
+
+        return release, response
+
     def test_verified_download_and_atomic_cache(self):
         for archive_format in ('tar', 'zip'):
             with self.subTest(archive_format=archive_format):
-                import hashlib
                 launch = Launch(self.manager, dict(launchId='download', application='vscode'))
                 payload = b'#!/bin/sh\necho fixture\n'
-                archive = io.BytesIO()
-                if archive_format == 'zip':
-                    with zipfile.ZipFile(archive, 'w') as output:
-                        member = zipfile.ZipInfo('code'); member.external_attr = (stat.S_IFREG | 0o755) << 16
-                        output.writestr(member, payload)
-                else:
-                    with tarfile.open(fileobj=archive, mode='w:gz') as output:
-                        member = tarfile.TarInfo('code'); member.size = len(payload); member.mode = 0o700
-                        output.addfile(member, io.BytesIO(payload))
-                content = archive.getvalue()
-                release = dict(name='1.2.3', version='a' * 40, url='https://example.com/archive', sha256hash=hashlib.sha256(content).hexdigest())
-                def response(*args, **kwargs):
-                    result = io.BytesIO(content); result.url = release['url']; result.headers = {'Content-Length': str(len(content))}
-                    return result
+                release, response = self.archive(archive_format, payload)
                 cache = self.directory / archive_format
                 with patch('urllib.request.urlopen', side_effect=response) as download:
                     directory, installed = launch.install(cache, lambda: release, 'code')
@@ -171,30 +180,49 @@ class ApplicationsTest(unittest.TestCase):
                         launch.install(cache, lambda: bad, 'code')
                     self.assertFalse((cache / '1.2.4').exists())
                     self.assertFalse(list(cache.glob('.download-*')))
-                    launch.install(cache, lambda: release, 'code')
+
+    def test_repairs_share_one_download_without_blocking_another_release(self):
+        payload = b'#!/bin/sh\necho fixture\n'
+        release, response = self.archive('tar', payload)
+        other_release = {**release, 'name': '1.2.4', 'url': release['url'] + '-other'}
+        directory = self.cache(release['name'])
+        cache = directory.parent
+        lease, repair, competing, other = (
+            Launch(self.manager, dict(launchId=identifier, application='vscode'))
+            for identifier in ('lease', 'repair', 'competing', 'other')
+        )
+        waiting = {launch.id: threading.Event() for launch in (repair, competing, other)}
+
+        def install(launch, target):
+            cancel_wait = launch.cancel.wait
+
+            def wait(timeout):
+                waiting[launch.id].set()
+                return cancel_wait(timeout)
+
+            with launch.resources, patch.object(launch.cancel, 'wait', wait):
+                return launch.install(cache, lambda: target, 'code')
+
+        with patch('urllib.request.urlopen', side_effect=response) as download, ThreadPoolExecutor(3) as workers:
+            try:
+                with lease.resources:
+                    self.assertEqual(lease.install(cache, VSCode(lease).release, 'code')[0], directory)
                     (directory / 'code').chmod(0o600)
-                    before = download.call_count
-                    repair = Launch(self.manager, dict(launchId='repair', application='vscode'))
-                    result = queue.Queue()
-                    def repair_cache():
-                        try:
-                            result.put(repair.install(cache, lambda: release, 'code'))
-                        except Exception as error:
-                            result.put(error)
-                        finally:
-                            repair.resources.close()
-                    worker = threading.Thread(target=repair_cache)
-                    worker.start()
-                    try:
-                        with self.assertRaises(queue.Empty): result.get(timeout=.2)
-                        self.assertEqual(download.call_count, before)
-                    finally:
-                        launch.resources.close()
-                    self.assertIsInstance(result.get(timeout=3), tuple)
-                    worker.join(timeout=3)
-                    self.assertFalse(worker.is_alive())
-                    self.assertEqual(download.call_count, before + 1)
-                    self.assertTrue(os.access(directory / 'code', os.X_OK))
+                    repairs = [workers.submit(install, launch, release) for launch in (repair, competing)]
+                    for launch in (repair, competing):
+                        self.assertTrue(waiting[launch.id].wait(3))
+                    download.assert_not_called()
+                    installed, record = workers.submit(install, other, other_release).result(timeout=3)
+                    self.assertEqual((installed, record), (cache / other_release['name'], other_release))
+                    self.assertEqual((installed / 'code').read_bytes(), payload)
+                    self.assertFalse(any(future.done() for future in repairs))
+                for future in repairs:
+                    self.assertEqual(future.result(timeout=3), (directory, release))
+                self.assertEqual([call.args[0] for call in download.call_args_list], [other_release['url'], release['url']])
+                self.assertTrue(os.access(directory / 'code', os.X_OK))
+            finally:
+                for launch in (repair, competing, other):
+                    launch.cancel.set()
 
     def test_unsafe_archive_and_cache_path(self):
         launch = Launch(self.manager, dict(launchId='test', application='vscode'))
@@ -418,20 +446,31 @@ class T3Test(unittest.TestCase):
         self.assertEqual(self.ended('three'), {'three': 'exited'})
         self.assertEqual(self.manager.servers, {})
 
-    def test_launches_at_once_share_one_server(self):
+    def test_seventeen_launches_share_one_server_until_the_last_ends(self):
         self.install()
-        self.launch('one')
-        self.launch('two')
+        identifiers = [f'launch-{index}' for index in range(17)]
+        for identifier in identifiers:
+            self.launch(identifier)
         ready = set()
-        while ready != {'one', 'two'}:
+        while ready != set(identifiers):
             event = self.events.get(timeout=15)
             self.seen.append(event)
             self.assertNotEqual(event['type'], 'applications.ended', event)
             if event['type'] == 'applications.ready':
                 ready.add(event['launchId'])
         self.assertEqual(len(self.starts()), 1)
-        self.assertEqual(self.manager.servers['t3'].users, {'one', 'two'})
-        self.assertEqual([event['pid'] for event in self.seen if event['type'] == 'applications.spawned'], [self.runtime()['pid']])
+        self.assertEqual(self.manager.servers['t3'].users, set(identifiers))
+        server = self.runtime()['pid']
+        self.assertEqual([event['pid'] for event in self.seen if event['type'] == 'applications.spawned'], [server])
+        for identifier in identifiers[:-1]:
+            self.manager.request(dict(type='applications.stop', launchId=identifier))
+        self.assertEqual(self.ended(*identifiers[:-1]), dict.fromkeys(identifiers[:-1], 'stopped'))
+        os.kill(server, 0)
+        self.stop(identifiers[-1])
+        with self.assertRaises(ProcessLookupError):
+            os.kill(server, 0)
+        self.assertFalse((self.home / '.t3/userdata/server-runtime.json').exists())
+        self.assertEqual(self.manager.servers, {})
 
     def test_launch_waits_for_a_stopping_server(self):
         self.install()

@@ -24,6 +24,7 @@ def run():
         def tmux(*args):
             return subprocess.check_output(["tmux", "-S", path, *args], stderr=subprocess.PIPE)
         tmux("-f", "/dev/null", "new-session", "-d", "-s", "unicode-雪-🚀", "sleep 300")
+        second_path = str(sockets / "other")
         child = None
         try:
             metadata = os.stat(path)
@@ -33,17 +34,20 @@ def run():
             assert records[0]["label"] == "unicode-雪-🚀", records
             assert before == tmux("list-sessions", "-F", "#{session_attached} #{window_width} #{window_height}")
             assert path in subprocess.check_output(["sh", "-c", "printf '%s' " + helper.command(path)]).decode()
+            # Grouped sessions share one window, so each server needs only one running shell.
+            for i in range(100):
+                tmux("new-session", "-d", "-t", "$0", "-s", "group-" + str(i))
             # The production monitor runs with no tmux/screen/herdr executable on PATH.
             env = {**os.environ, "TMUX_TMPDIR": directory, "XDG_CONFIG_HOME": directory, "PATH": str(root / "no-executables")}
             env.pop("TMUX", None)
             invalid = root / "herdr" / "herdr.sock"
             invalid.parent.mkdir()
             invalid.write_text("not a socket")
-            program = "import sys; sys.path.insert(0, " + repr(sys.path[0]) + "); from helper import sessions as m; m.INTERVAL=.1; m.SNAPSHOT_INTERVAL=.4; m.monitor(None)"
+            program = "import sys; sys.path.insert(0, " + repr(sys.path[0]) + "); from helper import sessions as m; m.INTERVAL=.1; m.SNAPSHOT_INTERVAL=1.5; m.monitor(None)"
             child = subprocess.Popen([sys.executable, "-B", "-u", "-c", program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
             child.stdin.write(b'{"type":"sessions.configure","enabled":true}\n'); child.stdin.flush()
             pending = bytearray()
-            def message(kind, predicate=lambda m: True):
+            def message(kind=None, predicate=lambda m: True):
                 deadline = time.monotonic() + 5
                 while time.monotonic() < deadline:
                     if b"\n" not in pending:
@@ -56,18 +60,47 @@ def run():
                         line, _, tail = pending.partition(b"\n")
                         pending[:] = tail
                         result = json.loads(line)
-                        if result["type"] == kind and predicate(result):
+                        if (kind is None or result["type"] == kind) and predicate(result):
                             return result
-                raise AssertionError("No matching " + kind)
-            first = message("sessions.snapshot")
+                raise AssertionError("No matching message: " + str(kind))
+            def listed(m):
+                return [m["session"]] if "session" in m else m.get("sessions", [])
+
+            def removed(session):
+                message(predicate=lambda m: m.get("key") == session["key"] or
+                        m["type"] == "sessions.snapshot" and session["source"] in m["sources"]
+                        and all(s["key"] != session["key"] for s in m["sessions"]))
+
+            first = message()
+            assert first["type"] == "sessions.snapshot", first["type"]
             assert any(str(invalid) in error["message"] and "not a socket" in error["message"] for error in first["errors"]), first
             found = next(s for s in first["sessions"] if s["label"] == "unicode-雪-🚀")
+            assert len({s["key"] for s in first["sessions"] if s["source"] == found["source"]}) == 101
             message("sessions.snapshot")  # Periodic reconciliation without a request.
+            tmux("new-window", "-d", "-t", "$0", "sleep 300")
+            changed = message(predicate=lambda m: any(s["source"] == found["source"] and s["detail"].startswith("2 windows") for s in listed(m)))
+            updated = list(listed(changed))
+            while changed.get("more"):
+                changed = message()
+                updated.extend(listed(changed))
+            assert len({s["key"] for s in updated if s["source"] == found["source"] and s["detail"].startswith("2 windows")}) == 101
+            for i in range(50):
+                tmux("kill-session", "-t", "=group-" + str(i))
+            second = ["tmux", "-S", second_path]
+            subprocess.run(second + ["-f", "/dev/null", "new-session", "-d", "-s", "second", "sleep 300"], check=True)
+            for i in range(49):
+                subprocess.run(second + ["new-session", "-d", "-t", "$0", "-s", "other-" + str(i)], check=True)
+            both = message("sessions.snapshot", lambda m: any(s["label"] == "other-48" for s in m["sessions"]))
+            other = next(s for s in both["sessions"] if s["label"] == "second")
+            assert sum(s["source"] == found["source"] for s in both["sessions"]) == 51
+            assert sum(s["source"] == other["source"] for s in both["sessions"]) == 50
+            subprocess.run(second + ["kill-server"], check=True)
+            removed(other)
             tmux("rename-session", "-t", "$0", "renamed")
-            update = message("sessions.upsert", lambda m: m["session"]["label"] == "renamed")
-            assert update["session"]["key"] == found["key"]
+            message(predicate=lambda m: any(s["key"] == found["key"] and s["label"] == "renamed"
+                                            for s in listed(m)))
             tmux("kill-server")
-            message("sessions.remove", lambda m: m["key"] == found["key"])
+            removed(found)
             child.stdin.write(b'{"type":"sessions.refresh"}\n'); child.stdin.flush()
             message("sessions.snapshot", lambda m: not any(s["source"] == found["source"] for s in m["sessions"]))
             child.stdin.close()
@@ -75,6 +108,7 @@ def run():
         finally:
             if child and child.poll() is None:
                 child.kill(); child.wait()
+            subprocess.run(["tmux", "-S", second_path, "kill-server"], stderr=subprocess.DEVNULL)
             try:
                 tmux("kill-server")
             except subprocess.CalledProcessError:

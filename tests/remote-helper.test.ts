@@ -7,6 +7,7 @@ import { setTimeout } from 'node:timers/promises';
 import { mkdtempSync, writeFileSync, rmSync, readdirSync, readFileSync, statSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { connectionFixture } from './connection-fixture';
 import { RemoteHelper, helperLoader } from '../src/main/remote-helper';
 import type { ProcessReport } from '../src/shared';
 import type { HelperMessage } from '../src/helper-messages';
@@ -201,8 +202,11 @@ test('helper demand controls recovery while live helpers remain available', { ti
   process.env.PATH = directory + ':' + path;
   const reports: ProcessReport[] = [];
   const messages: HelperMessage[] = [], initialized: boolean[] = [];
+  const { connection } = connectionFixture(directory);
+  connection.info.remoteSessions = { sessions: [], loading: true, errors: [] };
   let enabled = true, releaseOnFailure = false;
-  const helper = new RemoteHelper('/unused', { host: 'example.invalid' }, message => {
+  const helper = new RemoteHelper('/unused', { host: 'example.invalid' }, (message, publishState) => {
+    connection.receiveHelperMessage(message, publishState);
     messages.push(message);
     if (message.type === 'helper.error' && releaseOnFailure) helper.setNeeded(false);
   }, () => {
@@ -222,6 +226,35 @@ test('helper demand controls recovery while live helpers remain available', { ti
   assert.ok('pid' in reports.at(-1)!);
   assert.deepEqual(initialized, [false]);
   const child = (helper as unknown as { child: ReturnType<typeof spawn> }).child;
+  await waitFor(() => messages.some(message => message.type === 'sessions.snapshot'));
+  await t.test('a shared-pane change publishes one state and every incremental event', t => {
+    const changes = Array.from({ length: 1001 }, (_, i) => ({
+      type: 'sessions.upsert', source: 'socket',
+      session: { source: 'socket', key: String(i), label: String(i), detail: '~/work', group: 'tmux', attached: false, commands: {} },
+    }));
+    connection.receiveHelperMessage({ type: 'sessions.snapshot', sources: ['socket'], errors: [],
+      sessions: changes.map(({ session }) => ({ ...session, detail: '~' })) });
+    const states = t.mock.method(connection, 'changed');
+    const projections = t.mock.method(connection, 'publishRemoteSessions');
+    const first = messages.length;
+    for (const [i, change] of changes.entries()) {
+      child.stdout!.emit('data', JSON.stringify(i === changes.length - 1 ? change : { ...change, more: true }) + '\n');
+    }
+    assert.deepEqual(messages.slice(first), changes);
+    assert.equal(states.mock.callCount(), 1);
+    assert.equal(projections.mock.callCount(), 1);
+    assert.deepEqual(connection.info.remoteSessions!.sessions.map(({ detail }) => detail), changes.map(change => change.session.detail));
+    messages.splice(first);
+  });
+  // An SSH read can contain the end of one full-size record and the start of another.
+  const completed = { type: 'sessions.snapshot', sources: [], sessions: [], errors: [] };
+  const line = JSON.stringify(completed).padEnd(1024 * 1024);
+  const before = messages.length;
+  child.stdout!.emit('data', line.slice(0, -32));
+  child.stdout!.emit('data', line.slice(-32) + '\n' + JSON.stringify(completed) + '\n');
+  assert.deepEqual(messages.slice(before), [completed, completed]);
+  child.stdout!.emit('data', JSON.stringify({ ...completed, more: true, sources: ['interrupted'] }) + '\n');
+  assert.equal(messages.length, before + 2);
   child.kill('SIGKILL');
   await waitFor(() => messages.some(message => message.type === 'helper.error'));
   assert.equal(reports.at(-1)!.status, 'retrying');
@@ -234,13 +267,17 @@ test('helper demand controls recovery while live helpers remain available', { ti
   assert.ok('pid' in reports.at(-1)!);
   assert.deepEqual(initialized, [false, false]);
   assert.equal(reports.filter(record => record.status === 'starting').length, 1, 'Retries retain their failure status until ready');
+  const disconnected = messages.findIndex(message => message.type === 'helper.error');
+  await waitFor(() => messages.slice(disconnected + 1).some(message => message.type === 'sessions.snapshot'));
+  assert.deepEqual(messages.slice(disconnected + 1).find(message => message.type === 'sessions.snapshot'), completed);
   assert.equal(messages.filter(message => message.type === 'applications.ended').length, 1);
   helper.setNeeded(false);
   const idle = (helper as unknown as { child: ReturnType<typeof spawn> }).child;
   await helper.send({ type: 'sessions.refresh' });
   assert.equal(reports.at(-1)!.status, 'running');
-  idle.kill('SIGKILL');
+  idle.stdout!.emit('data', line + ' \n');
   await waitFor(() => reports.at(-1)!.status === 'stopped');
+  assert.deepEqual(messages.at(-1), { type: 'helper.error', message: 'Remote helper message is too large' });
   await setTimeout(1200);
   assert.equal(initialized.length, 2, 'Idle crashes wait for demand');
   helper.setNeeded(true);
