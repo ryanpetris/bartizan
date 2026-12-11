@@ -63,22 +63,12 @@ await withDirectory('quit', async (directory, cleanup) => {
   assert.equal((await app.state()).connections.filter(c => c.status === 'connected').length, 1);
   console.log('Closing the window with live connections asks to quit, counting only live connections; Cancel and Escape keep it open.');
 
-  // A close the page cannot hear while it reloads is asked once it has loaded; an acknowledged question does not lapse.
-  await app.application.evaluate(({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows()[0];
-    window.webContents.once('did-navigate', () => window.close());
-    window.webContents.reload();
-  });
-  const reloaded = (await app.modal()).locator('#quit-dialog');
-  await expect(reloaded).toBeVisible();
-  await reloaded.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(reloaded).toBeHidden();
   await new Promise(resolve => setTimeout(resolve, 2100));
   await closeWindow(app);
-  await expect(reloaded).toBeVisible();
-  console.log('A close made while the page reloads is asked once it has loaded, and closing more than two seconds after an answered question asks again.');
+  await expect(dialog).toBeVisible();
+  console.log('Closing more than two seconds after an answered question asks again.');
 
-  await reloaded.getByRole('button', { name: 'Quit', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Quit', exact: true }).click();
   await app.closed();
   assert.deepEqual(app.errors, []);
   console.log('Quit closes the application and removes its temporary directories.');

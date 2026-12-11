@@ -2,7 +2,7 @@ import { accessSync, constants, lstatSync, realpathSync, statSync } from 'node:f
 import { basename, dirname, resolve } from 'node:path';
 import { Document, isMap, isNode, isScalar, visit } from 'yaml';
 import { z } from 'zod';
-import { loadCatalog, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolveSpec, specSchema, tagsSchema, type Catalog, type Spec } from './config';
+import { loadCatalog, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolveMergedSpec, specSchema, tagsSchema, type Catalog, type Spec } from './config';
 import { writeAtomic } from './files';
 import { settingsSchema } from './settings';
 import type { Settings } from '../shared';
@@ -99,13 +99,14 @@ function applyChanges(document: Document, id: string, changes: Changes) {
 
 export function prepareProfile(catalog: Catalog, draft: Draft, changes: Changes, id?: string) {
   if (draft.error) throw draft.error;
-  id = profileIdSchema.parse(id ?? draft.id);
-  if (draft.id && id !== draft.id) throw new Error('Profile ID cannot be changed');
+  const target = id ?? draft.id;
+  if (target === undefined) throw new Error('Profile ID is required');
+  if (draft.id && target !== draft.id) throw new Error('Profile ID cannot be changed');
   const document = parseConfiguration(draft.file, draft.source ?? emptyConfiguration);
-  if (!draft.id && (catalog.profiles.some(profile => profile.id === id) || document.hasIn(profilePath(document, id)))) throw new Error('Profile ID already exists');
-  const profile = applyChanges(document, id, changes);
+  if (!draft.id && (catalog.profiles.some(profile => profile.id === target) || document.hasIn(profilePath(document, target)))) throw new Error('Profile ID already exists');
+  const profile = applyChanges(document, target, changes);
   const source = document.toString({ lineWidth: 0 });
-  return { id, source, profile, catalog: loadCatalog(catalog.file, source) };
+  return { id: target, source, profile, catalog: loadCatalog(catalog.file, source) };
 }
 
 /** Refuses a changed source or target before the atomic replacement. */
@@ -128,7 +129,7 @@ export function draftSpec(draft: Draft, changes: Changes): Spec {
 }
 
 export function resolveDraft(catalog: Catalog, draft: Draft, changes: Changes): Spec {
-  return resolveSpec(catalog, undefined, draftSpec(draft, changes));
+  return resolveMergedSpec(catalog, draftSpec(draft, changes));
 }
 
 /** Saves application preferences, leaving the rest of the document in place. */

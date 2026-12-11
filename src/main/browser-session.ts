@@ -226,7 +226,7 @@ export class BrowserSession {
     });
     contents.once('destroyed', () => { clearTimeout(timer); this.held.delete(contents); });
   }
-  async action(action: string, tabId?: string, input?: string, userInitiated = false, title?: string) {
+  async action(action: string, tabId?: string, input?: string, userInitiated = false) {
     if (this.closed) {
       if (action === 'close' || action === 'close-workspace') return this.closing;
       throw new Error('Browser is closed');
@@ -234,7 +234,7 @@ export class BrowserSession {
     if (['navigate', 'reload', 'hard-reload', 'back', 'forward'].includes(action)) await this.network;
     if (this.closed) throw new Error('Browser is closed');
     if (action === 'close-workspace') return this.close();
-    if (action === 'new') return this.open({ url: input ? this.url(input) : undefined, title });
+    if (action === 'new') return this.open({ url: input ? this.url(input) : undefined });
     if (action === 'reopen') {
       const url = this.closedTabs.pop();
       this.info.closedTabs = this.closedTabs.length;

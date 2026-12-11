@@ -131,7 +131,11 @@ export function resolveSpec(catalog: Catalog, profileId: string | undefined, ove
   const patch = locate(specSchema.parse(overrides), resolve(process.cwd(), 'overrides.yaml'));
   const profile = profileId ? catalog.profiles.find(p => p.id === profileId) : undefined;
   if (profileId && !profile) throw new Error('Unknown profile');
-  const spec = specSchema.parse(merge(merge(merge(builtins, catalog.defaults), profile?.spec ?? {}), patch));
+  return resolveMergedSpec(catalog, patch, profile?.spec);
+}
+/** Merges validated settings with paths already resolved. */
+export function resolveMergedSpec(catalog: Catalog, patch: Spec, profile?: Spec): Spec {
+  const spec = merge(merge(merge(builtins, catalog.defaults), profile ?? {}), patch);
   const invalid = (path: string, message: string) => new z.ZodError([{ code: 'custom', path: path.split('.'), message, input: undefined }]);
   if (!spec.host) throw invalid('host', 'Host is required');
   if (spec.auth?.method === 'agent' && spec.auth.agent === 'none') throw invalid('auth.agent', 'Agent authentication requires an agent');
@@ -148,7 +152,7 @@ export function redactSpec(spec: Spec): PublicSpec {
 export class CredentialError extends Error {}
 export function readSecret(secret?: Secret): string | undefined {
   if (!secret || secret.source === 'prompt') return undefined;
-  if (secret.source === 'literal') return secretValue.parse(secret.value);
+  if (secret.source === 'literal') return secret.value;
   try {
     const stat = statSync(secret.path);
     if (!stat.isFile()) throw new CredentialError('Credential source must be a regular file');

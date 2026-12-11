@@ -28,8 +28,8 @@ export class VncController {
   private cleanup?: () => void;
   private exitChecked = false;
   private exited = false;
-  constructor(readonly connection: ConnectionController, destination: Partial<VncDestination>) {
-    this.info = { ...vncDestinationSchema.parse(destination), id: randomUUID(), connectionId: connection.info.id, attempt: randomUUID(), status: 'connecting' };
+  constructor(readonly connection: ConnectionController, destination: VncDestination) {
+    this.info = { ...destination, id: randomUUID(), connectionId: connection.info.id, attempt: randomUUID(), status: 'connecting' };
   }
   start(transport: SshConnection) {
     this.stop();

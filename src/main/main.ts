@@ -10,11 +10,11 @@ import { graphicsLog, observeGraphics } from './graphics';
 import { applicationMenu } from './application-menu';
 import { Browsers } from './browser';
 import { BrowserWindowController } from './browser-window';
-import { LinkMenus, externalBrowserAvailable } from './link-menu';
+import { LinkMenus, externalBrowserAvailable, linkURL } from './link-menu';
 import { Overlays } from './overlays';
 import { Menus } from './menus';
 import { themes } from '../themes';
-import { applications, defaultSettings, browserActions, overlayNames, type ApplicationId, type PageShortcut, type FullscreenMode, type Event, type Question } from '../shared';
+import { applications, defaultSettings, browserActions, overlayNames, type ApplicationId, type PageShortcut, type FullscreenMode, type Event } from '../shared';
 
 const args = process.argv.slice(process.defaultApp ? 2 : 1);
 if (args[0] === 'serve') {
@@ -73,10 +73,9 @@ else void app.whenReady().then(async () => {
     appearance(value) { settings = value; nativeTheme.themeSource = settings.appearance; updateTitleBar(); },
     extend({ sessions, changed, send, handle, serialize, terminalConnection, reportError }) {
   const browsers = new BrowserWindowController();
-  // Questions put to the user in the application's dialogs, by request ID. Each settles once: with the user's answer, or
-  // unanswered once it is withdrawn, the page that would show it has gone or the window has closed. A page that loads asks
-  // those still open.
-  const questions = new Map<string, { question: Question; settle: (proceed?: boolean) => void; forget: () => void }>();
+  // Each question settles with the user's answer. It settles unanswered if withdrawn, if the renderer navigates or
+  // exits, or if the window closes.
+  const questions = new Map<string, { settle: (proceed?: boolean) => void; forget: () => void }>();
   const settleQuestion = (id: string, proceed?: boolean) => {
     const question = questions.get(id);
     questions.delete(id);
@@ -88,12 +87,11 @@ else void app.whenReady().then(async () => {
   browsers.ask = (question, signal) => new Promise(settle => {
     if (signal.aborted || window.isDestroyed() || window.webContents.isCrashed()) { settle(undefined); return; }
     const id = randomUUID(), withdraw = () => { if (settleQuestion(id)) send({ type: 'question-withdrawn', id }); };
-    questions.set(id, { question, settle, forget: () => signal.removeEventListener('abort', withdraw) });
+    questions.set(id, { settle, forget: () => signal.removeEventListener('abort', withdraw) });
     signal.addEventListener('abort', withdraw, { once: true });
     send({ type: 'question', id, question });
   });
   handle('answer-question', (id: unknown, proceed: unknown) => { settleQuestion(z.string().parse(id), z.boolean().parse(proceed)); });
-  window.webContents.on('did-finish-load', () => { for (const [id, { question }] of questions) send({ type: 'question', id, question }); });
   window.once('closed', declineQuestions);
   window.on('resize', () => browsers.entries.get(browsers.display.visible ?? '')?.render());
   window.on('leave-full-screen', () => {
@@ -181,7 +179,7 @@ else void app.whenReady().then(async () => {
   const point = z.strictObject({ x: z.number().finite(), y: z.number().finite() });
   handle('link-menu', (id: unknown, url: unknown, at: unknown) => linkMenus.show(window.webContents, terminalConnection(id), z.union([z.string().max(8192), z.array(z.string().max(8192)).max(64)]).parse(url), point.parse(at)));
   handle('menu-chosen', (id: unknown, item: unknown) => menus.choose(z.number().int().parse(id), z.number().int().nullable().parse(item)));
-  handle('open-link', (id: unknown, url: unknown) => linkMenus.open(terminalConnection(id), z.string().max(8192).parse(url), undefined, `terminal:${id}`));
+  handle('open-link', (id: unknown, url: unknown) => linkMenus.open(terminalConnection(id), linkURL(z.string().max(8192).parse(url)), undefined, `terminal:${id}`));
   handle('order-items', (id, keys) => {
     const parsed = z.array(z.string().max(128)).max(2000).safeParse(keys), browsers = typeof id === 'string' ? sessions.entries.get(id)?.browsers : undefined;
     if (parsed.success && browsers) browsers.order = parsed.data;
@@ -273,8 +271,6 @@ else void app.whenReady().then(async () => {
     }
     clearTimeout(recoveryTimer); closing = backend.close();
   });
-  // A page that loads while a question is unacknowledged, as after a crash, asks it.
-  window.webContents.on('did-finish-load', () => { if (asked) { asked = performance.now(); send({ type: 'confirm-quit' }); } });
   return {
     state: () => ({ workspaces: [...browsers.entries.values()].map(e => e.info), challenges: browsers.challenges }),
     answer: (id, value) => browsers.answerAuthentication(id, value),

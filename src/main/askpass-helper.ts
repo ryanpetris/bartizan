@@ -6,7 +6,6 @@ socket.on('connect', () => socket.write(JSON.stringify({ token: process.env.BART
 let data = '';
 socket.on('data', chunk => {
   data += chunk.toString();
-  if (Buffer.byteLength(data, 'utf8') > 65536) process.exit(1);
   if (!data.includes('\n')) return;
   try {
     const { value } = JSON.parse(data.slice(0, data.indexOf('\n')));

@@ -128,12 +128,11 @@ export class LinkMenus {
    */
   open(connectionId: string, url: string, session?: string, from?: string) {
     if (session && this.browsers.entries.get(session)?.info.application) { from = `session:${session}`; session = undefined; }
-    const target = linkURL(url);
     const label = this.sessions.entries.get(connectionId)?.info.label;
     void this.serialize(async () => {
       const connection = this.sessions.entries.get(connectionId);
       if (!connection) throw new Error('Connection is closed');
-      this.selected(await this.browsers.open(connection, target, session ?? connection.browsers?.nearest(from)?.info.id ?? 'new'));
+      this.selected(await this.browsers.open(connection, url, session ?? connection.browsers?.nearest(from)?.info.id ?? 'new'));
     }).catch(error => this.error(String(error), connectionId, label));
   }
   /**
@@ -156,22 +155,20 @@ export class LinkMenus {
   }
   /** The items for a link in a terminal, or in a page of ordinary session `currentId` or of an application. */
   private items(connectionId: string, url: string, currentId?: string): MenuItem[] {
-    const target = linkURL(url);
     const connection = this.sessions.entries.get(connectionId);
     if (!connection) return [];
-    if (currentId && !connection.browsers?.entries.has(currentId)) return [];
     const label = connection.info.label;
     const sessions = connection.browsers?.sessions() ?? [];
     const connected = connection.info.status === 'connected';
     const run = (action: () => Promise<unknown>) => { void action().catch(error => this.error(String(error), connectionId, label)); };
     const current = sessions.find(entry => entry.info.id === currentId);
     const items: MenuItem[] = [
-      ...current ? [{ label: 'Open Link in New Tab', click: () => run(() => current.open({ url: target, background: true })) }] : [],
-      { label: 'Open in New Browser', icon: 'window', enabled: connected, click: () => this.open(connectionId, target, 'new') },
-      ...sessions.filter(e => e.info.id !== currentId).map(entry => ({ label: `Open in ${browserSessionName(entry.info)}`, icon: 'window', color: entry.info.color, click: () => this.open(connectionId, target, entry.info.id) })),
+      ...current ? [{ label: 'Open Link in New Tab', click: () => run(() => current.open({ url, background: true })) }] : [],
+      { label: 'Open in New Browser', icon: 'window', enabled: connected, click: () => this.open(connectionId, url, 'new') },
+      ...sessions.filter(e => e.info.id !== currentId).map(entry => ({ label: `Open in ${browserSessionName(entry.info)}`, icon: 'window', color: entry.info.color, click: () => this.open(connectionId, url, entry.info.id) })),
     ];
-    if (externalBrowserAvailable()) items.push({ label: 'Open in External Browser', icon: 'external', click: () => run(() => shell.openExternal(target)) });
-    items.push({ type: 'separator' }, { label: 'Copy Link', icon: 'link', click: () => run(async () => { await clipboard.writeText(target); }) });
+    if (externalBrowserAvailable()) items.push({ label: 'Open in External Browser', icon: 'external', click: () => run(() => shell.openExternal(url)) });
+    items.push({ type: 'separator' }, { label: 'Copy Link', icon: 'link', click: () => run(async () => { await clipboard.writeText(url); }) });
     return items;
   }
 }

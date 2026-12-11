@@ -224,7 +224,7 @@ export class ConnectionController {
   private failVncReconnects(message: string) {
     for (const vnc of this.vncs.values()) if (vnc.reconnectOnConnect) vnc.failure(message);
   }
-  newVnc(destination: Partial<VncDestination> = {}) {
+  newVnc(destination: VncDestination) {
     if (this.info.status !== 'connected') throw new Error('Connection is not connected');
     const vnc = new VncController(this, destination);
     this.vncs.set(vnc.info.id, vnc);

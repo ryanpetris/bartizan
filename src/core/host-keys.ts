@@ -27,8 +27,7 @@ export function hostKeyPins(keys?: { fingerprints?: string[]; public_keys?: stri
   return [...new Set([...(keys?.fingerprints ?? []), ...(keys?.public_keys ?? []).map(publicKeyFingerprint)])];
 }
 
-export function pinnedHostKey(pins: unknown, args: string[]): string {
-  if (!Array.isArray(pins) || !pins.length || pins.some(pin => typeof pin !== 'string' || !fingerprintPattern.test(pin))) throw new Error('Invalid host key fingerprints');
+export function pinnedHostKey(pins: string[], args: string[]): string {
   const [reason, type, encoded, fingerprint] = args;
   if (reason === 'ORDER') return '';
   if (args.length !== 4 || !['HOSTNAME', 'ADDRESS'].includes(reason!)) throw new Error('Invalid host key lookup');

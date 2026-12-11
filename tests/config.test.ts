@@ -122,11 +122,12 @@ test('all credential sources enforce the OpenSSH UTF-8 response limit', () => {
       for (const [candidate, accepted] of [[value, true], [value + 'a', false]] as const) {
         const literal = { source: 'literal' as const, value: candidate };
         const path = join(dir, 'credential'); writeFileSync(path, candidate + '\n', { mode: 0o600 });
-        if (accepted) assert.deepEqual(secretSchema.parse(literal), literal);
-        else assert.throws(() => secretSchema.parse(literal), /1023 UTF-8 bytes/);
-        for (const secret of [literal, { source: 'file' as const, path }]) {
-          if (accepted) assert.equal(readSecret(secret), candidate);
-          else assert.throws(() => readSecret(secret), /1023 UTF-8 bytes/);
+        if (accepted) {
+          assert.deepEqual(secretSchema.parse(literal), literal);
+          assert.equal(readSecret({ source: 'file', path }), candidate);
+        } else {
+          assert.throws(() => secretSchema.parse(literal), /1023 UTF-8 bytes/);
+          assert.throws(() => readSecret({ source: 'file', path }), /1023 UTF-8 bytes/);
         }
       }
     }

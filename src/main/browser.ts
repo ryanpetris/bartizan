@@ -23,7 +23,7 @@ export class Browsers {
     if (session && session !== 'new' && !usable && !fallback) throw new Error('Browser is closed');
     const existing = session === 'new' ? undefined : usable ?? this.sessions()[0];
     const entry = existing ?? await this.create(application);
-    try { await entry.action('new', undefined, url, true, application?.name); }
+    try { await entry.open({ url, title: application?.name }); }
     catch (error) { if (!existing) await entry.close(true); throw error; }
     return entry.info.id;
   }

@@ -144,7 +144,7 @@ test('a real exiting subprocess retains trailing bytes between reads until the v
     queueMicrotask(() => callback(null));
     return { kill() { return true; } };
   });
-  const vnc = new VncController(connection, {});
+  const vnc = new VncController(connection, { host: 'localhost', port: 5900 });
   t.after(() => vnc.close());
   vnc.start(transport);
   const attempt = vnc.info.attempt, first = await vnc.read(attempt);
@@ -254,7 +254,7 @@ test('reconnect retains the tab and destination, with no helper requirement', as
   const master = (connection as unknown as { transport: SshConnection });
   master.transport = transport;
   connection.info.status = 'connected';
-  const id = connection.newVnc({ host: '[2001:db8::2]', port: 5902 }), vnc = connection.vncs.get(id)!;
+  const id = connection.newVnc({ host: '2001:db8::2', port: 5902 }), vnc = connection.vncs.get(id)!;
   const first = vnc.info.attempt;
   await tick();
   vnc.stop(true);
@@ -384,7 +384,7 @@ test('server EOF, authentication cancellation and renderer detach cannot request
     sessions.entries.set(connection.info.id, connection);
     t.after(() => connection.dispose());
     await connection.connect(false);
-    const id = connection.newVnc(), vnc = connection.vncs.get(id)!;
+    const id = connection.newVnc({ host: 'localhost', port: 5900 }), vnc = connection.vncs.get(id)!;
     await tick();
     if (reason === 'server-eof') {
       children[0].stdout.end(Buffer.from('authentication result'));
@@ -437,7 +437,7 @@ test('real EPIPE preserves host-loss intent and trailing bytes without resuming 
       checked = callback;
       return { kill() { return true; } };
     });
-    const vnc = new VncController(connection, {});
+    const vnc = new VncController(connection, { host: 'localhost', port: 5900 });
     t.after(() => vnc.close());
     vnc.start(transport);
     const attempt = vnc.info.attempt;

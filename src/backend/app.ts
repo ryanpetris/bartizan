@@ -117,11 +117,10 @@ export async function createBackend(options: BackendOptions) {
   // Each client keeps its latest form draft.
   const drafts = new Map<string, { token: string; draft: Draft }>();
   let client = 'desktop';
-  const draftInput = (input: unknown, owner = client) => {
-    const changes = profileChangesSchema.parse(input);
+  const getDraft = (token: string, owner = client) => {
     const current = drafts.get(owner);
-    if (current?.token !== changes.token) throw new Error('Profile draft expired; reopen the profile');
-    return { changes, draft: current.draft };
+    if (current?.token !== token) throw new Error('Profile draft expired; reopen the profile');
+    return current.draft;
   };
   handle('profile-draft', (profileId: unknown) => {
     const id = z.string().min(1).optional().parse(profileId);
@@ -132,17 +131,18 @@ export async function createBackend(options: BackendOptions) {
     return { token: current.token, id, file, spec: redactSpec(spec), tags };
   });
   handle('profile-preview', (input: unknown) => {
-    const { changes, draft } = draftInput(input);
-    return commandPreview(resolveDraft(catalog, draft, changes));
+    const changes = profileChangesSchema.parse(input);
+    return commandPreview(resolveDraft(catalog, getDraft(changes.token), changes));
   });
   handle('profile-connect', (input: unknown) => { const owner = client; return serialize(async () => {
-    const { changes, draft } = draftInput(input, owner);
+    const changes = profileChangesSchema.parse(input);
+    const draft = getDraft(changes.token, owner);
     if (draft.id) throw new Error('Save the profile before connecting');
     return sessions.create(draftSpec(draft, changes));
   }); });
   handle('profile-save', (input: unknown) => { const owner = client; return serialize(async () => {
-    const { id, connect, ...fields } = profileSaveSchema.parse(input);
-    const { changes, draft } = draftInput(fields, owner);
+    const { id, connect, ...changes } = profileSaveSchema.parse(input);
+    const draft = getDraft(changes.token, owner);
     if (draft.id && connect) throw new Error('Save the profile before connecting');
     const prepared = prepareProfile(catalog, draft, changes, id);
     const spec = connect ? resolveSpec(prepared.catalog, prepared.id, {}) : undefined;

@@ -31,7 +31,6 @@ test('pinned helper trusts only configured public keys and fails closed', () => 
     assert.throws(() => pinnedHostKey([fingerprint], ['HOSTNAME', otherType!, otherKey!, otherFingerprint!]), /does not match/);
     assert.throws(() => pinnedHostKey([fingerprint], ['HOSTNAME', certType!, certKey!, certFingerprint!]));
     for (const args of [['HOSTNAME', type!, key!], ['HOSTNAME', type!, 'b*d!', fingerprint!], ['OTHER', type!, key!, fingerprint!]]) assert.throws(() => pinnedHostKey([fingerprint], args));
-    for (const pins of [[], null, ['MD5:aa']]) assert.throws(() => pinnedHostKey(pins, ['ORDER']));
     const failed = spawnSync(process.execPath, ['--import', 'tsx', resolve('src/main/host-key-helper.ts'), 'HOSTNAME', type!, key!, fingerprint!], { env: { ...process.env, BARTIZAN_HOST_KEY_PINS: JSON.stringify([wrong]) }, encoding: 'utf8' });
     assert.equal(failed.status, 1); assert.equal(failed.stdout, ''); assert.match(failed.stderr, /does not match/);
   } finally { rmSync(directory, { recursive: true }); }

@@ -51,6 +51,7 @@ test('new profiles can be incomplete, IDs stay unique, and source changes never 
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-profiles-'));
   try {
     const file = join(dir, 'profiles.yaml'), catalog = loadCatalog(file, 'version: 1'), draft = profileDraft(catalog);
+    assert.throws(() => prepareProfile(catalog, draft, changes), /Profile ID is required/);
     const prepared = prepareProfile(catalog, draft, changes, 'new');
     assert.throws(() => resolveSpec(prepared.catalog, 'new', {}));
     saveProfile(draft, prepared);
