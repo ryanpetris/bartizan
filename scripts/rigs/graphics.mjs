@@ -70,16 +70,18 @@ await withDirectory('graphics', async (directory, cleanup) => {
   await api('input', first, "printf '\\033[2J\\033[H'; printf '%30000s' '' | tr ' ' X; printf '\\033[1;3mλ界\\033[0m\\033]2;GRAPHICS_FULL_SCREEN\\007'; sleep 600\n");
   await expect(page.locator(`[data-kind="terminal"][data-id="${first}"]`)).toContainText('GRAPHICS_FULL_SCREEN');
   const browser = await api('newBrowser', connection);
+  await select(second);
+  await expect(canvas).toHaveCount(1);
+  await select(first);
+  await canvas.evaluate(node => { window.fullContext = node.getContext('webgl2'); });
   await page.evaluate(() => {
     window.widthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
-    window.hiddenMeasurements = 0;
+    window.measurements = 0;
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
       ...window.widthDescriptor,
       get() {
-        const width = window.widthDescriptor.get.call(this);
-        if (this.classList.contains('xterm-char-measure-element') && this.closest('.terminal-surface') && !width)
-          window.hiddenMeasurements++;
-        return width;
+        if (this.classList.contains('xterm-char-measure-element') && this.closest('.terminal-surface')) window.measurements++;
+        return window.widthDescriptor.get.call(this);
       },
     });
   });
@@ -95,7 +97,8 @@ await withDirectory('graphics', async (directory, cleanup) => {
       if (programmatic) await target.evaluate(node => node.click());
       else await target.click();
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      assert.equal(await page.evaluate(() => window.hiddenMeasurements), 0, 'Renderer switches measure characters while visible');
+      assert.equal(await page.evaluate(() => window.measurements), 0, 'Switching away from a WebGL terminal measures characters');
+      assert.equal(await page.evaluate(() => window.fullContext.canvas.isConnected && !window.fullContext.isContextLost()), true);
     }
   } finally {
     await page.evaluate(() => {
@@ -106,23 +109,55 @@ await withDirectory('graphics', async (directory, cleanup) => {
   await app.chooseConnection(connection);
   await select(first);
   await api('input', first, '\u0003');
-  console.log('Full terminals switch to terminals, browser sessions and Home without measuring hidden characters.');
+  await expect(page.locator('#error-count')).toBeHidden();
+  console.log('Full terminals switch to terminals, browser sessions and Home without measuring characters and keep their WebGL contexts.');
+  const cycled = [first, second];
+  while (cycled.length < 10) cycled.push(await api('newTerminal', connection));
   // Holding these references makes teardown observable independently of garbage collection.
   await page.evaluate(() => { window.contexts = []; });
-  for (let index = 0; index < 48; index++) {
-    await canvas.evaluate(node => window.contexts.push(node.getContext('webgl2')));
-    await select(index % 2 ? first : second);
+  for (let round = 0; round < 3; round++) for (const id of cycled) {
+    await select(id);
     await expect(canvas).toHaveCount(1);
-    await expect.poll(() => page.evaluate(() => window.contexts.every(context => context.isContextLost()))).toBe(true);
+    await canvas.evaluate(node => window.contexts.push(node.getContext('webgl2')));
   }
-  assert.deepEqual(warnings, []);
-  const third = await api('newTerminal', connection);
-  await select(third);
+  // Each terminal is shown after more than eight others, so only the eight most recently shown keep a context.
+  await expect.poll(() => page.evaluate(() => new Set(window.contexts.filter(context => !context.isContextLost())).size)).toBe(8);
+  await expect(page.locator('.terminal-surface .xterm-screen > canvas:not(.xterm-link-layer)')).toHaveCount(8);
+  // Revisiting the oldest pooled terminal moves it ahead of the next oldest, so a ninth terminal evicts the next oldest.
+  await page.evaluate(() => {
+    window.revisited = window.contexts.at(-8);
+    window.evicted = window.contexts.at(-7);
+  });
+  await select(cycled[2]);
   await expect(canvas).toHaveCount(1);
-  await canvas.evaluate(node => { window.closedContext = node.getContext('webgl2'); });
-  await api('closeTerminal', third);
-  await expect.poll(() => page.evaluate(() => window.closedContext.isContextLost())).toBe(true);
-  console.log('Switching and closing terminals frees their WebGL contexts.');
+  await select(cycled[0]);
+  await expect(canvas).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => ({
+    revisitedLost: window.revisited.isContextLost(),
+    evictedLost: window.evicted.isContextLost(),
+  }))).toEqual({ revisitedLost: false, evictedLost: true });
+  await expect(page.locator('.terminal-surface .xterm-screen > canvas:not(.xterm-link-layer)')).toHaveCount(8);
+  assert.deepEqual(warnings, []);
+  for (const id of cycled.slice(2)) await api('closeTerminal', id);
+  await expect.poll(() => page.evaluate(() => window.contexts.every(context => context.isContextLost()))).toBe(true);
+  await expect(page.locator('#error-count')).toBeHidden();
+  console.log('Live WebGL contexts stay bounded across terminals, and closing terminals frees theirs.');
+
+  // A pooled terminal that loses WebGL while hidden measures its DOM letter spacing once shown.
+  await select(second);
+  await expect(canvas).toHaveCount(1);
+  await select(first);
+  await expect(canvas).toHaveCount(1);
+  await api('settings', { terminalWebgl: false });
+  await expect(page.locator('.terminal-surface .xterm-screen > canvas:not(.xterm-link-layer)')).toHaveCount(0);
+  await select(second);
+  await api('input', second, "echo DOM_SPACING_OK\n");
+  const rows = page.locator('.terminal-surface:not([hidden]) .xterm-rows');
+  await expect(rows).toContainText('DOM_SPACING_OK');
+  assert.ok(Math.abs(await rows.evaluate(node => parseFloat(node.style.letterSpacing))) < 1, 'DOM letter spacing is measured');
+  await api('settings', { terminalWebgl: true });
+  await expect(canvas).toHaveCount(1);
+  console.log('A terminal that leaves WebGL while hidden draws through the DOM renderer with measured letter spacing.');
 
   await select(first);
   await expect(canvas).toHaveCount(1);
@@ -174,6 +209,14 @@ await withDirectory('graphics', async (directory, cleanup) => {
   await expect(page.locator('#error-count')).toBeHidden();
   await select(first);
   await expect(canvas).toHaveCount(1);
+  // Switching away from a lost context before its restore timeout drops it so returning starts a fresh renderer.
+  await canvas.evaluate(node => node.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
+  await expect(page.locator('#error-count')).toHaveText('1');
+  await select(second);
+  await select(first);
+  await expect(canvas).toHaveCount(1);
+  await expect.poll(() => canvas.evaluate(node => !node.getContext('webgl2').isContextLost())).toBe(true);
+  await expect(page.locator('#error-count')).toBeHidden();
   await canvas.evaluate(node => node.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
   await expect(page.locator('#error-count')).toHaveText('1');
   await select(second);

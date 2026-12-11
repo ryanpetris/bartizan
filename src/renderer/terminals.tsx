@@ -28,6 +28,11 @@ type Entry = {
   session: TerminalSession;
   graphics?: Graphics;
   rendererAttempted?: boolean;
+  /**
+   * The DOM renderer took over while the terminal was hidden, so its letter spacing comes from a measurement that saw no
+   * width; it is measured again when the terminal is next shown.
+   */
+  domSpacingStale?: boolean;
   link?: string;
   recentLinks: string[];
   font?: string;
@@ -246,9 +251,25 @@ function releaseGraphics(graphics: Graphics) {
   graphics.addon.dispose();
   graphics.context?.getExtension('WEBGL_lose_context')?.loseContext();
 }
+/**
+ * Terminals holding a live WebGL renderer, least recently shown first. Hidden terminals keep theirs, since taking a
+ * renderer down while its terminal is in view redraws every row through the DOM renderer; the oldest hidden ones give
+ * theirs up so the number stays well below the contexts the browser keeps live.
+ */
+const liveGraphics = new Set<Entry>();
+const maxWebglContexts = 8;
 function stopGraphics(entry: Entry) {
-  if (entry.graphics) releaseGraphics(entry.graphics);
+  if (!entry.graphics) return;
+  releaseGraphics(entry.graphics);
   entry.graphics = undefined;
+  entry.domSpacingStale = Boolean(entry.element.hidden);
+  liveGraphics.delete(entry);
+}
+/** A hidden terminal whose context is lost gives up its renderer and starts a new one when next shown. */
+function dropHiddenGraphics(entry: Entry) {
+  stopGraphics(entry);
+  entry.rendererAttempted = false;
+  localErrors.setCurrent(graphicsErrorKey(entry));
 }
 /**
  * Draws a terminal with the WebGL renderer, reporting what the renderer does so the main process can record it. A
@@ -268,14 +289,20 @@ function startGraphics(entry: Entry) {
     localErrors.setCurrent('webgl', { source: 'webgl', label: 'App', message: 'WebGL rendering is disabled.' });
     if (addon) releaseGraphics(ownedGraphics(addon, entry.element, before));
     for (const canvas of screenCanvases(entry.element)) if (!before.has(canvas)) canvas.remove();
+    for (const other of liveGraphics) stopGraphics(other);
     api.graphics({ event: 'fallback' });
     return;
   }
   const graphics = ownedGraphics(addon, entry.element, before);
   entry.graphics = graphics;
+  liveGraphics.add(entry);
   const { canvas } = graphics;
   // A context the browser takes away, such as when too many are live, is lost without the terminal asking for it.
-  const lost = () => { reportGraphicsLoss(entry); api.graphics({ event: 'lost' }); };
+  const lost = () => {
+    api.graphics({ event: 'lost' });
+    if (entry.element.hidden) dropHiddenGraphics(entry);
+    else reportGraphicsLoss(entry);
+  };
   const restored = () => {
     localErrors.setCurrent(graphicsErrorKey(entry));
     api.graphics({ event: 'restored' });
@@ -289,6 +316,7 @@ function startGraphics(entry: Entry) {
   // The renderer reports a loss it could not restore; the terminal then draws through the DOM renderer.
   addon.onContextLoss(() => {
     if (entry.graphics !== graphics) return;
+    if (entry.element.hidden) return dropHiddenGraphics(entry);
     stopGraphics(entry);
     reportGraphicsLoss(entry);
     api.graphics({ event: 'fallback' });
@@ -608,7 +636,26 @@ function fitVisible() {
     entry.focusPending = undefined;
   }
   const before = [entry.terminal.cols, entry.terminal.rows];
-  if (effectiveWebgl(entry.session) && !entry.rendererAttempted && !webglFailed) startGraphics(entry);
+  if (entry.graphics) {
+    liveGraphics.delete(entry);
+    liveGraphics.add(entry);
+  } else if (effectiveWebgl(entry.session) && !entry.rendererAttempted && !webglFailed) {
+    for (const oldest of liveGraphics) {
+      if (liveGraphics.size < maxWebglContexts) break;
+      stopGraphics(oldest);
+      oldest.rendererAttempted = false;
+    }
+    startGraphics(entry);
+  }
+  if (entry.domSpacingStale) {
+    entry.domSpacingStale = false;
+    // Any option change makes the DOM renderer measure its letter spacing again, now that the terminal is in view.
+    if (!entry.graphics) {
+      const cursorWidth = entry.terminal.options.cursorWidth ?? 1;
+      entry.terminal.options.cursorWidth = cursorWidth + 1;
+      entry.terminal.options.cursorWidth = cursorWidth;
+    }
+  }
   entry.fit.fit();
   if (!entry.element.dataset.sized || before[0] !== entry.terminal.cols || before[1] !== entry.terminal.rows) {
     entry.element.dataset.sized = 'true';
@@ -881,9 +928,9 @@ function update() {
   for (const [id, entry] of entries) {
     const shown = id === session?.id;
     if (!shown) {
-      // Addon disposal measures the replacement DOM renderer while the terminal is still visible.
-      stopGraphics(entry);
-      entry.rendererAttempted = false;
+      // A hidden terminal keeps a healthy renderer; a lost one is dropped so the terminal tries again when next shown.
+      if (entry.graphics?.context?.isContextLost()) stopGraphics(entry);
+      if (!entry.graphics) entry.rendererAttempted = false;
       entry.link = undefined;
       entry.focusPending = undefined;
     }

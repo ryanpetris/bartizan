@@ -7,7 +7,10 @@ export async function testTerminalRendering(app, first, second) {
   const { application, page, state } = app;
   const settings = async () => (await state()).settings;
   await page.emulateMedia({ colorScheme: null });
-  const renderer = '.terminal-surface .xterm-screen > canvas:not(.xterm-link-layer)';
+  // Hidden terminals keep their WebGL canvases, so the shown terminal's renderer is found among the visible surfaces.
+  const renderers = '.terminal-surface .xterm-screen > canvas:not(.xterm-link-layer)';
+  const renderer = '.terminal-surface:not([hidden]) .xterm-screen > canvas:not(.xterm-link-layer)';
+  const hiddenRenderers = '.terminal-surface[hidden] .xterm-screen > canvas:not(.xterm-link-layer)';
   const select = id => page.locator(`[data-kind="terminal"][data-id="${id}"]`).click();
   const background = () => page.locator('.terminal-host').evaluate(e => getComputedStyle(e).backgroundColor);
   const waitBackground = value => page.waitForFunction(value => getComputedStyle(document.querySelector('.terminal-host')).backgroundColor === value, value);
@@ -142,6 +145,23 @@ export async function testTerminalRendering(app, first, second) {
   await page.waitForFunction(selector => document.querySelectorAll(selector).length === 1, renderer);
   await draw();
   await page.evaluate(id => window.bartizan.input(id, "printf '\\033[?25h'\n"), first);
+  // A hidden terminal that loses its context gives it up without an error, and showing it starts a new renderer.
+  await expect(page.locator(hiddenRenderers)).toHaveCount(1);
+  await page.evaluate(selector => {
+    for (const node of document.querySelectorAll(selector)) node.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext();
+  }, hiddenRenderers);
+  await page.waitForFunction(selector => !document.querySelector(selector), hiddenRenderers);
+  await expect(page.locator('#error-count')).toBeHidden();
+  await select(second);
+  await page.waitForFunction(selector => document.querySelectorAll(selector).length === 1, renderer);
+  await expect.poll(() => page.locator(renderer).evaluate(node => !node.getContext('webgl2').isContextLost())).toBe(true);
+  await expect(page.locator('#error-count')).toBeHidden();
+  await select(first);
+  await expect(page.locator(hiddenRenderers)).toHaveCount(1);
+  await page.evaluate(selector => {
+    for (const node of document.querySelectorAll(selector)) node.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext();
+  }, hiddenRenderers);
+  await page.waitForFunction(selector => !document.querySelector(selector), hiddenRenderers);
   await page.evaluate(() => {
     const original = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (...args) {
@@ -157,9 +177,9 @@ export async function testTerminalRendering(app, first, second) {
   await select(second);
   await page.waitForFunction(() => window.rigRendererFailed);
   await page.waitForFunction(() => document.querySelector('.terminal-surface:not([hidden]) .xterm-rows'));
-  assert.equal(await page.locator(renderer).count(), 0);
+  assert.equal(await page.locator(renderers).count(), 0);
   await select(first); await select(second); await select(first);
-  assert.equal(await page.locator(renderer).count(), 0);
+  assert.equal(await page.locator(renderers).count(), 0);
   await page.evaluate(id => window.bartizan.input(id, "printf 'FALLBACK_%s\\n' ALIVE\n"), first);
   await page.waitForFunction(() => document.querySelector('.terminal-surface:not([hidden]) .xterm-rows')?.textContent.includes('FALLBACK_ALIVE'));
   await chooseAppearance(app, 'light');
