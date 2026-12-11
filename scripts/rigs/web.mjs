@@ -183,7 +183,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
   const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\ndefaults:\n  remote_sessions: false\nprofiles:\n  fixture:\n${sshProfile(sshd, '    tags: [web]\n')}  untagged:\n    label: Untagged Web\n    host: ${longHost}\n`);
+  await writeFile(config, `version: 1\nsettings:\n  terminalWebgl: false\ndefaults:\n  remote_sessions: false\nprofiles:\n  fixture:\n${sshProfile(sshd, '    tags: [web]\n')}  untagged:\n    label: Untagged Web\n    host: ${longHost}\n`);
   const refused = spawn(executable, [...prefix, '--host', '0.0.0.0', '--port', '0'], { stdio: ['ignore', 'pipe', 'pipe'] });
   let warning = ''; refused.stderr.on('data', chunk => warning += chunk);
   assert.equal(await new Promise(resolve => refused.on('exit', resolve)), 1);

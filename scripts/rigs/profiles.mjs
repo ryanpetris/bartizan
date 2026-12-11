@@ -219,7 +219,7 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await section('Terminal');
   const webgl = form.getByRole('button', { name: 'WebGL Rendering', exact: true });
   await expect(webgl).toHaveAttribute('value', '');
-  await expect(webgl).toHaveText('Inherit (Disabled)');
+  await expect(webgl).toHaveText('Inherit (Enabled)');
   await chooseOption(webgl, 'false');
   await expect(webgl).toHaveText('Disabled');
   await chooseOption(webgl, '');

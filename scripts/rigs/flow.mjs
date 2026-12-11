@@ -19,7 +19,7 @@ await withDirectory('flow', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
   const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nsettings:\n  remoteSessionIntegration: false\nprofiles:\n  rig:\n${sshProfile(sshd)}`);
+  await writeFile(config, `version: 1\nsettings:\n  terminalWebgl: false\n  remoteSessionIntegration: false\nprofiles:\n  rig:\n${sshProfile(sshd)}`);
   const app = await launch(directory, config);
   cleanup(app.close);
   const { page, api, waitState, errors } = app;

@@ -4,11 +4,9 @@ import { chooseAppearance, colorMode, openSettings, closeSettings, showSection }
 import { chooseOption } from './harness.mjs';
 
 export async function testTerminalRendering(app, first, second) {
-  const { application, page, api, state } = app;
+  const { application, page, state } = app;
   const settings = async () => (await state()).settings;
   await page.emulateMedia({ colorScheme: null });
-  // The renderers this exercises draw with WebGL, which is off by default.
-  await api('settings', { terminalWebgl: true });
   const renderer = '.terminal-surface .xterm-screen > canvas:not(.xterm-link-layer)';
   const select = id => page.locator(`[data-kind="terminal"][data-id="${id}"]`).click();
   const background = () => page.locator('.terminal-host').evaluate(e => getComputedStyle(e).backgroundColor);

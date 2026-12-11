@@ -54,7 +54,7 @@ await withDirectory('browsing', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
   const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nprofiles:\n  rig:\n    label: Fixture\n${sshProfile(sshd)}`);
+  await writeFile(config, `version: 1\nsettings:\n  terminalWebgl: false\nprofiles:\n  rig:\n    label: Fixture\n${sshProfile(sshd)}`);
   // Real keys reach the window through a window manager, as they do on a desktop.
   const wm = spawn('openbox', ['--sm-disable'], { stdio: 'ignore' });
   cleanup(() => wm.kill());

@@ -25,7 +25,7 @@ await withDirectory('sessions', async (directory, cleanup) => {
   const tmux = (...args) => tmuxAt(socket, ...args);
   const sshd = await startSshd(directory, { config: `ForceCommand ${shell}\n` }); cleanup(sshd.stop);
   const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nprofiles:\n  test:\n${sshProfile(sshd)}  other:\n${sshProfile(sshd)}`);
+  await writeFile(config, `version: 1\nsettings:\n  terminalWebgl: false\nprofiles:\n  test:\n${sshProfile(sshd)}  other:\n${sshProfile(sshd)}`);
   const app = await launch(directory, config); cleanup(app.close);
   const { api, page, waitState, chooseConnection, application, errors } = app;
   await page.evaluate(() => {

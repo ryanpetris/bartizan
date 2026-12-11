@@ -18,7 +18,7 @@ test('settings and profiles persist together without losing unrelated values', (
     const draft = profileDraft(catalog);
     const prepared = prepareProfile(catalog, draft, { token: '00000000-0000-4000-8000-000000000000', values: { host: 'example.invalid' }, reset: [] }, 'fixture');
     saveProfile(draft, prepared);
-    const settings = { ...defaultSettings, interfaceFont: '', remoteSessionIntegration: false, terminalLigatures: false, terminalWebgl: true, appearance: 'system' as const, terminalFont: 'DejaVu Sans Mono', terminalFontSize: 18 };
+    const settings = { ...defaultSettings, interfaceFont: '', remoteSessionIntegration: false, terminalLigatures: false, terminalWebgl: false, appearance: 'system' as const, terminalFont: 'DejaVu Sans Mono', terminalFontSize: 18 };
     catalog = saveSettings(prepared.catalog, settings);
     assert.deepEqual(loadCatalog(file).settings, settings);
     assert.equal(catalog.profiles[0].spec.host, 'example.invalid');

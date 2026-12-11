@@ -36,7 +36,7 @@ await withDirectory('links', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { config: `ForceCommand ${shell}\n` });
   cleanup(sshd.stop);
   const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nsettings:\n  remoteSessionIntegration: false\nprofiles:\n  rig:\n    label: Fixture\n${sshProfile(sshd)}`);
+  await writeFile(config, `version: 1\nsettings:\n  terminalWebgl: false\n  remoteSessionIntegration: false\nprofiles:\n  rig:\n    label: Fixture\n${sshProfile(sshd)}`);
   // An xdg-open on PATH makes the external browser available; opening it is recorded instead.
   const bin = join(directory, 'bin'), empty = join(directory, 'empty');
   await mkdir(bin);
