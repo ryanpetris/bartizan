@@ -21,11 +21,6 @@ const session = z.object({
   commands: z.object({ resume: command.optional(), takeover: command.optional(), stop: command.optional() }),
 });
 const launchId = z.string().regex(/^[A-Za-z0-9-]{1,128}$/);
-export const applicationRequest = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('applications.launch'), launchId, application: z.string().min(1).max(64) }),
-  z.strictObject({ type: z.literal('applications.respond'), launchId, consentId: key, accepted: z.boolean() }),
-  z.strictObject({ type: z.literal('applications.stop'), launchId }),
-]);
 const pid = z.number().int().positive().max(2147483647);
 const schema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('helper.ready'), pid }),
@@ -96,7 +91,6 @@ export class RemoteHelper {
     }
   }
   async send(message: HelperRequest): Promise<void> {
-    if (message.type.startsWith('applications.')) message = applicationRequest.parse(message);
     const child = this.child;
     await this.ready;
     if (!child || child !== this.child || child.killed || !child.stdin.writable) return Promise.reject(new Error('Remote helper is disconnected'));

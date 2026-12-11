@@ -220,12 +220,7 @@ class Launch:
                     old = stage / "previous"
                     if directory.exists():
                         os.rename(directory, old)
-                    try:
-                        os.rename(payload, directory)
-                    except BaseException:
-                        if old.exists():
-                            os.rename(old, directory)
-                        raise
+                    os.rename(payload, directory)
             self.resources.enter_context(self.lock(version_lock, shared=True))
         return directory, release
 
@@ -271,10 +266,7 @@ class Launch:
     def run(self):
         reason, error, exit_code = "failed", None, None
         try:
-            adapter = self.manager.adapters.get(self.application)
-            if adapter is None:
-                raise ValueError("Unknown application")
-            application = adapter(self)
+            application = self.manager.adapters[self.application](self)
             application.start()
             # An adapter that supervises something other than its own process waits for it itself.
             exit_code = getattr(application, "wait", self.wait)()
@@ -311,9 +303,7 @@ class Applications:
         self.lock = threading.Lock()
 
     def request(self, message):
-        kind, identifier = message.get("type"), message.get("launchId")
-        if not isinstance(identifier, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,128}", identifier):
-            raise ValueError("Invalid launch identifier")
+        kind, identifier = message["type"], message["launchId"]
         with self.lock:
             launch = self.launches.get(identifier)
             if kind == "applications.launch":
@@ -324,7 +314,7 @@ class Applications:
                 launch.thread.start()
             elif launch and kind == "applications.stop":
                 launch.cancel.set()
-            elif launch and kind == "applications.respond" and message.get("consentId") == launch.consent_id and isinstance(message.get("accepted"), bool) and not launch.answer.is_set():
+            elif launch and kind == "applications.respond" and message.get("consentId") == launch.consent_id and not launch.answer.is_set():
                 launch.accepted = message["accepted"]
                 launch.answer.set()
 

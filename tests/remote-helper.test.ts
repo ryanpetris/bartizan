@@ -106,8 +106,9 @@ for (const signal of ['SIGTERM', 'SIGHUP', 'SIGINT'] as const) {
       if (phase === 'running') {
         const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
         child.stdin.write(source);
-        const { value } = await lines.next();
-        assert.equal(JSON.parse(value!).type, 'helper.ready');
+        assert.equal(JSON.parse((await lines.next()).value!).type, 'helper.ready');
+        child.stdin.write('{"type":"sessions.configure","enabled":false}\n');
+        assert.equal(JSON.parse((await lines.next()).value!).type, 'sessions.snapshot');
       } else {
         child.stdin.write(source.subarray(0, 100));
         const deadline = Date.now() + 5000;

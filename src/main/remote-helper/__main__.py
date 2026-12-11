@@ -11,12 +11,9 @@ applications = Applications(emit, {"vscode": VSCode, "t3": T3})
 try:
     emit(dict(type="helper.ready", pid=os.getpid()))
     monitor(applications)
-except (BrokenPipeError, KeyboardInterrupt):
+except BrokenPipeError:
     pass
 finally:
-    # A signal handled while these are being ignored ends the helper, after the applications have closed.
-    try:
-        for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-            signal.signal(signum, signal.SIG_IGN)
-    finally:
-        applications.close()
+    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(signum, signal.SIG_IGN)
+    applications.close()

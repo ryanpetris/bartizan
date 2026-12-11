@@ -1,11 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { helperMessageReader, applicationRequest } from '../src/main/remote-helper';
+import { helperMessageReader } from '../src/main/remote-helper';
 import { namedByAddress } from '../src/shared';
 
-test('application wire messages validate endpoints and correlate consent without application-specific types', () => {
+test('application helper messages validate consent, endpoints, and progress', () => {
   const parseHelperMessage = helperMessageReader();
-  assert.equal(applicationRequest.parse({ type: 'applications.launch', launchId: 'launch-1', application: 'another-editor' }).type, 'applications.launch');
   assert.equal(parseHelperMessage(JSON.stringify({ type: 'applications.consent', launchId: 'launch-1', consentId: 'notice-1', content: { text: 'Remote notice\nhttps://example.com/terms' } }))?.type, 'applications.consent');
   const ready = (url: string) => JSON.stringify({ type: 'applications.ready', launchId: 'launch-1', view: { kind: 'browser', url } });
   assert.equal(parseHelperMessage(ready('http://127.0.0.1:12345/?tkn=secret'))?.type, 'applications.ready');

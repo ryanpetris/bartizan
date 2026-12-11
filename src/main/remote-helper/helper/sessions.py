@@ -6,7 +6,6 @@ import pwd
 import select
 import shlex
 import shutil
-import signal
 import socket
 import stat
 import struct
@@ -118,8 +117,6 @@ def tmux(path, source, stamp, deadline):
             raise ValueError("Invalid tmux session identifier")
         name = tmux_query(path, ["display-message", "-p", "-t", target, "#{session_name}"], deadline)
         cwd = tmux_query(path, ["display-message", "-p", "-t", target, "#{pane_current_path}"], deadline)
-        if tmux_query(path, ["display-message", "-p", "-t", target, "#{pid} #{session_id}"], deadline) != pid + " " + target:
-            raise ValueError("tmux session changed during discovery")
         attach = command(*prefix, "attach-session", "-t", target)
         check = command(*prefix, "display-message", "-p", "-t", target, "#{session_attached}")
         resume = "attached=$({}) || exit; if [ \"$attached\" != 0 ]; then printf '%s\\n' 'Session is attached' >&2; exit 1; fi; exec {}".format(check, attach)
@@ -224,10 +221,6 @@ def monitor(applications):
     configured = False
     next_scan = next_snapshot = 0.0
     pending = bytearray()
-    # A signal that arrives just before select would otherwise wait for its handler until stdin is readable.
-    wakeup, signalled = os.pipe()
-    os.set_blocking(signalled, False)
-    signal.set_wakeup_fd(signalled)
     while True:
         now = time.monotonic()
         if configured and now >= next_scan:
@@ -283,16 +276,11 @@ def monitor(applications):
                     change["more"] = True
                 emit(change)
             next_scan = time.monotonic() + INTERVAL
-        ready = select.select([sys.stdin, wakeup], [], [], max(0, next_scan - time.monotonic()) if configured else None)[0]
-        if wakeup in ready:
-            os.read(wakeup, 4096)
-        if sys.stdin in ready:
+        if select.select([sys.stdin], [], [], max(0, next_scan - time.monotonic()) if configured else None)[0]:
             chunk = os.read(sys.stdin.fileno(), 4096)
             if not chunk:
                 return
             pending.extend(chunk)
-            if len(pending) > 65536:
-                raise ValueError("Helper request is too large")
             while b"\n" in pending:
                 line, _, tail = pending.partition(b"\n")
                 pending[:] = tail
