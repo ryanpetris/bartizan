@@ -478,17 +478,9 @@ function requestTerminal(connectionId: string) {
   const pending = requestedTerminals.has(connectionId);
   requestedTerminals.set(connectionId, choice);
   if (pending) return;
-  // A request settles once state has included its terminal, even if the terminal closed before the reply arrived.
-  const seen = new Set<string>();
-  const watch = () => {
-    for (const terminal of store.state.terminals) seen.add(terminal.id);
-    return !requestedTerminals.has(connectionId);
-  };
-  watch();
-  waiting.add(watch);
   void run('session', api.newTerminal(connectionId), connectionId).then((id) => {
     const finish = () => {
-      if (id !== undefined && !seen.has(id) && store.state.connections.some((c) => c.id === connectionId)) return false;
+      if (id !== undefined && !exists(store.state, { kind: 'terminal', id }) && store.state.connections.some((c) => c.id === connectionId)) return false;
       const token = requestedTerminals.get(connectionId);
       requestedTerminals.delete(connectionId);
       if (id !== undefined && token === choice && exists(store.state, { kind: 'terminal', id }))

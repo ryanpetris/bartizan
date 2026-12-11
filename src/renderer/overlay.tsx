@@ -116,11 +116,7 @@ export function Overlay({
   const wanted = Boolean(children) || Boolean(target);
   useLayoutEffect(() => {
     if (!wanted) return;
-    let live = true;
-    void open(name).then((ready) => { if (live) setTarget(ready); });
-    return () => {
-      live = false;
-    };
+    void open(name).then(setTarget);
   }, [name, wanted]);
   useLayoutEffect(
     () => () => {
@@ -167,16 +163,11 @@ export function ModalLayer({ children }: { children: ReactNode }) {
       render();
       return;
     }
-    let live = true;
     void open('modal').then((ready) => {
-      if (!live) return;
       if (ready) dialogHost.document = ready;
       modalDocument = ready ?? null;
       render();
     });
-    return () => {
-      live = false;
-    };
   }, [overlaid]);
   const sync = () => {
     // This page stops taking input as the overlay appears.

@@ -42,7 +42,7 @@ export class LinkMenus {
     if (!urls.length) return;
     const items = urls.length === 1 ? this.items(connectionId, urls[0]!) : urls.map(target => ({
       label: target.replace(/[\u202a-\u202e\u2066-\u2069]/g, '').slice(0, 160),
-      icon: 'link',
+      icon: 'link' as const,
       submenu: this.items(connectionId, target),
     }));
     this.menus.open(origin, items, at.x, at.y, connectionId);
@@ -63,7 +63,7 @@ export class LinkMenus {
     if (web(params.linkURL)) groups.push(this.items(connectionId, params.linkURL, ordinary ? workspaceId : undefined));
     const system = systemLink(params.linkURL);
     if (system) groups.push([
-      ...externalBrowserAvailable() ? [{ label: 'Open Link', icon: 'external', click: () => { const tab = this.browsers.tabs.get(tabId); tab?.allowPrompts(); tab?.handOff(params.linkURL); } }] : [],
+      ...externalBrowserAvailable() ? [{ label: 'Open Link', icon: 'external' as const, click: () => { const tab = this.browsers.tabs.get(tabId); tab?.allowPrompts(); tab?.handOff(params.linkURL); } }] : [],
       { label: 'Copy Link', icon: 'link', click: run(() => clipboard.writeText(params.linkURL)) },
     ]);
     if (params.mediaType === 'image') groups.push([
@@ -91,7 +91,7 @@ export class LinkMenus {
       { label: 'Reload', icon: 'reload', shortcut: shortcut('reload'), click: act('reload') },
     ], ordinary ? [
       { label: 'Copy Page Address', icon: 'link', enabled: Boolean(address) && address !== 'about:blank', click: run(() => clipboard.writeText(address)) },
-      ...web(address) && externalBrowserAvailable() ? [{ label: 'Open Page in External Browser', icon: 'external', click: run(() => shell.openExternal(address)) }] : [],
+      ...web(address) && externalBrowserAvailable() ? [{ label: 'Open Page in External Browser', icon: 'external' as const, click: run(() => shell.openExternal(address)) }] : [],
     ] : [], [
       { label: 'Save as PDF…', click: act('pdf') },
       { label: 'Print…', shortcut: shortcut('print'), click: act('print') },
@@ -118,7 +118,7 @@ export class LinkMenus {
       { label: 'Delete', enabled: flags.canDelete, click: () => contents.delete() },
       { type: 'separator' },
       { label: 'Select All', shortcut: editShortcut('A'), enabled: flags.canSelectAll, click: () => contents.selectAll() },
-      ...address ? [{ type: 'separator' as const }, { label: 'Copy Address', icon: 'link', enabled: Boolean(address.url), click: () => void clipboard.writeText(address.url) }] : [],
+      ...address ? [{ type: 'separator' as const }, { label: 'Copy Address', icon: 'link' as const, enabled: Boolean(address.url), click: () => void clipboard.writeText(address.url) }] : [],
     ];
     this.menus.show(contents, items, params.x, params.y);
   }
@@ -165,7 +165,7 @@ export class LinkMenus {
     const items: MenuItem[] = [
       ...current ? [{ label: 'Open Link in New Tab', click: () => run(() => current.open({ url, background: true })) }] : [],
       { label: 'Open in New Browser', icon: 'window', enabled: connected, click: () => this.open(connectionId, url, 'new') },
-      ...sessions.filter(e => e.info.id !== currentId).map(entry => ({ label: `Open in ${browserSessionName(entry.info)}`, icon: 'window', color: entry.info.color, click: () => this.open(connectionId, url, entry.info.id) })),
+      ...sessions.filter(e => e.info.id !== currentId).map(entry => ({ label: `Open in ${browserSessionName(entry.info)}`, icon: 'window' as const, color: entry.info.color, click: () => this.open(connectionId, url, entry.info.id) })),
     ];
     if (externalBrowserAvailable()) items.push({ label: 'Open in External Browser', icon: 'external', click: () => run(() => shell.openExternal(url)) });
     items.push({ type: 'separator' }, { label: 'Copy Link', icon: 'link', click: () => run(async () => { await clipboard.writeText(url); }) });

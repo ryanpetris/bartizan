@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Event, MenuEntry } from '../shared';
 import { api, render, sessionColor, store, useStore } from './store';
-import { Icon, colorStyle, isIcon, type IconName } from './ui';
+import { Icon, colorStyle, type IconName } from './ui';
 import { Popup, closedByPress, windowRect, type Point } from './popup';
 
 export type MenuItem =
@@ -65,7 +65,7 @@ export function showMenu({ id, items, x, y, connectionId }: Extract<Event, { typ
         ? entry
         : {
             label: entry.label,
-            icon: isIcon(entry.icon) ? entry.icon : undefined,
+            icon: entry.icon,
             color: entry.color,
             shortcut: entry.shortcut,
             disabled: entry.disabled,

@@ -1,5 +1,5 @@
 import { WebContentsView, type BrowserWindow, type WebContents } from 'electron';
-import type { Event, MenuEntry } from '../shared';
+import type { Event, IconName, MenuEntry } from '../shared';
 import type { Overlays } from './overlays';
 
 /**
@@ -7,7 +7,7 @@ import type { Overlays } from './overlays';
  * and `color` is the browser session color it takes.
  */
 export type MenuItem =
-  | { label: string; enabled?: boolean; icon?: string; color?: number; shortcut?: string; checked?: boolean; click?: () => unknown; submenu?: MenuItem[] }
+  | { label: string; enabled?: boolean; icon?: IconName; color?: number; shortcut?: string; checked?: boolean; click?: () => unknown; submenu?: MenuItem[] }
   | { type: 'separator' };
 
 /**

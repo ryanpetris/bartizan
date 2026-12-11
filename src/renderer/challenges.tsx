@@ -24,8 +24,7 @@ function ChallengeDialog({ challenge }: { challenge: Challenge }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const [unsavedNotice, hold] = useUnsavedNotice();
-  const pending = useRef(false),
-    mounted = useRef(true);
+  const pending = useRef(false);
   const website = 'workspaceId' in challenge;
   const workspace = website ? store.state.workspaces.find((w) => w.id === challenge.workspaceId) : undefined;
   const connection = connectionOf(
@@ -67,17 +66,13 @@ function ChallengeDialog({ challenge }: { challenge: Challenge }) {
     setBusy(true);
     try {
       await api.answer(challenge.id, value);
-      if (mounted.current) {
-        answered.add(challenge.id);
-        dialog.current?.close();
-        render();
-      }
+      answered.add(challenge.id);
+      dialog.current?.close();
+      render();
     } catch (failure) {
-      if (mounted.current) {
-        setError(describeError(failure).message);
-        setBusy(false);
-        requestAnimationFrame(() => (username.current ?? input.current ?? primary.current)?.focus());
-      }
+      setError(describeError(failure).message);
+      setBusy(false);
+      requestAnimationFrame(() => (username.current ?? input.current ?? primary.current)?.focus());
     } finally {
       pending.current = false;
     }
@@ -98,7 +93,6 @@ function ChallengeDialog({ challenge }: { challenge: Challenge }) {
       },
     );
     return () => {
-      mounted.current = false;
       if (node.open) node.close();
     };
   }, []);

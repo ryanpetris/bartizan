@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type InputHTMLAttributes, type ReactNode, type Ref, type RefObject } from 'react';
-import { acceleratorLabel, shortcutLabel, type PageShortcut } from '../shared';
+import { acceleratorLabel, shortcutLabel, type IconName, type PageShortcut } from '../shared';
+
+export type { IconName };
 
 export const macKeys = () => /^Mac/.test(navigator.platform);
 export const keyHint = (accelerator: string) => acceleratorLabel(accelerator, macKeys());
 export const pageHint = (shortcut: PageShortcut) => shortcutLabel(shortcut, macKeys());
 
-const paths: Record<string, string> = {
+const paths: Record<IconName, string> = {
   fullscreen: '<path d="M5.5 2H2v3.5M10.5 2H14v3.5M14 10.5V14h-3.5M5.5 14H2v-3.5"/>',
   external: '<path d="M9 2h5v5M14 2 7 9M7 3H3a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V9"/>',
   link: '<path d="m6 10 4-4M6.5 4.5l1-1a3.2 3.2 0 0 1 4.5 4.5l-1 1M9.5 11.5l-1 1A3.2 3.2 0 0 1 4 8l1-1"/>',
@@ -59,8 +61,6 @@ const paths: Record<string, string> = {
   eye: '<path d="M1.75 8S4 3.75 8 3.75 14.25 8 14.25 8 12 12.25 8 12.25 1.75 8 1.75 8Z"/><circle cx="8" cy="8" r="2"/>',
   'eye-off': '<path d="M1.75 8S4 3.75 8 3.75 14.25 8 14.25 8 12 12.25 8 12.25 1.75 8 1.75 8Z"/><circle cx="8" cy="8" r="2"/><path d="m2.5 13.5 11-11"/>',
 };
-export type IconName = keyof typeof paths;
-export const isIcon = (name: string | undefined): name is IconName => name !== undefined && Object.hasOwn(paths, name);
 
 export const colorStyle = (color: string | undefined) => ({ '--session-color': color }) as CSSProperties;
 export function Icon({ name, className = 'icon' }: { name: IconName; className?: string }) {

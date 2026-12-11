@@ -238,8 +238,52 @@ export type Event = { type: 'fullscreen'; mode: FullscreenMode } | { type: 'help
   | { type: 'question-withdrawn'; id: string }
   /** A tab's icon as a data URL, its find-in-page result, and the address of the link under the pointer. */
   | { type: 'favicon'; tabId: string; data?: string } | { type: 'found'; tabId: string; active: number; matches: number } | { type: 'target-url'; tabId: string; url: string };
+/** The name of one of the application's icons. */
+export type IconName =
+  | 'fullscreen'
+  | 'external'
+  | 'link'
+  | 'plus'
+  | 'minus'
+  | 'close'
+  | 'sessions'
+  | 'terminal'
+  | 'window'
+  | 'display'
+  | 'globe'
+  | 'back'
+  | 'forward'
+  | 'reload'
+  | 'search'
+  | 'power'
+  | 'key'
+  | 'shield'
+  | 'info'
+  | 'alert'
+  | 'lock'
+  | 'clock'
+  | 'undo'
+  | 'settings'
+  | 'code'
+  | 'agent'
+  | 'volume'
+  | 'volume-off'
+  | 'download'
+  | 'folder'
+  | 'more'
+  | 'up'
+  | 'right'
+  | 'check'
+  | 'down'
+  | 'sidebar'
+  | 'sliders'
+  | 'keyboard'
+  | 'clipboard'
+  | 'move'
+  | 'eye'
+  | 'eye-off';
 /** An item of a menu in a `menu` event; `id` names its action, and `icon` one of the application's icons. */
-export type MenuEntry = { id: number; label: string; icon?: string; color?: number; shortcut?: string; disabled?: boolean; checked?: boolean; submenu?: MenuEntry[] } | { separator: true };
+export type MenuEntry = { id: number; label: string; icon?: IconName; color?: number; shortcut?: string; disabled?: boolean; checked?: boolean; submenu?: MenuEntry[] } | { separator: true };
 /**
  * Whether to leave a page that asks before it is left, named by `detail`, or to open the link in `detail` in another
  * application; `page` is whether the page had the keyboard when it asked.

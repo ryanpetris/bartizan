@@ -59,11 +59,7 @@ export function createWebAPI(): API {
   /** The open link menu's links. */
   let linkMenu: { id: number; links: string[] } | undefined, menus = 0;
   addEventListener('focus', () => { activatedAt = performance.now(); });
-  const openLink = (value: string) => {
-    const url = new URL(value);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || value.length > 8192) throw new Error('Unsupported link');
-    window.open(url.href, '_blank', 'noopener,noreferrer');
-  };
+  const openLink = (value: string) => { window.open(new URL(value).href, '_blank', 'noopener,noreferrer'); };
   const setFullscreen = async (mode: FullscreenMode) => {
     const previous = fullscreen;
     fullscreen = mode;
@@ -99,7 +95,7 @@ export function createWebAPI(): API {
     activatedWithin: async milliseconds => performance.now() - activatedAt <= milliseconds,
     openLink: async (_id, url) => openLink(url),
     linkMenu: async (_id, urls, at) => {
-      const links = (Array.isArray(urls) ? urls : [urls]).filter(value => { try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password; } catch { return false; } });
+      const links = Array.isArray(urls) ? urls : [urls];
       if (!links.length) return;
       linkMenu = { id: ++menus, links };
       emit({ type: 'menu', id: linkMenu.id, items: links.map((url, index) => ({ id: index, label: url, icon: 'external' })), ...at });
