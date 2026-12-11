@@ -443,7 +443,7 @@ function SessionName({ workspace }: { workspace: Workspace }) {
   );
 }
 /** Shows a browser session's first tab, or opens a tab in a session that has none. */
-function showSession(workspace: Workspace) {
+export function showSession(workspace: Workspace) {
   const first = sessionTabs(workspace)[0];
   if (first) selectTab(workspace.id, first.id);
   else void openBrowserTab(workspace.connectionId, workspace.id);

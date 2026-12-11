@@ -264,22 +264,28 @@ export const endpoint = (connection: Connection) =>
   connection.username ? `${connection.username}@${connection.host}` : connection.host;
 export const profileName = (profile: Profile) => profile.spec.label ?? profile.id;
 const names = new Intl.Collator(undefined, { numeric: true });
+/** An endpoint as SSH will use it, with an IPv6 host in brackets where a port follows it. */
+export function endpointParts(host: string, username: string | undefined, port: number | undefined, explicitPort = false) {
+  const shown = port === 22 && !explicitPort ? undefined : port;
+  const address = shown !== undefined && host.includes(':') ? `[${host}]` : host;
+  return { username, address, port: shown, text: `${username ? `${username}@` : ''}${address}${shown !== undefined ? `:${shown}` : ''}` };
+}
 export function profileEndpoint(profile: Profile) {
   const spec = profile.spec,
     defaults = store.state.defaults;
   const host = spec.host ?? defaults.host,
     username = spec.username ?? defaults.username,
     port = spec.port ?? defaults.port;
-  return host ? `${username ? `${username}@` : ''}${host}${port && port !== 22 ? `:${port}` : ''}` : '';
+  return host ? endpointParts(host, username, port) : undefined;
 }
 /** Profiles whose label, ID, endpoint, username or tags contain the query, by name; an empty query matches every profile. */
-export function matchProfiles(query: string, profiles = store.state.profiles) {
+export function matchProfiles(query: string) {
   const value = query.trim().toLowerCase();
-  const sorted = [...profiles].sort((a, b) => names.compare(profileName(a), profileName(b)) || names.compare(a.id, b.id));
+  const sorted = [...store.state.profiles].sort((a, b) => names.compare(profileName(a), profileName(b)) || names.compare(a.id, b.id));
   if (!value) return sorted;
   const username = (profile: Profile) => profile.spec.username ?? store.state.defaults.username ?? '';
   return sorted.filter((profile) =>
-    [profileName(profile), profile.id, profileEndpoint(profile), username(profile), ...profile.tags].some((field) =>
+    [profileName(profile), profile.id, profileEndpoint(profile)?.text ?? '', username(profile), ...profile.tags].some((field) =>
       field.toLowerCase().includes(value),
     ),
   );

@@ -1,0 +1,40 @@
+/* Connect: one centred list in which each field reads by its type alone. A name in the interface's face, an endpoint in
+   monospace, and tags as chips. Selectors stay above the base sheet's and below a theme's, so each theme keeps its own
+   density and shapes. */
+.connect { container: connect / inline-size; }
+.page.connect { padding-top: clamp(20px, 8vh, 54px); }
+.connect .picker-body { margin-inline: 0; }
+.connect .item-label { font-weight: 600; }
+.connect .endpoint { color: var(--text); }
+.connect :is(.endpoint-user, .endpoint-port) { color: var(--text-muted); }
+.connect .endpoint-separator { color: var(--text-faint); }
+.connect .tag-list { height: 18px; }
+.connect .tag { height: 18px; padding: 0 7px; line-height: 18px; }
+/* The Edit control keeps its room on every row, so the text stays still as a row is hovered or chosen. */
+.connect .picker-list .picker-row:has(.row-actions) .picker-item { padding-right: calc(var(--actions) * 24px + 6px); }
+
+/* In the console theme a chosen row is in inverse video, which the endpoint's parts take whole. */
+:root[data-theme="console"] .connect:has(.picker-search .input:focus, .picker-list :focus-visible, .picker-list:hover) [data-chosen] .endpoint > * { color: inherit; }
+
+/* Wide, the rows share one grid, so names, endpoints and tags each line up in a column. Fixed proportions keep the
+   columns still while the search narrows the list. */
+@container connect (min-width: 660px) {
+  .connect :is(.page-toolbar, .picker-notices, .picker-list) { width: min(1120px, 92cqw); margin-inline: auto; }
+  .connect .picker-list { grid-template-columns: auto minmax(0, 3fr) minmax(0, 4fr) minmax(0, 1.8fr); column-gap: 18px; }
+  .connect :is(.picker-row, .picker-row > [role="gridcell"]:first-child, .picker-item) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+  .connect .picker-item { align-items: center; min-height: 42px; padding: 0 36px 0 8px; }
+  .connect .picker-list .picker-row:has(.row-actions) .picker-item { padding-right: 36px; }
+  .connect .tile { grid-column: 1; grid-row: 1; width: 30px; height: 30px; }
+  .connect .identicon { width: 26px; }
+  .connect .item-titles { display: contents; }
+  .connect .item-label { grid-column: 2; grid-row: 1; }
+  .connect .item-detail { grid-column: 3; grid-row: 1; font-size: 12px; }
+  .connect .item-titles .tag-list { grid-column: 4; grid-row: 1; justify-content: flex-end; }
+  .connect .destination-label { grid-column: 2 / -1; grid-row: 1; }
+  .connect .row-actions { right: 6px; }
+}
+/* Narrow, the endpoint takes a line of its own below the name, and the tags yield the name its room. */
+@container connect (max-width: 659px) {
+  .connect .item-titles { grid-template-columns: minmax(0, max-content) fit-content(45%); justify-content: space-between; row-gap: 2px; }
+  .connect .item-titles .tag-list { justify-content: flex-end; }
+}

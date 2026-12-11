@@ -23,8 +23,10 @@ await withDirectory('connect', async (directory, cleanup) => {
   const connect = page.locator('.connect');
   const search = connect.getByRole('combobox', { name: 'Profile or Host', exact: true });
   const options = connect.locator('.picker-list').locator('.profile-item, .destination-item');
+  const directOption = connect.locator('.destination-item');
   const add = page.locator('.rail').getByRole('button', { name: 'New Connection', exact: true });
   const home = page.getByRole('button', { name: 'Home', exact: true });
+  const homeView = page.getByRole('region', { name: 'Bartizan', exact: true });
   /** Shows Connect, which marks New Connection as the place in view and takes the focus into its search. */
   const openConnect = async () => {
     await add.click();
@@ -65,26 +67,46 @@ await withDirectory('connect', async (directory, cleanup) => {
 
   const mismatched = await connectWithPin(`${sshd.identity}.pub`);
   const refused = await waitState(s => s.challenges.length || s.connections.some(c => c.id === mismatched && c.status === 'closed'), 'mismatching host key pin to be refused');
-  assert.equal(refused.connections.find(c => c.id === mismatched)?.exitCode, 255);
+  const failedConnection = refused.connections.find(c => c.id === mismatched);
+  assert.equal(failedConnection?.exitCode, 255);
+  assert.ok(failedConnection.failure);
   const refusedTerminal = refused.terminals.find(t => t.connectionId === mismatched);
   await waitFor(async () => /fingerprint does not match configured pins/.test(await output(refusedTerminal.id)), 'host key mismatch diagnostic');
   assert.equal(await page.evaluate(() => { window.rigStopWatchingPins(); return window.rigSawPinPrompt; }), false);
+  await leaveConnect();
+  await expect(homeView.getByText(/^Failed.*255$/)).toBeVisible();
+  const reason = homeView.getByText(failedConnection.failure, { exact: true });
+  await expect(reason).toBeVisible();
+  const textBox = await reason.evaluate(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const { x, y, width, height } = range.getBoundingClientRect();
+    return { x, y, width, height };
+  });
+  await page.mouse.move(textBox.x, textBox.y + textBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(textBox.x + textBox.width, textBox.y + textBox.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(homeView).toBeVisible();
+  assert.equal(await page.evaluate(() => getSelection().toString()), failedConnection.failure);
+  await reason.click();
+  await expect(homeView).toBeHidden();
+  await openConnect();
   await api('removeConnection', mismatched);
   await assert.rejects(readFile(join(directory, 'state', 'ssh', 'known_hosts')), { code: 'ENOENT' });
   await writeFile(config, source);
   await api('reloadConfig');
   console.log('A matching public host key pin connects. A mismatch fails without prompting, and neither writes known_hosts.');
 
-  // Connections made through the API leave Connect in view. Home shows the home page, which has no panel and no
-  // controls; New Connection shows Connect over every profile.
+  // Connections made through the API leave Connect in view. Returning Home has no connection panel.
   await expect(connect).toBeVisible();
   await leaveConnect();
-  await expect(page.locator('.home-view')).toBeVisible();
-  await expect(page.locator('.home-view').getByRole('button')).toHaveCount(0);
-  await expect(page.locator('.home-view').getByRole('textbox')).toHaveCount(0);
+  await expect(homeView.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
   await expect(page.locator('.rail-panel')).toHaveCount(0);
   await expect(home).toHaveAttribute('aria-current', 'page');
-  await openConnect();
+  await homeView.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
   await expect(options).toHaveCount(1);
   await expect(options.first()).toContainText('IPv6 profile');
   const profileIcon = options.first().locator('.identicon');
@@ -97,10 +119,12 @@ await withDirectory('connect', async (directory, cleanup) => {
   await writeFile(config, source);
   await api('reloadConfig');
   await expect(options.first()).toContainText('IPv6 profile');
+  await search.fill('[::1]:22');
+  await expect(directOption).toHaveAccessibleName('Connect to [::1]:22');
   await search.fill('::1');
   await expect(options).toHaveCount(2);
   await expect(options.first()).toContainText('IPv6 profile');
-  await expect(options.last()).toHaveAccessibleName('Connect to ::1');
+  await expect(options.last()).toHaveAccessibleName(`Connect to [::1]:${sshd.port}`);
   await expect(connect.locator('.profile-row + .destination-row')).toHaveCount(1);
   // The first result is chosen, and shows it while the search has focus.
   await expect(options.first()).toHaveAttribute('data-chosen');
@@ -166,7 +190,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   await expect(options.first()).not.toHaveCSS('outline-style', 'none');
   await page.mouse.move(5, 5);
   await search.fill('[::1]');
-  await expect(options).toHaveCount(1);
+  await expect(options).toHaveCount(2);
   await expect(options.first()).toHaveAttribute('data-chosen');
   await leaveConnect();
   await page.keyboard.press('Control+Shift+N');
@@ -268,12 +292,11 @@ await withDirectory('connect', async (directory, cleanup) => {
   for (const destination of ['[::1]', `${userInfo().username}@[::1]`]) {
     await openConnect();
     await search.fill(destination);
-    await expect(options).toHaveCount(1);
-    const preview = await options.first().locator('.identicon').innerHTML();
-    await search.press('Enter');
+    const preview = await directOption.locator('.identicon').innerHTML();
+    await directOption.click();
     await verify('::1', undefined, destination.includes('@') ? userInfo().username : undefined, { preview });
   }
-  console.log('Enter connects the first result: an IPv6 profile, or a bracketed IPv6 destination with or without a username, using the configured defaults.');
+  console.log('Enter connects the selected IPv6 result. Bracketed destinations use the configured defaults.');
   if (scoped) {
     await openConnect();
     await search.fill(scoped);
@@ -284,7 +307,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   } else console.log('No link-local IPv6 interface is available; the scoped destination was not tried.');
 
   await openConnect();
-  await connect.getByRole('button', { name: 'New Profile', exact: true }).click();
+  await connect.locator('.page-toolbar').getByRole('button', { name: 'New Profile', exact: true }).click();
   await expect(connect).toBeVisible();
   const form = dialogs.locator('#connection-dialog');
   await expect(form.locator('#connection-title')).toHaveText('New Profile');
@@ -301,8 +324,8 @@ await withDirectory('connect', async (directory, cleanup) => {
   await api('reloadConfig');
   await openConnect();
   await search.fill('[::1]');
-  const defaultUserPreview = await options.first().locator('.identicon').innerHTML();
-  await search.press('Enter');
+  const defaultUserPreview = await directOption.locator('.identicon').innerHTML();
+  await directOption.click();
   await verify('::1', undefined, userInfo().username, { preview: defaultUserPreview });
   await writeFile(config, source);
   await api('reloadConfig');
@@ -326,7 +349,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   // connection into view; a disconnected one connects again. A profile for the same host keeps a connection of its own.
   await openConnect();
   await search.fill('[::1]');
-  await search.press('Enter');
+  await directOption.click();
   const { connections: [direct], terminals: [directTerminal] } = await waitState(s => s.connections.length === 1 && s.terminals[0]?.status === 'connected', 'direct connection');
   const directView = page.locator(`[data-kind="terminal"][data-id="${directTerminal.id}"]`);
   await expect(directView).toHaveAttribute('aria-current', 'page');
@@ -359,12 +382,60 @@ await withDirectory('connect', async (directory, cleanup) => {
   await search.press('Enter');
   const both = await waitState(s => s.connections.length === 2 && s.connections.every(c => c.status === 'connected'), 'profile beside the direct connection');
   assert.deepEqual(both.connections.map(c => c.profileId).sort(), ['loopback', undefined].sort());
+  const profile = both.connections.find(c => c.profileId === 'loopback').id;
+  const selectedTerminal = id => page.locator(`.nav-item[data-kind="terminal"][data-id="${id}"]`);
+  const showProfile = page.getByRole('button', { name: 'Show IPv6 profile', exact: true });
+  const cards = homeView.getByRole('list').filter({ has: showProfile }).getByRole('listitem');
+  const profileCard = cards.filter({ has: showProfile });
+  const directCard = cards.filter({ hasNot: showProfile });
+  const second = await api('newTerminal', profile);
+  await waitState(s => s.terminals.some(t => t.id === second && t.status === 'connected'), 'second profile terminal');
+  await api('input', second, "printf '\\033]0;Home terminal fixture\\007'; read rig_home_title\n");
+  await leaveConnect();
+  await expect(cards).toHaveCount(2);
+  const [panel, view] = await Promise.all([profileCard.boundingBox(), homeView.boundingBox()]);
+  assert.ok(Math.abs(panel.width - 680) <= 1, 'Home cards use the full design width in a roomy window');
+  assert.ok(Math.abs(panel.x + panel.width / 2 - view.x - view.width / 2) <= 1, 'The live panel is centered');
+  await expect(profileCard.getByText('Connected', { exact: true })).toBeVisible();
+  await expect(profileCard.getByText(`[::1]:${sshd.port}`, { exact: true })).toBeVisible();
+  await expect(showProfile).toHaveAccessibleDescription(`[::1]:${sshd.port}`);
+  await showProfile.click();
+  await expect(page.locator(`.connection-chip[data-id="${profile}"] .connection-titles`)).toHaveAttribute('aria-current', 'true');
+  await leaveConnect();
+  const homeTerminal = profileCard.getByRole('button', { name: 'Home terminal fixture', exact: true });
+  await expect(homeTerminal).toBeVisible();
+  await homeTerminal.press('Enter');
+  await expect(selectedTerminal(second)).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea')).toBeFocused();
+  await leaveConnect();
+  // The status text is part of the card's main target. It reopens the last terminal from this connection.
+  const status = await profileCard.getByText('Connected', { exact: true }).boundingBox();
+  await page.mouse.click(status.x + status.width / 2, status.y + status.height / 2);
+  await expect(selectedTerminal(second)).toHaveAttribute('aria-current', 'page');
+
+  for (const { id } of both.terminals.filter(t => t.connectionId === direct.id)) await api('closeTerminal', id);
+  await leaveConnect();
+  await expect(directCard.getByText('Nothing Open', { exact: true })).toBeVisible();
+  await directCard.getByRole('button', { name: 'New Terminal', exact: true }).click();
+  const opened = (await waitState(s => s.terminals.some(t => t.connectionId === direct.id && t.status === 'connected'), 'terminal opened from Home')).terminals.find(t => t.connectionId === direct.id);
+  await expect(selectedTerminal(opened.id)).toHaveAttribute('aria-current', 'page');
+  await api('disconnect', direct.id);
+  await leaveConnect();
+  await expect(directCard.getByText('Closed', { exact: true })).toBeVisible();
+  await directCard.getByRole('button', { name: 'Reconnect', exact: true }).click();
+  await waitState(s => s.connections.some(c => c.id === direct.id && c.status === 'connected'), 'connection reconnected from Home');
+  await expect(homeView).toBeHidden();
+  console.log('Home shows live connection state and opens the chosen connection or terminal. It can open a terminal or reconnect from the card.');
+
   for (const { id } of both.connections) { await api('disconnect', id); await api('removeConnection', id); }
   await waitState(s => !s.connections.length, 'connections removed');
   console.log('A destination matching a direct connection, by explicit or default username and port, focuses it or connects it again; a profile for the same host connects separately.');
 
   await openConnect();
-  for (const invalid of ['@host', 'host:65536', '[::1', '999.1.1.1']) {
+  await search.fill('[::1');
+  await expect(options).toHaveCount(1);
+  await expect(options.first()).toHaveClass(/profile-item/);
+  for (const invalid of ['@host', 'host:65536', '[::2', '999.1.1.1']) {
     await search.fill(invalid);
     await expect(options).toHaveCount(0);
     await expect(connect.getByText('No Results Found', { exact: true })).toBeVisible();
@@ -375,5 +446,5 @@ await withDirectory('connect', async (directory, cleanup) => {
   await leaveConnect();
   assert.equal(await readFile(config, 'utf8'), source);
   assert.deepEqual(errors, []);
-  console.log('Invalid destinations offer nothing to connect, and connecting never writes the configuration.');
+  console.log('Invalid destinations that match no profile offer nothing to connect, and connecting never writes the configuration.');
 });

@@ -94,6 +94,15 @@ function moved(anchor: HTMLElement | undefined, previous: HTMLElement | undefine
   else if (previous && (shown?.anchor === previous || pending === previous)) want(undefined);
 }
 
+const nestedTip = (element: Element | null) => element?.querySelector<HTMLElement>('[data-tooltip-on-parent-focus][data-tooltip]') ?? undefined;
+
+/** An arrow in a combobox moves its active result while the search field keeps keyboard focus. */
+export function activeResultTooltip(result: Element | null) {
+  const previous = focused;
+  focused = nestedTip(result);
+  moved(focused, previous);
+}
+
 const watched = new WeakSet<Document>();
 function watch(target: Document) {
   if (watched.has(target)) return;
@@ -126,7 +135,7 @@ function watch(target: Document) {
   target.addEventListener('focusin', (event) => {
     const element = event.target as Element;
     const keyboard = element.matches?.(':focus-visible') && performance.now() - keyed < keyFocus && !(keyedInPopup && !element.closest?.('.popup'));
-    focus(keyboard ? anchorOf(element) : undefined);
+    focus(keyboard ? anchorOf(element) ?? nestedTip(element) : undefined);
   }, true);
   target.addEventListener('focusout', (event) => { if (focused?.ownerDocument === target && !focused.contains(event.relatedTarget as Node | null)) focus(undefined); }, true);
   target.addEventListener('scroll', (event) => {

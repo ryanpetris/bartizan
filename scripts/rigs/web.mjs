@@ -15,8 +15,67 @@ import { checkTerminalCommands } from './lib/terminal-commands.mjs';
 import { checkWebAssets } from './lib/web-assets.mjs';
 import { checkTerminalRecovery } from './lib/terminal-recovery.mjs';
 
+const longHost = 'build-cache-with-a-long-name.eu-central-archive.example.invalid';
+
+async function checkConnectLayout(connect, narrow) {
+  const rows = connect.getByRole('row');
+  await expect(rows).toHaveCount(2);
+  await expect(connect.getByRole('columnheader')).toHaveCount(0);
+  const tagged = rows.nth(0), untagged = rows.nth(1);
+  const tag = tagged.getByText('web', { exact: true });
+  const edit = row => row.getByRole('button', { name: /^Edit / });
+  const fields = row => ['.item-label', '.item-detail'].map(selector => row.locator(selector));
+  await expect(untagged.getByText(longHost, { exact: true })).toBeVisible();
+  await expect(untagged.locator('.tag')).toHaveCount(0);
+  const boxes = (...locators) => Promise.all(locators.map(locator => locator.boundingBox()));
+  const [name, dest, otherName, otherDest, pill, action, otherAction, first, second] = await boxes(
+    ...fields(tagged), ...fields(untagged), tag, edit(tagged), edit(untagged), tagged, untagged,
+  );
+  const aligned = (a, b) => Math.abs(a - b) <= 1;
+  assert.ok(first.y + first.height <= second.y && aligned(first.x, second.x) && aligned(first.width, second.width), 'Profiles are stacked in full-width rows');
+  assert.ok(aligned(action.x, otherAction.x), 'Edit stays aligned even without tags');
+  assert.ok(pill.x + pill.width <= action.x, 'Tags do not overlap Edit');
+  if (narrow) {
+    assert.ok(aligned(name.x, dest.x) && dest.y >= name.y + name.height, 'The narrow destination sits under the profile name');
+    assert.ok(aligned(otherName.x, otherDest.x) && otherDest.x + otherDest.width <= otherAction.x, 'The long destination fits its narrow row');
+    assert.ok(await connect.locator('.picker-body').evaluate(node => node.scrollWidth <= node.clientWidth), 'Narrow Connect results do not scroll sideways');
+  } else {
+    const [view, toolbar, list] = await boxes(connect, connect.locator('.page-toolbar'), connect.locator('.picker-list'));
+    const middle = box => box.x + box.width / 2;
+    assert.ok(list.width > 760 && list.width <= 1121, 'The wide list uses the available space up to its cap');
+    assert.ok(aligned(toolbar.x, list.x) && aligned(toolbar.width, list.width) && aligned(middle(view), middle(list)), 'Connect has one centered column for the toolbar and list');
+    const centerY = box => box.y + box.height / 2;
+    assert.ok(aligned(name.x, otherName.x) && aligned(dest.x, otherDest.x) && aligned(centerY(name), centerY(dest)), 'Names and destinations align in columns');
+    assert.ok(pill.x >= dest.x + dest.width, 'Tags trail the destination column');
+  }
+  await tagged.locator('.profile-item').hover();
+  assert.deepEqual(await boxes(...fields(tagged), edit(tagged)), [name, dest, action], 'Revealing Edit does not shift the row');
+  const page = connect.page(), search = connect.getByRole('combobox', { name: 'Profile or Host', exact: true });
+  await page.mouse.move(0, 0);
+  if (narrow) {
+    assert.ok(await untagged.locator('.item-detail').evaluate(node => node.scrollWidth > node.clientWidth), 'The long destination truncates');
+    await search.focus();
+    await tabToResults(page);
+    await page.keyboard.press('ArrowDown');
+    await expect(untagged.locator('.profile-item')).toBeFocused();
+    await expect(page.getByRole('tooltip')).toHaveText(longHost);
+    await page.keyboard.press('Escape');
+    await expect(search).toBeFocused();
+    await search.press('ArrowUp');
+    await search.press('ArrowDown');
+    await expect(search).toBeFocused();
+    await expect(page.getByRole('tooltip')).toHaveText(longHost);
+    await tagged.locator('.item-label').hover();
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+  } else {
+    await search.fill('fixture');
+    assert.deepEqual(await boxes(...fields(tagged), edit(tagged)), [name, dest, action], 'Filtering preserves the wide columns and Edit position');
+    await search.press('Escape');
+  }
+}
+
 async function checkDelayedProfilePreviews(page) {
-  await page.locator('.connect').getByRole('button', { name: 'New Profile', exact: true }).click();
+  await page.locator('.connect .page-toolbar').getByRole('button', { name: 'New Profile', exact: true }).click();
   const form = page.locator('#connection-dialog');
   const button = name => form.getByRole('button', { name, exact: true });
   const field = name => form.locator(`[name="${name}"]`);
@@ -124,7 +183,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
   const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\ndefaults:\n  remote_sessions: false\nprofiles:\n  fixture:\n${sshProfile(sshd)}`);
+  await writeFile(config, `version: 1\ndefaults:\n  remote_sessions: false\nprofiles:\n  fixture:\n${sshProfile(sshd, '    tags: [web]\n')}  untagged:\n    label: Untagged Web\n    host: ${longHost}\n`);
   const refused = spawn(executable, [...prefix, '--host', '0.0.0.0', '--port', '0'], { stdio: ['ignore', 'pipe', 'pipe'] });
   let warning = ''; refused.stderr.on('data', chunk => warning += chunk);
   assert.equal(await new Promise(resolve => refused.on('exit', resolve)), 1);
@@ -150,14 +209,33 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   const page = await browser.newPage();
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto(url);
+  const home = page.getByRole('button', { name: 'Home', exact: true });
+  const homeView = page.getByRole('region', { name: 'Bartizan', exact: true });
+  const connect = page.locator('.connect');
+  const profileRows = connect.locator('.profile-row');
   // The browser build opens on Connect too, with the keyboard in its search.
-  const connectSearch = page.locator('.connect').getByRole('combobox', { name: 'Profile or Host', exact: true });
+  const connectSearch = connect.getByRole('combobox', { name: 'Profile or Host', exact: true });
   await expect(connectSearch).toBeFocused();
   await checkFontLoading(page, page);
   const desktopSize = page.viewportSize();
+  await checkConnectLayout(connect, false);
   await page.setViewportSize({ width: 390, height: 600 });
-  await expect(page.locator('.connect .profile-row[data-id="fixture"]')).toBeVisible();
+  await checkConnectLayout(connect, true);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Connect fits a narrow window');
+  await home.click();
+  const homeConnect = homeView.getByRole('button', { name: 'Connect', exact: true });
+  const homeFits = () => expect.poll(() => homeView.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await homeFits();
+  await expect(homeView.getByRole('button', { name: 'New Profile', exact: true })).toHaveCount(0);
+  await expect(homeView.getByRole('region', { name: 'Keyboard shortcuts' })).toBeVisible();
+  await homeConnect.press('Enter');
+  await expect(connectSearch).toBeFocused();
+  await expect(connectSearch).toHaveValue('');
+  await expect(profileRows).toHaveCount(2);
+  await connectSearch.fill('we');
+  await expect(profileRows).toHaveCount(2);
+  await expect(connect.locator('.destination-item')).toBeVisible();
+  await connectSearch.press('Escape');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const colorMode = page.getByRole('radiogroup', { name: 'Color Mode' });
   await expect(colorMode).toBeVisible();
@@ -173,14 +251,20 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await start.click();
   await expect(start).toHaveAttribute('aria-current', 'page');
   await expect(connectSearch).toBeFocused();
-  await expect(page.locator('.connect .profile-row[data-id="fixture"]')).toBeVisible();
-  // With nothing highlighted, Tab past the page's controls takes focus to the first result; Right moves to its Edit, and
+  const fixture = profileRows.filter({ has: page.getByRole('button', { name: 'Edit fixture', exact: true }) }).locator('.profile-item');
+  const untagged = profileRows.filter({ has: page.getByRole('button', { name: 'Edit Untagged Web', exact: true }) }).locator('.profile-item');
+  await connectSearch.press('ArrowDown');
+  await expect(fixture).toHaveAttribute('data-chosen');
+  await connectSearch.press('ArrowDown');
+  await expect(untagged).toHaveAttribute('data-chosen');
+  await connectSearch.press('ArrowUp');
+  await expect(fixture).toHaveAttribute('data-chosen');
+  // Tab past the page's controls takes focus to the chosen result; Right moves to its Edit, and
   // Escape back to the search, from where Tab returns to the result itself.
-  const fixture = page.locator('.connect .profile-row[data-id="fixture"] .profile-item');
   await tabToResults(page);
   await expect(fixture).toBeFocused();
   await page.keyboard.press('ArrowRight');
-  await expect(page.locator('.connect .profile-row[data-id="fixture"] .profile-edit')).toBeFocused();
+  await expect(connect.getByRole('button', { name: 'Edit fixture', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(connectSearch).toBeFocused();
   await tabToResults(page);
@@ -203,7 +287,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await expect(tip).toHaveText('Reload Configuration');
   await page.keyboard.press('Escape');
   await expect(tip).toHaveCount(0);
-  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await home.click();
   await expect(page.locator('.connect')).toBeHidden();
   const api = (name, ...args) => page.evaluate(({ name, args }) => window.bartizan[name](...args), { name, args });
   assert.deepEqual(await api('capabilities'), { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false });
@@ -219,11 +303,19 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await start.click();
   if (runtime === 'node') await checkDelayedProfilePreviews(page);
   // Choosing a profile in Connect connects it, and its terminal takes focus.
-  await page.locator('.connect .profile-row[data-id="fixture"] .profile-item').click();
+  await fixture.click();
   await page.waitForFunction(() => window.rigState?.terminals[0]?.status === 'connected');
   const connection = await page.evaluate(() => window.rigState.connections[0].id);
   const terminal = await page.evaluate(() => window.rigState.terminals[0].id);
   await expect(page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea')).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 600 });
+  await home.click();
+  await expect(homeView.getByRole('button', { name: 'Show fixture', exact: true })).toBeInViewport();
+  await homeFits();
+  await homeView.getByRole('button', { name: 'Terminal', exact: true }).click();
+  await expect(page.locator(`.nav-item[data-kind="terminal"][data-id="${terminal}"]`)).toHaveAttribute('aria-current', 'page');
+  await page.setViewportSize(desktopSize);
+  console.log(`${runtime}: Home fits a narrow window, opens the selected terminal, and opens the full Connect list.`);
   await page.locator(`.connection-chip[data-id="${connection}"] .connection-titles`).click();
   await page.locator(`[data-kind="terminal"][data-id="${terminal}"]`).click();
   await api('input', terminal, "printf 'WEB_%s\\n' READY\n");

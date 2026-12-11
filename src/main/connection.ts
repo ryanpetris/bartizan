@@ -47,7 +47,7 @@ export class ConnectionController {
     private data: (id: string, chunk: string) => void, private sshFailure: (message: string | undefined, connectionId: string, label: string) => void,
     private receive: (message: HelperMessage) => void, private terminalIndex: Map<string, TerminalController>) {
     this.spec = resolveSpec(configuration.catalog, profileId, overrides);
-    this.info = { id, profileId, label: this.spec.label ?? profileId ?? this.spec.host!, host: this.spec.host!, username: this.spec.username, status: 'closed', terminal: {}, processes: [] };
+    this.info = { id, profileId, label: this.spec.label ?? profileId ?? this.spec.host!, host: this.spec.host!, username: this.spec.username, port: this.spec.port, status: 'closed', terminal: {}, processes: [] };
     this.configure(configuration.catalog);
     configuration.on('changed', this.configure);
   }
@@ -109,7 +109,7 @@ export class ConnectionController {
     if (this.info.status !== 'closed') return;
     this.configure(this.configuration.catalog);
     const spec = resolveSpec(this.configuration.catalog, this.info.profileId, this.overrides);
-    Object.assign(this.info, { host: spec.host!, username: spec.username, status: 'connecting', exitCode: undefined, failure: undefined });
+    Object.assign(this.info, { host: spec.host!, username: spec.username, port: spec.port, status: 'connecting', exitCode: undefined, failure: undefined });
     this.sshFailure(undefined, this.info.id, this.info.label);
     const initial = initialTerminal && !this.terminals.size ? this.allocateTerminal() : undefined;
     if (initial) initial.reconnectOnConnect = true;

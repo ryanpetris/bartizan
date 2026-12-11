@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import { dialogOpen, onFocusRequest } from './store';
 import { Icon } from './ui';
+import { activeResultTooltip } from './tooltip';
 
 /** A row of a picker: what it shows, what choosing it does, and the heading it falls under. */
 export type PickerRow = {
@@ -133,6 +134,7 @@ export function Picker({
                 const down = event.key === 'ArrowDown';
                 const next = chosen < 0 ? (down ? 0 : last) : Math.min(last, Math.max(0, chosen + (down ? 1 : -1)));
                 setCurrent({ key: rows[next]!.key, action: false });
+                activeResultTooltip(event.currentTarget.ownerDocument.getElementById(cellId(next)));
               } else if (event.key === 'Enter') {
                 if (rows[chosen]) choose(rows[chosen]);
               } else if (event.key === 'Escape') {
@@ -167,7 +169,10 @@ export function Picker({
             const row = (event.target as Element).closest<HTMLElement>('[role="row"]');
             if (!row) return;
             setPointing(true);
-            if (row.dataset.key !== chosenKey) pointed.current = true;
+            if (row.dataset.key !== chosenKey) {
+              pointed.current = true;
+              if (search.current === document.activeElement) activeResultTooltip(null);
+            }
             if (current?.key !== row.dataset.key) setCurrent({ key: row.dataset.key!, action: false });
             // Focus in the results follows the pointer to the result or action under it, so keys act on what it chose.
             const focused = document.activeElement,

@@ -10,6 +10,7 @@ import {
   describeError,
   statusText,
   profileName,
+  endpointParts,
   profileEndpoint,
   activeConnection,
   matchProfiles,
@@ -18,10 +19,32 @@ import {
 import { pageName } from './chrome';
 import { openConnection, connectProfile } from './connection-form';
 import { Identicon, destinationSeed } from './identicon';
+import './connect.css';
 
-/** A profile's identicon and status, its name and tags over its endpoint. */
+/** An endpoint's parts, each set apart so the user, host and port read at a glance. */
+function Endpoint({ parts }: { parts: ReturnType<typeof endpointParts> }) {
+  return (
+    <>
+      {parts.username && (
+        <>
+          <span className="endpoint-user">{parts.username}</span>
+          <span className="endpoint-separator">@</span>
+        </>
+      )}
+      <span className="endpoint-host">{parts.address}</span>
+      {parts.port !== undefined && (
+        <>
+          <span className="endpoint-separator">:</span>
+          <span className="endpoint-port">{parts.port}</span>
+        </>
+      )}
+    </>
+  );
+}
+/** A profile's identicon and status, its name, its endpoint and its tags. */
 function ProfileSummary({ profile }: { profile: Profile }) {
   const active = activeConnection(profile.id);
+  const parts = profileEndpoint(profile);
   return (
     <>
       <span className="tile" aria-hidden="true">
@@ -30,23 +53,30 @@ function ProfileSummary({ profile }: { profile: Profile }) {
       </span>
       <span className="item-titles">
         <span className="item-label">{profileName(profile)}</span>
+        <span className="item-detail endpoint mono" data-tooltip={parts?.text} data-tooltip-on-parent-focus="">
+          {parts && <Endpoint parts={parts} />}
+        </span>
         <Tags tags={profile.tags} />
-        <span className="item-detail mono">{profileEndpoint(profile)}</span>
       </span>
     </>
   );
 }
-/** A direct connection to what the search names, with its endpoint as it will be used. */
+/** A direct connection to what the search names, with its endpoint as it will be used, defaults included. */
 function DestinationSummary({ destination }: { destination: NonNullable<ReturnType<typeof parseDestination>> }) {
-  const { host, username, port } = destination;
-  const endpoint = port === undefined ? host : `${host.includes(':') ? `[${host}]` : host}:${port}`;
+  const { host } = destination,
+    defaults = store.state.defaults;
+  const username = destination.username ?? defaults.username;
+  const parts = endpointParts(host, username, destination.port ?? defaults.port, destination.port !== undefined);
   return (
     <>
       <span className="tile" aria-hidden="true">
-        <Identicon seed={destinationSeed(host, username ?? store.state.defaults.username)} />
+        <Identicon seed={destinationSeed(host, username)} />
       </span>
-      <span className="destination-label">
-        Connect to <span className="destination-target mono">{username ? `${username}@${endpoint}` : endpoint}</span>
+      <span className="destination-label" data-tooltip={`Connect to ${parts.text}`} data-tooltip-on-parent-focus="">
+        Connect to{' '}
+        <span className="destination-target endpoint mono">
+          <Endpoint parts={parts} />
+        </span>
       </span>
     </>
   );

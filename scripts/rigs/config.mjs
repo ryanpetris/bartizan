@@ -33,16 +33,30 @@ await withDirectory('config', async (directory, cleanup) => {
   });
   assert.equal((await state()).file, file);
   assert.equal(await readFile(file, 'utf8'), 'version: 1\n');
-  // Without profiles the window still opens on Connect with the keyboard in its search, and No Profiles offers New Profile.
+  // Connect keeps its initial search focus, and Home offers a direct way to create the first profile.
   let connect = page.locator('.connect');
   await expect(connectSearch(connect)).toBeFocused();
   const empty = connect.locator('.empty-state').filter({ hasText: 'No Profiles' });
   await expect(empty).toBeVisible();
-  await empty.getByRole('button', { name: 'New Profile', exact: true }).click();
+  await expect(empty.getByRole('button', { name: 'New Profile', exact: true })).toBeVisible();
+  await leaveConnect(page);
+  const home = page.getByRole('region', { name: 'Bartizan', exact: true });
+  const homeConnect = home.getByRole('button', { name: 'Connect', exact: true });
+  const newProfile = home.getByRole('button', { name: 'New Profile', exact: true });
+  const shortcuts = home.getByRole('region', { name: 'Keyboard shortcuts', exact: true });
+  await expect(shortcuts.getByText('Ctrl+Shift+N', { exact: true })).toBeVisible();
+  await expect(homeConnect).toHaveText('Connect');
+  await homeConnect.focus();
+  await page.keyboard.press('Tab');
+  await expect(newProfile).toBeFocused();
+  await page.keyboard.press('Enter');
   const form = (await app.modal()).locator('#connection-dialog');
   await expect(form.locator('#connection-title')).toHaveText('New Profile');
   await form.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(form).toBeHidden();
+  await expect(home).toBeVisible();
+  await homeConnect.click();
+  await expect(connectSearch(connect)).toBeFocused();
   assert.doesNotMatch(await connect.innerText(), /config\.yaml/);
   await leaveConnect(page);
   await saveProfile('fixture', file);

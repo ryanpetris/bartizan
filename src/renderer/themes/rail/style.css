@@ -326,9 +326,14 @@
   :root[data-theme="rail"] .tile { corner-shape: squircle; }
 }
 
-/* Home: the bar over the view draws no rule, so it reads as part of the page, and the brand centres on both. */
+/* Home: the bar over the view draws no rule, so it reads as part of the page. A connection's card shows its identicon on
+   a badge like the rail's. */
 :root[data-theme="rail"] #app:has(> .main > .home-view) > .rail-topbar { border-bottom-color: transparent; }
-:root[data-theme="rail"] .home-view { padding-bottom: var(--chrome-top); }
+:root[data-theme="rail"] .home-card { background: var(--card); }
+:root[data-theme="rail"] .home-card .tile { background: var(--badge); box-shadow: var(--badge-shadow); color: var(--badge-text); }
+:root[data-theme="rail"] .home-card:not([data-status="closed"]) .tile .identicon { color: oklch(var(--identicon-ink) var(--identicon-hue)); }
+:root[data-theme="rail"] .home-card[data-status="closed"] .tile { color: var(--text-faint); }
+:root[data-theme="rail"] .home-card .tile .status-dot { border-color: var(--bg-main); }
 /* Pages keep the bar's inset, so the heading over a page lines up with what is on it. */
 :root[data-theme="rail"] .page { padding-inline: 16px; }
 :root[data-theme="rail"] .tile { border-radius: 12px; }

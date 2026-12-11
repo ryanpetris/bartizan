@@ -253,7 +253,14 @@ await withDirectory('order', async (directory, cleanup) => {
   try {
     await api('reconnect', two);
     await expect(group(two)).toHaveAttribute('data-status', 'connecting');
-    await titles(two).click();
+    await api('settings', { theme: 'tabs' });
+    await page.getByRole('button', { name: 'Home', exact: true }).click();
+    const dot = page.locator('.home-state [data-status="connecting"]');
+    await expect(dot).toBeVisible();
+    const bounds = await dot.boundingBox();
+    await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await expect(titles(two)).toHaveAttribute('aria-current', 'true');
+    await api('settings', { theme: 'rail' });
     await page.locator('.rail-panel .connection-disconnect').click();
     await expect(group(two)).toHaveAttribute('data-status', 'closed');
     await expect(dialog).toBeHidden();

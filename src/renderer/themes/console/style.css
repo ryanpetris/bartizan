@@ -411,6 +411,8 @@
   .home-brand .brand-mark rect { fill: transparent; }
   .home-brand .brand-mark path { fill: none; stroke: var(--accent-text); stroke-width: 1.5px; }
   .home-title { color: var(--accent-text); font-size: 14px; font-weight: 700; line-height: 20px; letter-spacing: 0; text-transform: lowercase; }
+  .home-bar .brand-mark { width: 28px; height: 28px; }
+  .home-card .tile .status-dot { border: 0; }
 
   /* Pages: a heading like a section's over results set as lines of a list. */
   .page { padding: 10px var(--console-inset) 0; }

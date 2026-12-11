@@ -194,23 +194,52 @@ await withDirectory('themes', async (directory, cleanup) => {
     const home = page.getByRole('button', { name: 'Home', exact: true });
     const furniture = page.locator('.rail-panel, .tabs-strip, .console-windows:not([hidden])');
     await home.click();
-    await expect(page.locator('.home-view')).toBeVisible();
+    const homeView = page.getByRole('region', { name: 'Bartizan', exact: true });
+    await expect(homeView).toBeVisible();
     await expect(home).toHaveAttribute('aria-current', 'page');
     await expect(home).toBeFocused();
     await expect(furniture).toHaveCount(0);
-    await expect(page.locator('h1#home-title')).toBeVisible();
-    // The brand centres on the page, and in Rail, whose bar reads as part of the page at home, on the bar and page together.
-    const centres = await page.evaluate(() => {
-      const brand = document.querySelector('.home-brand').getBoundingClientRect(), main = document.querySelector('.main').getBoundingClientRect();
-      return { brand: (brand.top + brand.bottom) / 2, page: (main.top + main.bottom) / 2, window: main.bottom / 2 };
-    });
-    assert.ok(Math.abs(centres.brand - (id === 'rail' ? centres.window : centres.page)) <= 1, `${id}: the home page's brand is centred`);
+    await expect(homeView.getByRole('heading', { name: 'Bartizan', exact: true })).toBeVisible();
+    await expect(homeView.getByRole('button', { name: 'Show Fixture', exact: true })).toBeInViewport();
     assert.equal(await page.evaluate(() => document.title), 'Bartizan', `${id}: the window is titled for the home page`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight), true, `${id}: the home page fits the window`);
     // The theme's New Connection shows Connect in place of the connection in view, keeping none of its items, and its
     // profile icon is the connection's badge.
     const add = page.getByRole('button', { name: 'New Connection', exact: true });
-    await chip.click();
+    // The surface restores the last item; a tab chip can pick a different tab in the same browser.
+    const card = homeView.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Show Fixture', exact: true }) });
+    const tabRow = tabId => page.locator(`[data-kind="tab"][data-id="${tabId}"]`);
+    await api('browser', session, 'new');
+    const withBlank = await waitState(s => s.workspaces.find(w => w.id === session)?.tabs.length === 2, 'a second tab on the card');
+    const blank = withBlank.workspaces.find(w => w.id === session).tabs.find(t => t.id !== tab);
+    const item = card.getByRole('button', { name: 'Fixture', exact: true });
+    const label = card.locator('.home-card-label');
+    const bounds = await card.boundingBox();
+    const surface = { x: bounds.x + bounds.width - 12, y: bounds.y + bounds.height - 10 };
+    await page.mouse.move(1, 1);
+    const labelColor = await label.evaluate(el => getComputedStyle(el).color);
+    const background = await card.evaluate(el => getComputedStyle(el).backgroundImage);
+    const itemFill = await item.evaluate(el => getComputedStyle(el).backgroundColor);
+    await page.mouse.move(surface.x, surface.y);
+    await expect(card).not.toHaveCSS('background-image', background);
+    await label.hover();
+    await expect(label).toHaveCSS('color', labelColor);
+    await item.hover();
+    await expect(card).toHaveCSS('background-image', background);
+    await expect(item).not.toHaveCSS('background-color', itemFill);
+    await item.click();
+    await expect(tabRow(tab)).toHaveAttribute('aria-current', 'page');
+    await home.click();
+    await homeView.getByRole('button', { name: blank.title, exact: true }).press('Enter');
+    await expect(tabRow(blank.id)).toHaveAttribute('aria-current', 'page');
+    await home.click();
+    await page.mouse.click(surface.x, surface.y);
+    await expect(tabRow(blank.id)).toHaveAttribute('aria-current', 'page');
+    await home.click();
+    await homeView.getByRole('button', { name: 'Fixture', exact: true }).click();
+    await api('browser', session, 'close', blank.id);
+    await waitState(s => s.workspaces.find(w => w.id === session)?.tabs.length === 1, 'one tab on the card');
+    await expect(page.locator(`[data-kind="tab"][data-id="${tab}"]`)).toHaveAttribute('aria-current', 'page');
     await expect(furniture).toHaveCount(1);
     await add.click();
     const connect = page.locator('.connect');
@@ -228,13 +257,10 @@ await withDirectory('themes', async (directory, cleanup) => {
     if (id === 'rail') await expect(badgeIcon).toBeVisible();
     else await expect(badgeIcon).toBeHidden();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight), true, `${id}: Connect fits the window`);
-    // The page's column is capped, and its results' icons line up with the search; in Rail and Tabs the heading over the
-    // page does too.
-    const search = await box(connect.locator('.picker-search .input')), tile = await box(connect.locator('.profile-item .tile'));
-    assert.ok((await box(connect.locator('.page-toolbar'))).width <= 760, `${id}: Connect's toolbar is capped`);
-    assert.ok((await box(connect.locator('.picker-list'))).width <= 760, `${id}: Connect's results are capped`);
-    assert.ok(Math.abs(tile.x - search.x) <= 1, `${id}: results line up with the search`);
-    if (id !== 'console') assert.ok(Math.abs((await box(page.locator('h1#view-title'))).x - search.x) <= 1, `${id}: the heading lines up with the page`);
+    const [view, toolbar, list] = await Promise.all([connect, connect.locator('.page-toolbar'), connect.locator('.picker-list')].map(box));
+    assert.ok(Math.abs(toolbar.x - list.x) <= 1 && Math.abs(toolbar.width - list.width) <= 1, `${id}: Connect's toolbar and results align`);
+    const middle = ({ x, width }) => x + width / 2;
+    assert.ok(Math.abs(middle(view) - middle(list)) <= 1, `${id}: Connect's results are centered`);
     // An open connection's Rail badge draws its icon in a colour of its own; the current badge keeps the accent's.
     const inks = () => badgeIcon.evaluate(icon => [getComputedStyle(icon).color, getComputedStyle(icon.closest('.connection-titles')).color]);
     if (id === 'rail') {
