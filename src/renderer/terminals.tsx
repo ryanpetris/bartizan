@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Terminal, type ITheme } from '@xterm/xterm';
+import { Terminal, type ILinkProvider, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
@@ -14,6 +14,15 @@ import { localErrors } from './errors';
 import { openMenu, connectionChanges } from './menu';
 import { notifyTerminalBell } from './terminal-attention';
 
+// The web links addon registers its provider on activation. The keyboard menu uses the same provider as the pointer.
+class LinkedTerminal extends Terminal {
+  webLinks?: ILinkProvider;
+  override registerLinkProvider(provider: ILinkProvider) {
+    this.webLinks = provider;
+    return super.registerLinkProvider(provider);
+  }
+}
+
 /**
  * `link` is the web link under the pointer; `recentLinks` holds recent OSC 8 hyperlink targets, oldest first. `font` is the
  * latest requested font, applied once `fontRequest` still matches after its styles load; a terminal opens only once
@@ -21,7 +30,7 @@ import { notifyTerminalBell } from './terminal-attention';
  * takes focus when it opens only if focus is still there.
  */
 type Entry = {
-  terminal: Terminal;
+  terminal: LinkedTerminal;
   fit: FitAddon;
   element: HTMLElement;
   opened: boolean;
@@ -129,8 +138,6 @@ export function reattached() {
     }
   fitVisible();
 }
-/** The pattern the web links addon underlines. */
-const urlPattern = /(https?|HTTPS?):[/]{2}[^\s"'!*(){}|\\\^<>`]*[^\s"':,.!?{}|\\\^~\[\]`()<>]/g;
 /** A link the browser can open: an HTTP or HTTPS URL of at most 8192 characters with a host, and no whitespace, control characters or credentials. */
 function webLink(value: string | undefined): value is string {
   if (!value || value.length > 8192 || /[\s\x00-\x1f\x7f-\x9f]/.test(value)) return false;
@@ -179,22 +186,11 @@ function keyboardLinks(entry: Entry): string[] {
     if (webLink(url) && !found.includes(url) && found.length < linkLimit) found.push(url);
   };
   add(entry.link);
-  // Wrapped rows join into one logical line so a link that wraps is found whole.
-  let y = buffer.viewportY;
-  while (y > 0 && buffer.getLine(y)?.isWrapped) y--;
-  let text = '';
-  for (
-    let line = buffer.getLine(y);
-    line && (y < buffer.viewportY + terminal.rows || line.isWrapped);
-    line = buffer.getLine(++y)
-  ) {
-    if (!line.isWrapped && text) {
-      for (const match of text.matchAll(urlPattern)) add(match[0]);
-      text = '';
-    }
-    text += line.translateToString(!buffer.getLine(y + 1)?.isWrapped);
+  for (let y = buffer.viewportY + 1; y <= buffer.viewportY + terminal.rows && found.length < linkLimit; y++) {
+    terminal.webLinks?.provideLinks(y, links => {
+      for (const link of links ?? []) add(link.text);
+    });
   }
-  for (const match of text.matchAll(urlPattern)) add(match[0]);
   for (const url of [...entry.recentLinks].reverse()) add(url);
   return found;
 }
@@ -401,7 +397,7 @@ function create(session: TerminalSession): Entry {
     entry.link = undefined;
     pressedLink = undefined;
   };
-  const terminal = new Terminal({
+  const terminal = new LinkedTerminal({
     scrollback: connectionOf(session.connectionId)?.terminal.scrollback ?? 5000,
     fontSize: effectiveFont(session).size,
     lineHeight: 1,

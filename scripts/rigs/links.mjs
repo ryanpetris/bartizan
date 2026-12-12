@@ -182,6 +182,20 @@ await withDirectory('links', async (directory, cleanup) => {
   await copied(osc);
   console.log('Links with credentials, other schemes or excessive length offer no link menu, and Shift+F10 falls back to recent valid hyperlinks.');
 
+  const wrapped = origin + '/' + 'x'.repeat(220);
+  await show(wrapped + '\r\nhttps://[2001:0db8::1]/');
+  await menu(rightClick(1), single);
+  await copied(wrapped);
+  await point(5, false);
+  await menu(shiftF10, [wrapped.slice(0, 160), osc]);
+  await popup.keyboard.press('ArrowDown');
+  await popup.keyboard.press('ArrowRight');
+  await expect.poll(() => app.menu.labels(1)).toEqual(single);
+  await popup.keyboard.press('End');
+  await application.evaluate(({ clipboard }) => clipboard.writeText(''));
+  await popup.keyboard.press('Enter');
+  await expect.poll(clipboard).toBe(wrapped);
+
   await show('\x1b[?2004hPASTE-SCREEN');
   const inputCount = () => application.evaluate(() => globalThis.rigInputs.length);
   const pasted = async paste => {

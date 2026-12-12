@@ -1,10 +1,12 @@
+import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
 import { colorMode, showSection } from './settings.mjs';
 import { chooseOption, optionOf, selectList } from './harness.mjs';
 
 /** Exercises the font worker while other settings save, with font access held until the rig releases it. */
 export async function checkFontLoading(page, dialogs) {
-  await page.evaluate(() => {
+  const fonts = await Promise.all(['jetbrains-mono.ttf', 'inter.woff2'].map(file => readFile(`assets/fonts/${file}`, 'base64')));
+  await page.evaluate(fonts => {
     window.rigFontQueries = 0;
     window.queryLocalFonts = () => {
       window.rigFontQueries++;
@@ -12,19 +14,13 @@ export async function checkFontLoading(page, dialogs) {
         window.releaseRigFonts = () => resolve([
           ...['Rig Mono', 'Rig Proportional'].map((family, index) => ({
             family, style: 'Regular', postscriptName: family,
-            blob: async () => {
-              const bytes = new ArrayBuffer(44), data = new DataView(bytes);
-              data.setUint32(0, 0x00010000); data.setUint16(4, 1);
-              data.setUint32(12, 0x706f7374); data.setUint32(20, 28); data.setUint32(24, 16);
-              data.setUint32(28, 0x00030000); data.setUint32(40, index === 0 ? 1 : 0);
-              return new Blob([bytes]);
-            },
+            blob: async () => new Blob([Uint8Array.fromBase64(fonts[index])]),
           })),
           { family: 'Rig Unreadable', style: 'Regular', postscriptName: 'Unreadable', blob: async () => { throw new Error('Unreadable'); } },
         ]);
       });
     };
-  });
+  }, fonts);
   const open = () => page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = dialogs.locator('#settings-dialog');
   const close = async () => {

@@ -49,9 +49,10 @@ export default defineConfig(({ mode }) => ({
       react({ exclude: [/node_modules/, /\/(app|overlay)\.tsx$/] }),
       {
         // The renderer bundles noVNC, which is MPL-2.0; its notices and where its source is published ship beside it.
-        name: 'bartizan-novnc-notices',
+        name: 'bartizan-renderer-notices',
         apply: 'build',
         generateBundle() {
+          this.emitFile({ type: 'asset', fileName: 'licenses/fontkit/LICENSE', source: readFileSync(resolve('node_modules/fontkit/LICENSE')) });
           const root = resolve('node_modules/@novnc/novnc');
           const { version } = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
           const files = ['LICENSE.txt', 'AUTHORS', 'docs/LICENSE.MPL-2.0', 'docs/LICENSE.BSD-2-Clause', 'docs/LICENSE.BSD-3-Clause', 'docs/LICENSE.OFL-1.1', 'vendor/pako/LICENSE'];
