@@ -82,6 +82,21 @@ await withDirectory('reconnect', async (directory, cleanup) => {
   await api('reconnect', id);
   await waitState(s => s.terminals.find(t => t.id === exited)?.status === 'connected');
   await expect(page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea')).toBeFocused();
+  // A session name stays editable while the selected shell reconnects.
+  const browser = await api('newBrowser', id);
+  await terminal(exited).click();
+  await api('disconnect', id);
+  await page.locator('.session-row .nav-item').click({ button: 'right' });
+  await app.menu.choose('Rename');
+  const name = page.getByRole('textbox', { name: 'Session Name' });
+  await name.fill('Sam');
+  await api('reconnect', id);
+  await expect(terminal(exited)).toHaveAttribute('data-status', 'connected');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.keyboard.type('ple');
+  await expect(name).toHaveValue('Sample');
+  await name.press('Escape');
+  await api('browser', browser, 'close-workspace');
   // A terminal that resumes out of view leaves the focus alone.
   await terminal(first).click();
   await api('input', exited, 'exit 7\n');

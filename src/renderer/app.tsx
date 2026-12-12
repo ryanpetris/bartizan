@@ -72,6 +72,11 @@ let loaded = false;
 const startupConnect = { kind: 'connect' } as const;
 let startupError: string | undefined;
 
+function isEditing(target: EventTarget | null) {
+  return target instanceof HTMLElement && !target.closest('.xterm') &&
+    (target.isContentEditable || target.matches('input, textarea, select'));
+}
+
 function pressShortcut(shortcut: NonNullable<ReturnType<typeof browserShortcut>> | 'find', repeat = false) {
   const selection = store.selection;
   if (typeof shortcut === 'number' || shortcut === 'next-tab' || shortcut === 'previous-tab') {
@@ -163,13 +168,13 @@ function applyState(state: State) {
       (selection?.kind === 'terminal' || selection?.kind === 'vnc' || selection?.kind === 'browser');
     if (disconnected || shellEnded || lastTabClosed) void run('window', api.setFullscreen(false));
   }
-  // Keep an active search in control of the keyboard when the shell connects.
+  // A connecting shell leaves the keyboard with the active editor or search controls.
   const shownTerminal = store.selection?.kind === 'terminal' ? store.selection.id : undefined;
   if (
     state.terminals.find((t) => t.id === shownTerminal)?.status === 'connected' &&
     earlier.terminals.find((t) => t.id === shownTerminal)?.status !== 'connected'
   )
-    focusView(() => !document.activeElement?.closest('.find-bar') &&
+    focusView(() => !isEditing(document.activeElement) && !document.activeElement?.closest('.find-bar') &&
       store.selection?.kind === 'terminal' && store.selection.id === shownTerminal &&
       store.state.terminals.find((t) => t.id === shownTerminal)?.status === 'connected');
   if (!loaded && !store.selection) select(startupConnect, false);
@@ -347,11 +352,8 @@ function App() {
       if (dialogOpen() || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.getModifierState('AltGraph')) return;
       const { key, code, ctrlKey: control, metaKey: meta, altKey: alt, shiftKey: shift } = event;
       const shortcut = browserShortcut({ key, code, control, meta, alt, shift }), selection = store.selection;
-      const target = event.target;
-      const editing = target instanceof HTMLElement && !target.closest('.xterm') &&
-        (target.isContentEditable || target.matches('input, textarea, select'));
       const terminalKey = control && shift && !alt && !meta && shortcutKey({ key, code });
-      if ((terminalKey === 't' || terminalKey === 'w') && !editing && (selection?.kind === 'terminal' || selection?.kind === 'connection')) {
+      if ((terminalKey === 't' || terminalKey === 'w') && !isEditing(event.target) && (selection?.kind === 'terminal' || selection?.kind === 'connection')) {
         const connectionId = currentConnection();
         if (terminalKey === 't' && connectionId && connectionOf(connectionId)?.status === 'connected') {
           if (!event.repeat) void openTerminal(connectionId);
