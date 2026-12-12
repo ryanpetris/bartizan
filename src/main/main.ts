@@ -43,7 +43,7 @@ else void app.whenReady().then(async () => {
   // The native window controls follow the theme's title bar and the appearance.
   const titleBarOverlay = () => { const { height, dark, light } = themes[settings.theme].controls; return { height, ...(nativeTheme.shouldUseDarkColors ? dark : light) }; };
   // Remote programs wait for terminals to process their output, so the page keeps its pace while the window is hidden.
-  const window = new BrowserWindow({ width: 1250, height: 820, minWidth: 800, minHeight: 500, title: 'Bartizan', titleBarStyle: 'hidden', titleBarOverlay: process.platform === 'darwin' ? true : titleBarOverlay(), webPreferences: { preload: join(__dirname, '../preload/preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } });
+  const window = new BrowserWindow({ show: false, width: 1250, height: 820, minWidth: 800, minHeight: 500, title: 'Bartizan', titleBarStyle: 'hidden', titleBarOverlay: process.platform === 'darwin' ? true : titleBarOverlay(), webPreferences: { preload: join(__dirname, '../preload/preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } });
   const updateTitleBar = () => { if (process.platform !== 'darwin' && !window.isDestroyed()) window.setTitleBarOverlay(titleBarOverlay()); };
   nativeTheme.on('updated', updateTitleBar);
   window.once('closed', () => nativeTheme.off('updated', updateTitleBar));
@@ -314,9 +314,11 @@ else void app.whenReady().then(async () => {
   window.webContents.on('render-process-gone', () => backend.detach('desktop'));
   window.webContents.on('did-navigate', () => backend.detach('desktop'));
   window.webContents.on('did-finish-load', () => { backend.attach('desktop'); for (const event of backend.snapshot()) send(event); fullscreenChanged(); backend.replay(); });
-  onInstance = () => {
-    if (!window.isDestroyed()) reveal();
-  };
+  window.webContents.ipc.once('interface-ready', event => {
+    if (!trusted(event)) return;
+    window.show();
+    onInstance = () => { if (!window.isDestroyed()) reveal(); };
+  });
   if (developmentURL) await window.loadURL(origin);
   else await window.loadFile(html);
 });

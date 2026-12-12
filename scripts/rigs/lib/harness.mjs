@@ -176,7 +176,7 @@ export async function launch(directory, config, { args = [], env = {}, colorSche
     };
   });
   if (beforeReload) {
-    try { await beforeReload(page); }
+    try { await beforeReload(page, application); }
     catch (error) { await application.close(); throw error; }
   }
   await page.reload();

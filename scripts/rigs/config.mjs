@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parse } from 'yaml';
-import { withDirectory, launch } from './lib/harness.mjs';
+import { withDirectory, launch, waitFor } from './lib/harness.mjs';
 import { connectSearch, openConnect, leaveConnect } from './lib/profile-launch.mjs';
 
 await withDirectory('config', async (directory, cleanup) => {
@@ -29,7 +29,11 @@ await withDirectory('config', async (directory, cleanup) => {
   };
 
   let { page, state, waitState } = await start(undefined, {
-    beforeReload: page => expect(connectSearch(page.locator('.connect'))).toBeFocused(),
+    beforeReload: async (page, application) => {
+      await waitFor(() => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()), 'the window to open');
+      assert.ok(await page.locator('.connect').isVisible(), 'Connect is visible when the window opens');
+      await expect(connectSearch(page.locator('.connect'))).toBeFocused();
+    },
   });
   assert.equal((await state()).file, file);
   assert.equal(await readFile(file, 'utf8'), 'version: 1\n');
