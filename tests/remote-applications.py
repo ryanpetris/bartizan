@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.request
 import zipfile
 from unittest.mock import patch
@@ -46,10 +47,11 @@ class ApplicationsTest(unittest.TestCase):
         self.temporary.cleanup()
 
     def cache(self, version, complete=True):
-        target = self.directory / 'cache/bartizan/tools/vscode' / version
-        target.mkdir(parents=True)
-        (target / 'code').write_text((root / 'tests/fixtures/application.py').read_text())
-        (target / 'code').chmod(0o700)
+        target = self.directory / 'cache/bartizan/tools/vscode-server' / version
+        (target / 'bin').mkdir(parents=True)
+        (target / 'product.json').write_text(json.dumps({'serverLicense': ['Fixture application terms https://example.com/terms']}))
+        (target / 'bin/code-server').write_text((root / 'tests/fixtures/application.py').read_text())
+        (target / 'bin/code-server').chmod(0o700)
         (target / 'release.json').write_text(json.dumps({'name': version, 'version': 'a' * 40}))
         if complete:
             (target / 'complete').touch()
@@ -75,10 +77,8 @@ class ApplicationsTest(unittest.TestCase):
         consent = self.event('consent')
         self.assertEqual(consent['content']['text'], 'Fixture application terms https://example.com/terms')
         installing = [event for event in self.seen if event['type'] == 'applications.progress']
-        self.assertEqual(installing[0], dict(type='applications.progress', launchId='test', phase='checking', component='Visual Studio Code Launcher'))
-        # Falling back to a cached release stays reported for the rest of the launch.
-        self.assertTrue(all(event.get('usingCachedRelease') for event in installing[1:]), installing)
-        self.assertEqual(installing[-1]['component'], 'Visual Studio Code')
+        self.assertEqual(installing, [dict(type='applications.progress', launchId='test', phase='checking', component='Visual Studio Code Server')])
+        self.assertIsNone(self.manager.launches['test'].process)
         self.manager.request(dict(type='applications.respond', launchId='test', consentId='stale', accepted=True))
         with self.assertRaises(queue.Empty): self.events.get(timeout=.2)
         self.manager.request(dict(type='applications.respond', launchId='test', consentId=consent['consentId'], accepted=True))
@@ -86,8 +86,7 @@ class ApplicationsTest(unittest.TestCase):
         ready = self.event('ready')
         progress = [event for event in self.seen if event['type'] == 'applications.progress']
         self.assertEqual([(event['phase'], event['component']) for event in progress], [
-            ('loading', 'Visual Studio Code'),
-            ('downloading', 'Visual Studio Code Server'),
+            ('starting', 'Visual Studio Code Server'),
             ('loading', 'Visual Studio Code'),
         ])
         self.assertTrue(all(event.get('usingCachedRelease') for event in progress))
@@ -101,18 +100,18 @@ class ApplicationsTest(unittest.TestCase):
         self.launch('again')
         self.assertEqual(self.event('ready')['release'], '1.10.0')
 
-    def test_cancel_pending_download_and_confirm_changed_notice(self):
-        code = self.cache('1.0.0') / 'code'
+    def test_confirm_changed_notice_before_starting_server(self):
+        product = self.cache('1.0.0') / 'product.json'
         self.launch()
         consent = self.event('consent')
         self.manager.request(dict(type='applications.respond', launchId='test', consentId=consent['consentId'], accepted=True))
-        self.assertEqual(self.event('progress')['phase'], 'loading')
-        self.assertEqual(self.event('progress')['phase'], 'downloading')
+        self.event('ready')
         self.manager.request(dict(type='applications.stop', launchId='test'))
-        self.assertEqual(self.event('ended')['reason'], 'cancelled')
-        code.write_text(code.read_text().replace('Fixture application terms', 'Updated terms'))
+        self.event('ended')
+        product.write_text(json.dumps({'serverLicense': ['Updated terms']}))
         self.launch('updated')
-        self.assertEqual(self.event('consent')['content']['text'], 'Updated terms https://example.com/terms')
+        self.assertEqual(self.event('consent')['content']['text'], 'Updated terms')
+        self.assertIsNone(self.manager.launches['updated'].process)
 
     def test_decline_and_missing_cache(self):
         self.launch()
@@ -123,6 +122,7 @@ class ApplicationsTest(unittest.TestCase):
         self.manager.request(dict(type='applications.respond', launchId='decline', consentId=consent['consentId'], accepted=False))
         self.assertEqual(self.event('ended')['reason'], 'cancelled')
         self.assertFalse((self.directory / 'data/bartizan/tools/vscode/consent').exists())
+        self.assertFalse(any(event['type'] == 'applications.spawned' for event in self.seen))
 
     def test_independent_pending_consent(self):
         self.cache('1.0.0')
@@ -141,11 +141,11 @@ class ApplicationsTest(unittest.TestCase):
         archive = io.BytesIO()
         if archive_format == 'zip':
             with zipfile.ZipFile(archive, 'w') as output:
-                member = zipfile.ZipInfo('code'); member.external_attr = (stat.S_IFREG | 0o755) << 16
+                member = zipfile.ZipInfo('server/bin/code-server'); member.external_attr = (stat.S_IFREG | 0o755) << 16
                 output.writestr(member, payload)
         else:
             with tarfile.open(fileobj=archive, mode='w:gz') as output:
-                member = tarfile.TarInfo('code'); member.size = len(payload); member.mode = 0o700
+                member = tarfile.TarInfo('server/bin/code-server'); member.size = len(payload); member.mode = 0o700
                 output.addfile(member, io.BytesIO(payload))
         content = archive.getvalue()
         release = dict(name='1.2.3', version='a' * 40, url='https://example.com/archive', sha256hash=hashlib.sha256(content).hexdigest())
@@ -161,25 +161,54 @@ class ApplicationsTest(unittest.TestCase):
     def test_verified_download_and_atomic_cache(self):
         for archive_format in ('tar', 'zip'):
             with self.subTest(archive_format=archive_format):
-                launch = Launch(self.manager, dict(launchId='download', application='vscode'))
+                events = []
+                launch = Launch(Applications(events.append, {}), dict(launchId='download', application='vscode'))
                 payload = b'#!/bin/sh\necho fixture\n'
                 release, response = self.archive(archive_format, payload)
                 cache = self.directory / archive_format
                 with patch('urllib.request.urlopen', side_effect=response) as download:
-                    directory, installed = launch.install(cache, lambda: release, 'code')
-                    self.assertEqual((directory / 'code').read_bytes(), payload)
-                    self.assertEqual((directory / 'code').stat().st_mode & 0o777, 0o700)
+                    directory, installed = launch.install(cache, lambda: release, 'bin/code-server')
+                    self.assertEqual((directory / 'bin/code-server').read_bytes(), payload)
+                    self.assertEqual((directory / 'bin/code-server').stat().st_mode & 0o777, 0o700)
                     self.assertEqual(installed, release)
+                    transfers = [event['transfer'] for event in events if 'transfer' in event]
+                    size = len(response(release['url']).getvalue())
+                    self.assertEqual(transfers, [dict(receivedBytes=size, totalBytes=size)])
                     launch.resources.close()
-                    launch.install(cache, lambda: {**release, 'notes': 'changed'}, 'code')
+                    launch.install(cache, lambda: {**release, 'notes': 'changed'}, 'bin/code-server')
                     launch.resources.close()
                     self.assertEqual(download.call_count, 1)
                     self.assertFalse((directory / 'complete').exists())
                     bad = {**release, 'name': '1.2.4', 'sha256hash': '0' * 64}
                     with self.assertRaisesRegex(ValueError, 'checksum'):
-                        launch.install(cache, lambda: bad, 'code')
+                        launch.install(cache, lambda: bad, 'bin/code-server')
                     self.assertFalse((cache / '1.2.4').exists())
                     self.assertFalse(list(cache.glob('.download-*')))
+
+    def test_failed_download_ends_launch_before_consent(self):
+        release, _ = self.archive('tar', b'fixture')
+        with patch.object(VSCode, 'release', return_value=release), \
+                patch('urllib.request.urlopen', side_effect=urllib.error.URLError('offline')) as request:
+            self.launch()
+            ended = self.event('ended')
+        self.assertEqual(ended['reason'], 'failed')
+        self.assertEqual(ended['error']['message'], 'Application download failed')
+        request.assert_called_once()
+        self.assertFalse(any(event['type'] in ('applications.consent', 'applications.spawned') for event in self.seen))
+
+    def test_cancel_server_transfer_discards_partial_install(self):
+        release, response = self.archive('tar', b'fixture')
+        cache = self.directory / 'download'
+
+        def cancel(event):
+            if 'transfer' in event:
+                launch.cancel.set()
+
+        launch = Launch(Applications(cancel, {}), dict(launchId='download', application='vscode'))
+        with patch('urllib.request.urlopen', side_effect=response), self.assertRaises(Cancelled):
+            launch.install(cache, lambda: release, 'bin/code-server')
+        self.assertFalse((cache / release['name']).exists())
+        self.assertFalse(list(cache.glob('.download-*')))
 
     def test_repairs_share_one_download_without_blocking_another_release(self):
         payload = b'#!/bin/sh\necho fixture\n'
@@ -201,25 +230,25 @@ class ApplicationsTest(unittest.TestCase):
                 return cancel_wait(timeout)
 
             with launch.resources, patch.object(launch.cancel, 'wait', wait):
-                return launch.install(cache, lambda: target, 'code')
+                return launch.install(cache, lambda: target, 'bin/code-server')
 
         with patch('urllib.request.urlopen', side_effect=response) as download, ThreadPoolExecutor(3) as workers:
             try:
                 with lease.resources:
-                    self.assertEqual(lease.install(cache, VSCode(lease).release, 'code')[0], directory)
-                    (directory / 'code').chmod(0o600)
+                    self.assertEqual(lease.install(cache, VSCode(lease).release, 'bin/code-server')[0], directory)
+                    (directory / 'bin/code-server').chmod(0o600)
                     repairs = [workers.submit(install, launch, release) for launch in (repair, competing)]
                     for launch in (repair, competing):
                         self.assertTrue(waiting[launch.id].wait(3))
                     download.assert_not_called()
                     installed, record = workers.submit(install, other, other_release).result(timeout=3)
                     self.assertEqual((installed, record), (cache / other_release['name'], other_release))
-                    self.assertEqual((installed / 'code').read_bytes(), payload)
+                    self.assertEqual((installed / 'bin/code-server').read_bytes(), payload)
                     self.assertFalse(any(future.done() for future in repairs))
                 for future in repairs:
                     self.assertEqual(future.result(timeout=3), (directory, release))
                 self.assertEqual([call.args[0] for call in download.call_args_list], [other_release['url'], release['url']])
-                self.assertTrue(os.access(directory / 'code', os.X_OK))
+                self.assertTrue(os.access(directory / 'bin/code-server', os.X_OK))
             finally:
                 for launch in (repair, competing, other):
                     launch.cancel.set()
@@ -280,11 +309,11 @@ class ApplicationsTest(unittest.TestCase):
         self.offline.stop()
         launch = Launch(self.manager, dict(launchId='platform', application='vscode'))
         release = dict(name='1.2.3', version='a' * 40, sha256hash='b' * 64)
-        for system, machine, target in [('Linux', 'x86_64', 'cli-linux-x64'),
-                                        ('Linux', 'aarch64', 'cli-linux-arm64'),
-                                        ('Linux', 'armv7l', 'cli-linux-armhf'),
-                                        ('Darwin', 'x86_64', 'cli-darwin-x64'),
-                                        ('Darwin', 'arm64', 'cli-darwin-arm64')]:
+        for system, machine, target in [('Linux', 'x86_64', 'server-linux-x64-web'),
+                                        ('Linux', 'aarch64', 'server-linux-arm64-web'),
+                                        ('Linux', 'armv7l', 'server-linux-armhf-web'),
+                                        ('Darwin', 'x86_64', 'server-darwin-web'),
+                                        ('Darwin', 'arm64', 'server-darwin-arm64-web')]:
             with self.subTest(system=system, machine=machine), patch('platform.system', return_value=system), \
                     patch('platform.machine', return_value=machine), \
                     patch('urllib.request.urlopen', return_value=io.BytesIO(json.dumps(release).encode())) as request:

@@ -18,12 +18,17 @@ await withDirectory('applications', async (directory, cleanup) => {
   // The host's account has a home of its own, so no installed T3 Code or its data is ever in reach.
   const bin = join(directory, 'bin'), cache = join(directory, 'cache'), data = join(directory, 'data'), home = join(directory, 'home');
   await mkdir(home);
-  const version = join(cache, 'bartizan/tools/vscode/1.10.0');
-  await mkdir(bin); await mkdir(version, { recursive: true });
-  await writeFile(join(version, 'code'), await readFile('tests/fixtures/application.py')); await chmod(join(version, 'code'), 0o700);
+  const version = join(cache, 'bartizan/tools/vscode-server/1.10.0');
+  const executable = async (file, text) => { await writeFile(file, text); await chmod(file, 0o700); };
+  await mkdir(bin);
+  await mkdir(join(version, 'bin'), { recursive: true });
+  await executable(join(version, 'bin/code-server'), await readFile('tests/fixtures/application.py'));
+  await writeFile(join(version, 'product.json'), JSON.stringify({ serverLicense: ['Fixture application terms https://example.com/terms'] }));
   await writeFile(join(version, 'release.json'), JSON.stringify({ name: '1.10.0', version: 'a'.repeat(40) }));
   await writeFile(join(version, 'complete'), '');
-  const executable = async (file, text) => { await writeFile(file, text); await chmod(file, 0o700); };
+  const hold = join(data, 'bartizan/tools/vscode/server-data/hold');
+  await mkdir(join(data, 'bartizan/tools/vscode/server-data'), { recursive: true });
+  await writeFile(hold, '');
   // Exercise the production helper over SSH with an unavailable release service.
   await executable(join(bin, 'python3'), `#!/usr/bin/python3
 import sys, os
@@ -59,13 +64,13 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await expect(page.locator('.browser-toolbar')).toBeHidden();
   const first = (await app.state()).workspaces.find(w => w.application);
   await page.locator('.nav-item[data-kind="details"]').click();
-  const launcher = page.locator('.process-row').filter({ has: page.getByText('Visual Studio Code Launcher', { exact: true }) });
-  await expect(launcher.locator('.process-status')).toHaveText('Running');
-  await expect(launcher.locator('.process-message')).toHaveText('Awaiting Approval');
-  assert.ok(await launcher.evaluate(row => { const name = row.querySelector('.process-name').getBoundingClientRect(), message = row.querySelector('.process-message').getBoundingClientRect(); return Math.abs(name.left - message.left) < 1 && message.top >= name.bottom && Math.abs(message.right - row.getBoundingClientRect().right) < 1; }), 'activity spans the row beneath the name');
-  await expect(launcher.locator('.process-pid')).toHaveText(/^PID \d+$/);
+  const serverRow = page.locator('.process-row').filter({ has: page.getByText('Visual Studio Code Server', { exact: true }) });
+  await expect(serverRow.locator('.process-status')).toHaveText('Starting');
+  await expect(serverRow.locator('.process-message')).toHaveText('Awaiting Approval');
+  assert.ok(await serverRow.evaluate(row => { const name = row.querySelector('.process-name').getBoundingClientRect(), message = row.querySelector('.process-message').getBoundingClientRect(); return Math.abs(name.left - message.left) < 1 && message.top >= name.bottom && Math.abs(message.right - row.getBoundingClientRect().right) < 1; }), 'activity spans the row beneath the name');
+  await expect(serverRow.locator('.process-pid')).toBeEmpty();
   const starting = await page.evaluate(() => window.processSnapshots.flat());
-  for (const name of ['Bartizan Helper', 'Visual Studio Code Launcher']) assert.ok(starting.some(record => record.name === name && record.status === 'starting' && record.pid === undefined));
+  for (const name of ['Bartizan Helper', 'Visual Studio Code Server']) assert.ok(starting.some(record => record.name === name && record.status === 'starting' && record.pid === undefined));
   await page.locator(`.nav-item[data-kind="tab"][data-id="${applicationTab}"]`).click();
   // The bar over the view carries the name of the tab in view, while the launch keeps the application's own name.
   await page.evaluate(id => {
@@ -85,10 +90,9 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   assert.equal((await app.state()).connections[0].remoteSessions, undefined);
   await page.getByRole('button', { name: 'Accept and Continue', exact: true }).click();
   const status = page.locator('.application-status');
-  await expect(status.locator('[role=status]')).toHaveText('Downloading Visual Studio Code Server');
+  await expect(status.locator('[role=status]')).toHaveText('Starting Visual Studio Code Server');
   await expect(status.locator('.dialog-context')).toHaveText('test · 1.10.0 · cached');
-  await expect(status.locator('progress:indeterminate')).toBeVisible();
-  await expect(status.locator('.application-measure')).toBeEmpty();
+  await rm(hold);
   await waitState(s => s.workspaces.find(w => w.id === first.id)?.application.event.type === 'applications.ready', 'application ready');
   await expect(page.locator('.application-status')).toHaveCount(0);
   // The application navigates itself from then on, and every state it passes through keeps the view with its page.
@@ -264,6 +268,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await api('settings', { theme: 'tabs' });
   const pidFile = join(data, 'bartizan/tools/vscode/server-data/fixture.pid');
   const runningPid = Number(await readFile(pidFile, 'utf8'));
+  await writeFile(hold, '');
   await page.locator('.connection-add:visible').click();
   await app.menu.choose('Visual Studio Code');
   await expect(page.locator('.application-status[data-state="progress"]')).toBeVisible();
@@ -278,6 +283,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await api('browser', cancelled, 'close', cancelledTab);
   await assert.rejects(api('browser', cancelled, 'reload', cancelledTab), /Browser is closed/);
   await expect.poll(() => { try { process.kill(cancelledPid, 0); return false; } catch { return true; } }).toBe(true);
+  await rm(hold);
   await api('browser', second, 'close-workspace');
   // A tab can close while its first navigation waits for network cleanup after reconnect.
   const racing = await api('newApplication', connection, 'vscode');

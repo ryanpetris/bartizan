@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -199,7 +200,6 @@ class Launch:
             if not release or not valid_release(release) or not (directory / "complete").is_file():
                 raise ValueError("Cached application installation is incomplete")
             launch.cached = True
-            launch.progress("starting", release=release["name"])
             return directory, release
         directory = cache / release["name"]
         identity = lambda record: tuple(record.get(key) for key in ("name", "version", "sha256hash")) if isinstance(record, dict) else None
@@ -210,10 +210,15 @@ class Launch:
                 with launch.lock(version_lock), tempfile.TemporaryDirectory(prefix=".download-", dir=cache) as temporary:
                     stage = Path(temporary)
                     launch.progress("downloading", release=release["name"])
-                    launch.download(release["url"], stage / "archive", release["sha256hash"])
-                    payload = stage / "payload"
-                    payload.mkdir()
-                    launch.extract(stage / "archive", payload)
+                    try:
+                        launch.download(release["url"], stage / "archive", release["sha256hash"])
+                    except (urllib.error.URLError, TimeoutError, ConnectionError):
+                        raise ValueError("Application download failed") from None
+                    unpacked = stage / "unpacked"
+                    unpacked.mkdir()
+                    launch.extract(stage / "archive", unpacked)
+                    # Server archives wrap the installation in a platform-specific directory.
+                    payload, = unpacked.iterdir()
                     if not os.access(payload / executable, os.X_OK):
                         raise ValueError("Application archive contains no executable")
                     atomic_json(payload / "release.json", release)

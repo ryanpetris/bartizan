@@ -42,11 +42,12 @@ test('application records precede commands and survive tab closure until remote 
   assert.match(application.id, /^[0-9a-f-]{36}$/);
   assert.equal(processes.snapshot()[0].status, 'starting');
   assert.equal(processes.snapshot()[0].pid, undefined);
+  assert.equal(processes.snapshot()[0].name, 'Visual Studio Code Server');
+  application.receive({ type: 'applications.progress', launchId: application.id, phase: 'downloading', transfer: { receivedBytes: 50, totalBytes: 100 } });
+  assert.match(processes.snapshot()[0].message!, /Downloading.*50 B of 100 B/);
   application.receiveSpawned({ type: 'applications.spawned', launchId: application.id, pid: 10 });
   assert.equal(processes.snapshot()[0].pid, 10);
-  application.receive({ type: 'applications.progress', launchId: application.id, phase: 'downloading', transfer: { receivedBytes: 50, totalBytes: 100 } });
   assert.equal(processes.snapshot()[0].status, 'running');
-  assert.match(processes.snapshot()[0].message!, /Downloading.*50 B of 100 B/);
   application.receive({ type: 'applications.ready', launchId: application.id, view: { kind: 'browser', url: 'http://127.0.0.1:1234' } });
   browser.closed = true;
   application.close();

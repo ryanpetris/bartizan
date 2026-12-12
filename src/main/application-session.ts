@@ -25,7 +25,7 @@ export class ApplicationSession {
   get relaunches() { return !!applications[this.application].relaunches; }
   start() {
     this.relaunching = false; this.arrived = false; this.declined = false;
-    this.process = { id: this.id, name: `${applications[this.application].name} Launcher`, status: 'starting' };
+    this.process = { id: this.id, name: `${applications[this.application].name} ${this.application === 'vscode' ? 'Server' : 'Launcher'}`, status: 'starting' };
     this.connection.processes.report(this.process);
     this.browser.info.application = ApplicationSession.initial(this.application, this.id);
     this.connection.applications.set(this.id, this);

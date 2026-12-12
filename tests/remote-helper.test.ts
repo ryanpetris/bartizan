@@ -150,14 +150,15 @@ sys.stdin.readline()
 test('EOF cleanup finishes despite a later termination signal', { timeout: 15000 }, async t => {
   const directory = temporaryRoot(t);
   const temporary = join(directory, 'tmp');
-  const cache = join(directory, 'cache/bartizan/tools/vscode/1.0.0');
+  const cache = join(directory, 'cache/bartizan/tools/vscode-server/1.0.0');
   const data = join(directory, 'data/bartizan/tools/vscode');
   mkdirSync(temporary);
-  mkdirSync(cache, { recursive: true });
+  mkdirSync(join(cache, 'bin'), { recursive: true });
   const stopping = join(directory, 'stopping');
   const fixture = readFileSync('tests/fixtures/application.py', 'utf8').replace('import argparse',
     `import signal\nsignal.signal(signal.SIGINT, lambda *_: open(${JSON.stringify(stopping)}, "w").close())\nimport argparse`);
-  writeFileSync(join(cache, 'code'), fixture, { mode: 0o700 });
+  writeFileSync(join(cache, 'product.json'), JSON.stringify({ serverLicense: ['Fixture terms'] }));
+  writeFileSync(join(cache, 'bin/code-server'), fixture, { mode: 0o700 });
   writeFileSync(join(cache, 'release.json'), JSON.stringify({ name: '1.0.0', version: 'a'.repeat(40) }));
   writeFileSync(join(cache, 'complete'), '');
   const source = Buffer.from(program, 'base64');
@@ -174,10 +175,13 @@ test('EOF cleanup finishes despite a later termination signal', { timeout: 15000
   child.stdin.write(Buffer.concat([source, Buffer.from('{"type":"applications.launch","launchId":"cleanup","application":"vscode"}\n')]));
   while (true) {
     const { value, done } = await lines.next();
-    assert.equal(done, false, 'Helper exited before consent');
+    assert.equal(done, false, 'Helper exited before the editor was ready');
     const message = JSON.parse(value!);
     assert.notEqual(message.type, 'applications.ended', JSON.stringify(message));
-    if (message.type === 'applications.consent') break;
+    if (message.type === 'applications.consent') {
+      child.stdin.write(JSON.stringify({ type: 'applications.respond', launchId: 'cleanup', consentId: message.consentId, accepted: true }) + '\n');
+    }
+    if (message.type === 'applications.ready') break;
   }
   applicationPid = Number(readFileSync(join(data, 'server-data/fixture.pid'), 'utf8'));
   const closed = once(child, 'close');
