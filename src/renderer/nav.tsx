@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useRef, type CSSProperties, type DragEvent, type HTMLAttributes, type ReactNode, type SyntheticEvent } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, type CSSProperties, type HTMLAttributes, type ReactNode, type SyntheticEvent } from 'react';
 import { browserSessionName, pageAddress, type BrowserAction, type Connection, type Workspace, type BrowserTab, type TerminalSession, type VncSession } from '../shared';
 import { Icon, IconButton, colorStyle, distinctLabels, moveFocus, keyHint, pageHint, type IconName } from './ui';
 import {
@@ -53,26 +53,7 @@ const actionsStyle = (count: number) => ({ '--actions': count }) as CSSPropertie
 export const LabelTitles = createContext(false);
 export const ConsoleOrdinals = createContext<ReadonlyMap<string, number> | undefined>(undefined);
 const bell = <span className="terminal-bell" aria-hidden="true" />;
-/** The unit being dragged, and the unit marked where it would land with the key it would land before. */
-let dragged: { scope: string; key: string; element: HTMLElement } | undefined;
-let marked: { element: HTMLElement; before?: string } | undefined;
-const dragType = 'application/x-bartizan-order';
-function mark(element?: HTMLElement, after = false, before?: string) {
-  marked?.element.classList.remove('drop-before', 'drop-after');
-  marked = element && { element, before };
-  element?.classList.add(after ? 'drop-after' : 'drop-before');
-}
-// A drop anywhere in the window moves the dragged unit to the marked place.
-document.addEventListener('dragover', (event) => {
-  if (marked && event.dataTransfer?.types.includes(dragType)) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }
-});
-document.addEventListener('drop', (event) => {
-  if (!event.dataTransfer?.types.includes(dragType)) return;
-  event.preventDefault();
-  if (dragged && marked) moveKey(dragged.scope, dragged.key, marked.before);
-  mark();
-});
-/** The focusable items of navigation, all draggable but Home; row buttons belong to the item before them. */
+/** The focusable navigation items. Row actions belong to the item before them. */
 export const navItems = '.nav-item, .connection-titles, .home-button';
 /** Whether the theme's lists run across the window. */
 const horizontal = () => activeManifest().axis === 'horizontal';
@@ -89,20 +70,57 @@ export const menuGroups = (...groups: MenuItem[][]): MenuItem[] =>
  * disconnects.
  */
 type UnitMenu = { actions?: MenuItem[]; closing?: MenuItem[]; connectionId?: string };
-/**
- * Lets a unit of navigation move among the units of its scope by dragging its main button or from its context menu.
- * Nested units see events first; a unit leaves events for other scopes to the unit around it.
- */
-export function orderable(scope: string, key: string, { actions = [], closing = [], connectionId }: UnitMenu = {}) {
-  const place = (event: DragEvent<HTMLElement>) => {
-    const keys = scopeKeys(scope),
-      box = event.currentTarget.getBoundingClientRect();
-    const after = horizontal() ? event.clientX > box.left + box.width / 2 : event.clientY > box.top + box.height / 2;
-    const before = after ? keys[keys.indexOf(key) + 1] : key;
-    return { after, before, unchanged: before === dragged!.key || keys[keys.indexOf(dragged!.key) + 1] === before };
+
+/** The row captures the pointer once it leaves the button, so releasing it moves the row without clicking the button. */
+function startDrag(source: HTMLElement, handle: HTMLElement, pointerId: number, scope: string, key: string) {
+  const listeners = new AbortController();
+  const options = { capture: true, signal: listeners.signal };
+  const selector = `[data-order-scope="${CSS.escape(scope)}"]`;
+  let marked: HTMLElement | undefined, before: string | undefined;
+  const clear = () => {
+    marked?.classList.remove('drop-before', 'drop-after');
+    marked = undefined;
   };
-  const ours = (event: DragEvent<HTMLElement>) =>
-    dragged?.scope === scope && event.dataTransfer.types.includes(dragType);
+  const cancel = () => {
+    listeners.abort();
+    source.classList.remove('dragging');
+    clear();
+  };
+  const move = (event: PointerEvent) => {
+    if (event.pointerId !== pointerId) return;
+    const target = document.elementFromPoint(event.clientX, event.clientY);
+    if (!source.hasPointerCapture(pointerId)) {
+      if (handle.contains(target) || !source.isConnected) return;
+      source.setPointerCapture(pointerId);
+      source.classList.add('dragging');
+    }
+    // Gaps and the rest of the window keep the last marked position.
+    const row = target?.closest<HTMLElement>(selector);
+    if (!row) return;
+    target?.closest('.row, .connection-chip')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const keys = scopeKeys(scope), box = row.getBoundingClientRect();
+    const after = horizontal() ? event.clientX > box.left + box.width / 2 : event.clientY > box.top + box.height / 2;
+    const id = row.dataset.orderKey!;
+    before = after ? keys[keys.indexOf(id) + 1] : id;
+    clear();
+    if (before === key || keys[keys.indexOf(key) + 1] === before) return;
+    marked = row;
+    row.classList.add(after ? 'drop-after' : 'drop-before');
+  };
+  document.addEventListener('pointermove', move, options);
+  document.addEventListener('pointerup', event => {
+    if (event.pointerId !== pointerId) return;
+    if (marked && source.isConnected && document.elementFromPoint(event.clientX, event.clientY)) moveKey(scope, key, before);
+    cancel();
+  }, options);
+  document.addEventListener('pointercancel', event => { if (event.pointerId === pointerId) cancel(); }, options);
+  document.addEventListener('lostpointercapture', event => { if (event.target === source && event.pointerId === pointerId) cancel(); }, options);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') cancel(); }, options);
+  window.addEventListener('blur', cancel, { signal: listeners.signal });
+}
+
+/** A navigation item moves within its own list by dragging its main button or using its context menu. */
+export function orderable(scope: string, key: string, { actions = [], closing = [], connectionId }: UnitMenu = {}) {
   const moveBy = (offset: -1 | 1) => {
     const keys = scopeKeys(scope),
       index = keys.indexOf(key);
@@ -110,27 +128,10 @@ export function orderable(scope: string, key: string, { actions = [], closing = 
   };
   return {
     'data-order-key': key,
-    onDragStart: (event: DragEvent<HTMLElement>) => {
-      if (!handleOf(event)) return;
-      mark();
-      dragged?.element.classList.remove('dragging');
-      dragged = { scope, key, element: event.currentTarget };
-      event.dataTransfer.effectAllowed = 'move';
-      event.dataTransfer.setData(dragType, key);
-      event.currentTarget.classList.add('dragging');
-    },
-    onDragOver: (event: DragEvent<HTMLElement>) => {
-      if (!ours(event)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      event.dataTransfer.dropEffect = 'move';
-      const { after, before, unchanged } = place(event);
-      mark(unchanged ? undefined : event.currentTarget, after, before);
-    },
-    onDragEnd: () => {
-      dragged?.element.classList.remove('dragging');
-      dragged = undefined;
-      mark();
+    'data-order-scope': scope,
+    onPointerDown: (event) => {
+      const handle = handleOf(event);
+      if (handle && event.isPrimary && event.button === 0) startDrag(event.currentTarget, handle, event.pointerId, scope, key);
     },
     onContextMenu: (event: SyntheticEvent<HTMLElement>) => {
       const handle = handleOf(event);
@@ -199,7 +200,6 @@ function Row({
       <button
         type="button"
         className="nav-item"
-        draggable
         data-kind={kind}
         data-id={id}
         aria-current={current}
@@ -788,7 +788,6 @@ export function ConnectionChips({ current }: { current?: string }) {
           >
             <button
               type="button"
-              draggable
               className="connection-titles"
               data-id={id}
               data-tooltip={connection.label}

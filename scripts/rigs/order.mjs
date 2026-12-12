@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { withDirectory, startSshd, sshProfile, launch } from './lib/harness.mjs';
 
 await withDirectory('order', async (directory, cleanup) => {
-  const sshd = await startSshd(directory);
+  // Keep locally installed applications out of the connection menus.
+  const sshd = await startSshd(directory, { config: `SetEnv HOME=${directory} PATH=/usr/bin:/bin` });
   cleanup(sshd.stop);
   const config = join(directory, 'config.yaml');
   await writeFile(config, `version: 1\nsettings:\n  remoteSessionIntegration: false\nprofiles:\n  one:\n    label: One\n${sshProfile(sshd)}  two:\n    label: Two\n${sshProfile(sshd)}`);
@@ -35,7 +36,23 @@ await withDirectory('order', async (directory, cleanup) => {
   const two = await api('connect', { profileId: 'two' });
   await waitState(s => s.terminals.length === 2 && s.terminals.every(t => t.status === 'connected'), 'both connections');
   await expect.poll(connectionOrder).toEqual([one, two]);
-  await drag(titles(two), titles(one));
+  // A single pointer move sets the line. Escape cancels it, and releasing there moves the connection without opening it.
+  await titles(one).click();
+  const target = await titles(one).boundingBox();
+  for (const cancel of [true, false]) {
+    await titles(two).hover();
+    await page.mouse.down();
+    await page.mouse.move(target.x + 10, target.y + 2);
+    if (cancel) {
+      await expect(group(one)).toHaveClass(/drop-before/);
+      await expect(group(two)).toHaveCSS('cursor', 'grabbing');
+      await page.keyboard.press('Escape');
+    }
+    await page.mouse.up();
+    await expect(page.locator('.dragging, .drop-before, .drop-after')).toHaveCount(0);
+    if (cancel) assert.deepEqual(await connectionOrder(), [one, two]);
+    await expect(titles(one)).toHaveAttribute('aria-current', 'true');
+  }
   await expect.poll(connectionOrder).toEqual([two, one]);
   /** A connected connection's menu, around its Move commands as they are labelled. */
   const connectionMenu = (...moves) => ['New Terminal', 'New Browser', 'New VNC…', '-', 'Visual Studio Code', '-', 'Connection Details', '-', ...moves, '-', 'Disconnect', 'Remove (disabled)'];
@@ -169,14 +186,14 @@ await withDirectory('order', async (directory, cleanup) => {
   await kept();
   console.log('The chosen order survives a page reload, a disconnect and a reconnect.');
 
-  /** Presses on one row and moves over the bottom edge of another, then over `target` at `position`; dragover needs two moves. */
+  /** Marks the bottom edge of a row, then moves to `position` on `target`. */
   const dragPast = async (from, over, target, position) => {
     const edge = { x: 10, y: (await over.boundingBox()).height - 2 };
     await from.hover({ position: { x: 10, y: 5 } });
     await page.mouse.down();
-    for (const y of [edge.y, edge.y - 1]) await over.hover({ position: { x: edge.x, y } });
+    await over.hover({ position: edge });
     await expect(page.locator('.drop-after')).toHaveCount(1);
-    for (const x of [position.x, position.x + 1]) await target.hover({ position: { x, y: position.y }, force: true });
+    await target.hover({ position, force: true });
   };
   const scroll = page.locator('.rail-panel-scroll');
   const { height } = await scroll.boundingBox();

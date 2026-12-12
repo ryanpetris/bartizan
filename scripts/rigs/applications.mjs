@@ -95,6 +95,15 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await rm(hold);
   await waitState(s => s.workspaces.find(w => w.id === first.id)?.application.event.type === 'applications.ready', 'application ready');
   await expect(page.locator('.application-status')).toHaveCount(0);
+  const items = page.locator('.connection-items > li .nav-item');
+  const terminal = page.locator('.nav-item[data-kind="terminal"]');
+  const editorRow = page.locator(`.nav-item[data-id="${applicationTab}"]`);
+  const order = () => items.evaluateAll(rows => rows.map(row => row.dataset.kind));
+  await editorRow.dragTo(terminal, { targetPosition: { x: 10, y: 2 } });
+  await expect.poll(order).toEqual(['tab', 'terminal']);
+  await terminal.dragTo(editorRow, { targetPosition: { x: 10, y: 2 } });
+  await expect.poll(order).toEqual(['terminal', 'tab']);
+  await expect(editorRow).toHaveAttribute('aria-current', 'page');
   // The application navigates itself from then on, and every state it passes through keeps the view with its page.
   await page.evaluate(() => { window.applicationSnapshots.length = 0; });
   const reloading = (await app.state()).workspaces.find(w => w.id === first.id).tabs[0].id;

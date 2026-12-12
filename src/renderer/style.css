@@ -284,6 +284,7 @@ input[type="checkbox"].switch:checked::before { background: var(--on-accent); tr
 
 /* Navigation */
 .dragging { opacity: 0.55; }
+[data-order-key].dragging { cursor: grabbing; }
 .drop-before { box-shadow: 0 -2px var(--accent); }
 .drop-after { box-shadow: 0 2px var(--accent); }
 
