@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { openSettings, closeSettings, showSection } from './lib/settings.mjs';
 import { withDirectory, startSshd, sshProfile, launch, waitFor, chooseOption } from './lib/harness.mjs';
 
+const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6"/></svg>';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8Dwn4EIAAD//wMAKQYC/rUbUjwAAAAASUVORK5CYII=', 'base64');
 
 await withDirectory('browsing', async (directory, cleanup) => {
@@ -18,6 +19,8 @@ await withDirectory('browsing', async (directory, cleanup) => {
       finishNavigation = () => { response.setHeader('Content-Type', 'text/html'); response.end('<title>Slow page</title>'); };
       return;
     }
+    if (request.url === '/invalid.png') { response.setHeader('Content-Type', 'image/png'); response.end('invalid'); return; }
+    if (request.url === '/icon.svg') { response.setHeader('Content-Type', 'image/svg+xml; charset=utf-8'); response.end(svg); return; }
     if (request.url === '/icon.png') { response.setHeader('Content-Type', 'image/png'); response.end(png); return; }
     if (request.url === '/large.png') { response.setHeader('Content-Type', 'image/png'); response.end(Buffer.concat([png, Buffer.alloc(70 * 1024)])); return; }
     if (request.url === '/file') {
@@ -128,6 +131,11 @@ await withDirectory('browsing', async (directory, cleanup) => {
   await expect(row.locator('img.favicon')).toHaveAttribute('src', `data:image/png;base64,${png.toString('base64')}`);
   await expect(page.locator('.titlebar-marker img.favicon')).toHaveAttribute('src', `data:image/png;base64,${png.toString('base64')}`);
   assert.equal(requests.find(request => request.url === '/icon.png' && request.cookie.includes('fixture=1')) !== undefined, true, 'the icon request carries the session cookie');
+  await application.evaluate(({ webContents }, origin) => {
+    const contents = webContents.getAllWebContents().find(view => view.getURL() === origin + '/');
+    contents.emit('page-favicon-updated', {}, ['/invalid.png', '/icon.svg', '/icon.png'].map(path => origin + path));
+  }, origin);
+  await expect(row.locator('img.favicon')).toHaveAttribute('src', 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64'));
   await api('browser', session, 'navigate', tab, `${origin}/large`);
   await waitState(s => tabOf(s).title === 'Fixture /large' && !tabOf(s).loading, 'large icon page');
   await waitFor(() => requests.some(request => request.url === '/large.png'), 'large icon request');

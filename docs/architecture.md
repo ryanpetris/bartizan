@@ -100,7 +100,7 @@ A page's popup is created by Chromium and adopted as a tab of the page's session
 
 Browser shortcuts come in two kinds. The application takes its own, such as the address field's and those that manage tabs, from a page's input before the page sees the key. The rest, such as find, reload, back and forward, are accelerators of a hidden application menu, which receive a key only after the page, or the application's own page, has left it alone. An application's page keeps both kinds.
 
-The main process fetches a tab's icon through the tab's session, so the request takes the same route as the page, and passes it to the renderer as a size-limited data URL. The renderer never loads a remote image. A tab's developer tools open in a second view docked beside the page. That view uses the tab's session too, so requests the tools make also pass through SSH.
+The main process fetches candidate favicons in order through the tab's session so requests take the same route as the page. It decodes them with Chromium within the size limit and passes the icon to the renderer as a data URL. The renderer never loads a remote image. A tab's developer tools open in a second view docked beside the page. That view uses the tab's session too, so requests the tools make also pass through SSH.
 
 Closing a session cancels downloads and authentication prompts, closes its views and relay, and clears authentication, storage and cache data. Certificate approvals belong to the live session and are also cleared when the connection ends.
 

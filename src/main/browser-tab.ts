@@ -1,13 +1,13 @@
 import { WebContentsView, app, dialog, shell, type BrowserWindow, type WebContents } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
+import { MIMEType } from 'node:util';
 import { join } from 'node:path';
 import { browserShortcut, namedByAddress, pageAddress, stepZoom, systemLink, untitledName, type BrowserTab, type Bounds } from '../shared';
 import type { BrowserSession } from './browser-session';
 import { linkURL, webAddress } from './link-menu';
 
 const faviconLimit = 64 * 1024;
-const faviconTypes = new Set(['image/png', 'image/x-icon', 'image/vnd.microsoft.icon', 'image/jpeg', 'image/gif', 'image/webp']);
 const fileName = (title: string) => title.replace(/[\x00-\x1f\x7f/\\:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || 'page';
 /** Failures of a page's load that mean its session had lost its route through SSH. */
 const tunnelFailures = /^ERR_(INTERNET_DISCONNECTED|PROXY_CONNECTION_FAILED|SOCKS_CONNECTION_FAILED)$/;
@@ -329,21 +329,34 @@ export class BrowserTabController {
   }
   /** Fetches a page's icon through its session, so the request takes the same route as the page, and keeps it only if it is a small image. */
   private async loadFavicon(icons: string[]) {
-    const entry = this.owner, view = this.view, tabId = this.info.id;
+    const entry = this.owner, view = this.view;
     const request = ++this.faviconRequest;
-    const address = icons.find(icon => /^https?:\/\//i.test(icon) && icon.length <= 8192);
+    const current = () => this.faviconRequest === request && !this.closed && !view.webContents.isDestroyed();
     let data: string | undefined;
-    if (address) try {
-      const response = await entry.session.fetch(address, { signal: AbortSignal.timeout(15000) });
-      const type = response.headers.get('content-type')?.split(';')[0]!.trim().toLowerCase() ?? '';
-      if (response.ok && faviconTypes.has(type) && Number(response.headers.get('content-length') ?? 0) <= faviconLimit) {
+    for (const address of icons) {
+      if (!current()) return;
+      if (!/^https?:\/\//i.test(address) || address.length > 8192) continue;
+      try {
+        const response = await entry.session.fetch(address, { signal: AbortSignal.timeout(15000) });
+        if (!response.ok || Number(response.headers.get('content-length')) > faviconLimit) {
+          void response.body?.cancel().catch(() => {});
+          continue;
+        }
         const chunks: Uint8Array[] = [];
         let size = 0;
         for await (const chunk of response.body ?? []) { size += chunk.length; if (size > faviconLimit) break; chunks.push(chunk); }
-        if (size && size <= faviconLimit) data = `data:${type};base64,${Buffer.concat(chunks).toString('base64')}`;
-      } else void response.body?.cancel().catch(() => {});
-    } catch { /* A page whose icon cannot be fetched has none. */ }
-    if (this.faviconRequest !== request || this.closed || view.webContents.isDestroyed()) return;
+        if (!size || size > faviconLimit || !current()) continue;
+        const type = new MIMEType(response.headers.get('content-type') ?? 'application/octet-stream');
+        const candidate = 'data:' + type.essence + ';base64,' + Buffer.concat(chunks).toString('base64');
+        // Chromium decodes the bytes as an image in the application window, including SVG in image mode.
+        await entry.window.webContents.executeJavaScript(
+          '(async () => { const icon = new Image(); icon.src = ' + JSON.stringify(candidate) + '; await icon.decode(); })()',
+        );
+        data = candidate;
+        break;
+      } catch { /* Try the next candidate after a fetch or decode failure. */ }
+    }
+    if (!current()) return;
     let origin = ''; try { origin = new URL(view.webContents.getURL()).origin; } catch {}
     this.setFavicon(data ? { data, origin } : undefined);
   }
