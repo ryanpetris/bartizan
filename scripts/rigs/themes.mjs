@@ -172,8 +172,11 @@ await withDirectory('themes', async (directory, cleanup) => {
   for (const [iteration, id] of [...themeIds, 'rail'].entries()) {
     const theme = themes[id];
     const chip = page.locator(`.connection-chip[data-id="${connection}"] .connection-titles`);
-    await chip.click();
-    await page.locator(`[data-kind="terminal"][data-id="${terminal}"]`).click();
+    const showTerminal = async () => {
+      await chip.click();
+      await page.locator(`[data-kind="terminal"][data-id="${terminal}"]`).click();
+    };
+    await showTerminal();
     await expect(page.locator('.terminal-surface:not([hidden]) .xterm-screen')).toBeVisible();
     const keptSelectors = ['main.main', '.terminal-view', '.browser-view', '.terminal-surface:not([hidden]) .xterm-screen'];
     for (const selector of keptSelectors) await page.locator(selector).evaluate(node => { node.rigKept = true; });
@@ -300,9 +303,15 @@ await withDirectory('themes', async (directory, cleanup) => {
       await expect(surface.locator('[data-sonner-toast]').filter({ hasText: message })).toBeVisible();
       await home.click();
       await expect(toast).toBeVisible();
-      await expect.poll(async () => (await box(toast)).y > (await box(card)).bottom).toBe(true);
-      await toast.getByRole('button', { name: 'Dismiss' }).click();
+      const below = control => expect.poll(async () => (await box(toast)).y > (await box(control)).bottom).toBe(true);
+      await below(card);
       await card.locator('.home-card-head').click();
+      await page.locator('.nav-item[data-kind="remote"]').click();
+      await below(page.locator('.remote-sessions .page-toolbar'));
+      await add.click();
+      await below(connect.locator('.page-toolbar'));
+      await toast.getByRole('button', { name: 'Dismiss' }).click();
+      await showTerminal();
     }
 
     // Every command is on show inside the window and clear of the native window controls.
@@ -622,6 +631,7 @@ await withDirectory('themes', async (directory, cleanup) => {
       await page.waitForFunction(id => document.documentElement.dataset.theme === id, id);
       await page.waitForFunction(() => window.rigPaintedThemes.length > 2);
       assert.deepEqual(await page.evaluate(() => [...new Set(window.rigPaintedThemes)]), [id], `${id}: reload paints only the configured theme`);
+      await showTerminal();
     }
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     for (const owner of application.windows()) {

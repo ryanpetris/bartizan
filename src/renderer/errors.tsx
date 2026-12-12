@@ -202,7 +202,8 @@ function ToastSurface() {
 /** Keep notifications over the view clear of the Home actions and the terminal search bar. */
 export function Toasts({ finding }: { finding: boolean }) {
   const placement = toastPlacement();
-  const position = !store.selection ? 'bottom-left' : finding ? 'bottom-right' : 'top-right';
+  const kind = store.selection?.kind;
+  const position = !kind || kind === 'connect' || kind === 'remote' ? 'bottom-left' : finding ? 'bottom-right' : 'top-right';
   const overlay = placement.overlay && position === 'top-right' && store.state.capabilities.embeddedBrowser;
   useLayoutEffect(() => {
     if (obscured()) {
