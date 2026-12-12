@@ -386,7 +386,7 @@
 
 /* Errors: toasts at the panel's foot, and their shadows, end inside the panel, short of the view. */
 :root[data-theme="rail"] .error-toaster[data-sonner-toaster] { --border-radius: 12px; }
-:root[data-theme="rail"] .error-toaster[data-sonner-toaster][data-y-position="bottom"] { left: calc(var(--rail-width) + 9px); width: var(--width); clip-path: inset(-100vh -9px -12px calc(-1 * (var(--rail-width) + 9px))); }
+:root[data-theme="rail"] .error-toaster[data-sonner-toaster]:not(.view-toaster)[data-x-position="left"] { left: calc(var(--rail-width) + 9px); width: var(--width); clip-path: inset(-100vh -9px -12px calc(-1 * (var(--rail-width) + 9px))); }
 :root[data-theme="rail"] .error-toaster [data-sonner-toast] { box-shadow: var(--toast-shadow); }
 /* The mark stands beside the title, and the message is set small enough for a host name to stay whole in the panel's width. */
 :root[data-theme="rail"] .error-toaster [data-sonner-toast][data-styled="true"] { align-items: flex-start; gap: 8px; padding: 12px 14px 13px 12px; }

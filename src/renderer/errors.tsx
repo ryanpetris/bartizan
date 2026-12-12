@@ -22,13 +22,8 @@ export const hasOtherError = (connectionId: string) => log.current.some((entry) 
 type Shown = { key: string; entry: ErrorEntry };
 let shown: Shown[] = [];
 const pending = new Map<number, ErrorEntry>();
-const toastPlacement = () => {
-  const placement = store.fullscreen === 'content' ? { overlay: true as const } : activeTheme().toasts?.() ?? activeManifest().toasts;
-  return placement.overlay && !store.state.capabilities.embeddedBrowser
-    ? { overlay: false as const, position: 'top-right' as const, offset: { top: toastInset, right: toastInset }, width: `${toastWidth}px` }
-    : placement;
-};
-const obscured = () => toastPlacement().overlay && dialogOpen();
+const toastPlacement = () => store.fullscreen === 'content' ? { overlay: true as const } : activeTheme().toasts?.() ?? activeManifest().toasts;
+const obscured = () => store.state.capabilities.embeddedBrowser && toastPlacement().overlay && dialogOpen();
 function defer(entry: ErrorEntry) {
   pending.delete(entry.id);
   pending.set(entry.id, entry);
@@ -204,13 +199,11 @@ function ToastSurface() {
     </div>
   );
 }
-/**
- * Error notifications, where the theme puts them: inside the application page beside a corner that no page view
- * covers, or in an overlay over the top right corner of the view, or of the page in a browser session, from where
- * they grow downwards. Alt+T is left to terminal sessions.
- */
-export function Toasts() {
+/** Keep notifications over the view clear of the Home actions and the terminal search bar. */
+export function Toasts({ finding }: { finding: boolean }) {
   const placement = toastPlacement();
+  const position = !store.selection ? 'bottom-left' : finding ? 'bottom-right' : 'top-right';
+  const overlay = placement.overlay && position === 'top-right' && store.state.capabilities.embeddedBrowser;
   useLayoutEffect(() => {
     if (obscured()) {
       for (const item of shown) { defer(item.entry); hide(item); }
@@ -225,8 +218,8 @@ export function Toasts() {
   // changed is let go before the new toaster mounts.
   useLayoutEffect(() => {
     for (const { id } of toast.getToasts()) if (!shown.some((item) => item.key === id)) toast.dismiss(id);
-  }, [placement.overlay]);
-  if (placement.overlay)
+  }, [overlay]);
+  if (overlay)
     return (
       <Overlay
         name="toasts"
@@ -240,19 +233,20 @@ export function Toasts() {
         <ToastSurface />
       </Overlay>
     );
+  const offset = placement.overlay ? toastInset : placement.offset;
   return (
     <ErrorToaster
-      className="error-toaster"
-      position={placement.position}
+      className={placement.overlay ? 'error-toaster view-toaster' : 'error-toaster'}
+      position={placement.overlay ? position : placement.position}
       theme="system"
       duration={6000}
       visibleToasts={visible}
       closeButton
       hotkey={[]}
       customAriaLabel="Notifications"
-      offset={placement.offset}
-      mobileOffset={placement.offset}
-      style={{ '--width': placement.width } as CSSProperties}
+      offset={offset}
+      mobileOffset={offset}
+      style={{ '--width': placement.overlay ? `${toastWidth}px` : placement.width } as CSSProperties}
       toastOptions={{ closeButtonAriaLabel: 'Dismiss' }}
     />
   );

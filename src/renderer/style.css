@@ -361,7 +361,7 @@ input[type="checkbox"].switch:checked::before { background: var(--on-accent); tr
 .tag { max-width: 100%; height: 16px; padding: 0 5px; overflow: hidden; border-radius: var(--radius-sm); background: var(--chip-bg); color: var(--text-muted); font-size: 11px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Main */
-.main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-main); }
+.main { position: relative; overflow: clip; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-main); }
 .view { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 
 .terminal-frame { display: flex; flex: 1; flex-direction: column; min-height: 0; }
@@ -545,7 +545,9 @@ input[type="checkbox"].switch:checked::before { background: var(--on-accent); tr
   --normal-border-hover: var(--border-strong); --normal-text: var(--text-strong); --gray2: var(--control-hover); --gray5: var(--border-strong);
   font-family: var(--font-ui);
 }
-.main .error-toaster[data-sonner-toaster][data-y-position="top"] { position: absolute; left: auto; width: min(var(--width), 100% - 32px); }
+.main .view-toaster[data-sonner-toaster] { position: absolute; width: min(var(--width), 100% - 32px); }
+.main .view-toaster[data-x-position="right"] { left: auto; }
+.main .view-toaster[data-x-position="left"] { right: auto; }
 .main .error-toaster[data-sonner-toaster] [data-sonner-toast] { width: 100%; }
 .error-toast-title { display: block; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .error-toaster [data-sonner-toast] [data-title] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

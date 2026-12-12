@@ -288,6 +288,23 @@ await withDirectory('themes', async (directory, cleanup) => {
     await expect(page.locator('h1#view-title')).toContainText('Fixture');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight), true, `${id} fits the window`);
 
+    if (theme.toasts.overlay) {
+      const message = `Terminal notification in ${id}`;
+      await api('reportError', { source: 'rig', message });
+      const surface = await overlayWith('[data-sonner-toast]');
+      await expect(surface.locator('[data-sonner-toast]').filter({ hasText: message })).toBeVisible();
+      await page.keyboard.press('Control+Shift+f');
+      const toast = page.locator('[data-sonner-toast]').filter({ hasText: message });
+      await expect(toast).toBeVisible();
+      await page.getByRole('button', { name: 'Close Find' }).click();
+      await expect(surface.locator('[data-sonner-toast]').filter({ hasText: message })).toBeVisible();
+      await home.click();
+      await expect(toast).toBeVisible();
+      await expect.poll(async () => (await box(toast)).y > (await box(card)).bottom).toBe(true);
+      await toast.getByRole('button', { name: 'Dismiss' }).click();
+      await card.locator('.home-card-head').click();
+    }
+
     // Every command is on show inside the window and clear of the native window controls.
     const overlay = await page.evaluate(() => { const area = navigator.windowControlsOverlay.getTitlebarAreaRect(); return { left: area.x + area.width, height: area.height, visible: navigator.windowControlsOverlay.visible }; });
     // Terminals and browser sessions open from the connection's Add menu.

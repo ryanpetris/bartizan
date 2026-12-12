@@ -64,7 +64,7 @@ A theme is a layout of the window, chosen in settings. Its [manifest](../src/the
 
 The theme's elements and the view are children of the application root. The document root's `data-theme` attribute names the theme; `data-appearance` selects its light or dark colors in both Electron and web clients. The base stylesheet supplies shared component styles. Each theme uses a `:root[data-theme]` selector to set its design tokens and grid and customize those shared components. The views stay mounted when the theme changes. Navigation, ordering, renaming and the commands of connections, terminals, browser sessions and tabs are [shared](../src/renderer/nav.tsx) by every theme, which arranges them with its styles; a theme brings components of its own only for what it shows differently.
 
-A theme places error notifications inside the application page only beside a corner that no page view covers. Otherwise they are drawn in an overlay over the view. Web clients draw all notifications inside the application page, using the top-right corner for themes that use native overlays in Electron.
+Themes can place notifications in a fixed corner of the application page. Otherwise they appear at the bottom left of Home, at the bottom right during a terminal search, and at the top right of other views. Electron uses a native overlay for the top right. The other placements and all web notifications stay in the page.
 
 ## SSH Transport
 

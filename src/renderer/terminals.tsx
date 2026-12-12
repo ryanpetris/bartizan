@@ -662,6 +662,7 @@ function fitVisible() {
 function visibleEntry() {
   return store.selection?.kind === 'terminal' ? entries.get(store.selection.id) : undefined;
 }
+export const findOpen = () => !!visibleEntry()?.find;
 
 const host = document.createElement('div');
 host.className = 'terminal-host';

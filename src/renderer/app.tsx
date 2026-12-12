@@ -386,7 +386,7 @@ function App() {
           <Connect />
           <NothingOpen />
           {!store.selection && <Home />}
-          <errors.Toasts />
+          <errors.Toasts finding={terminals.findOpen()} />
         </main>
         <Modal>
           <ConnectionForm />

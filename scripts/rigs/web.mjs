@@ -564,7 +564,16 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
       }, theme)).toBe(true);
       await page.locator('.connection-reconnect:visible').click({ trial: true });
     }
+    await page.setViewportSize(desktopSize);
+    await page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea').focus();
+    await page.keyboard.press('Control+Shift+f');
+    await page.getByRole('button', { name: 'Close Find' }).click();
+    await home.click();
+    await page.locator('.home-connect').click({ trial: true });
+    await page.locator('.home-card').getByRole('button', { name: 'Reconnect' }).click({ trial: true });
+    await expect(toast).toBeVisible();
     await toast.getByRole('button', { name: 'Dismiss' }).click();
+    await page.locator('.home-card-head').click();
   }
   await checkTerminalRecovery({
     page, api, state: () => page.evaluate(() => window.rigState), config, sshd,
