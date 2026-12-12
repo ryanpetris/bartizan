@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src/main/remote-helper"))
 from helper import sessions as helper
@@ -23,7 +24,9 @@ def run():
         path = str(sockets / "quoted ' 雪")
         def tmux(*args):
             return subprocess.check_output(["tmux", "-S", path, *args], stderr=subprocess.PIPE)
-        tmux("-f", "/dev/null", "new-session", "-d", "-s", "unicode-雪-🚀", "sleep 300")
+        cwd = root / "working directory 雪\u2028one\ntwo\tthree"
+        cwd.mkdir()
+        tmux("-f", "/dev/null", "new-session", "-d", "-c", str(cwd), "-s", "unicode session 雪", "sleep 300")
         second_path = str(sockets / "other")
         child = None
         try:
@@ -31,14 +34,19 @@ def run():
             before = tmux("list-sessions", "-F", "#{session_attached} #{window_width} #{window_height}")
             os.environ["LC_ALL"] = "C"
             records = helper.tmux(path, "source", [metadata.st_ino], time.monotonic() + 3)
-            assert records[0]["label"] == "unicode-雪-🚀", records
+            assert records[0]["label"] == "unicode session 雪", records
+            assert str(cwd).replace("\n", " ") in records[0]["detail"], records
+            with patch.dict(os.environ, PATH=str(root / "empty"), TMUX=path, TMUX_TMPDIR=directory):
+                assert path not in helper.candidates()[0]
             assert before == tmux("list-sessions", "-F", "#{session_attached} #{window_width} #{window_height}")
             assert path in subprocess.check_output(["sh", "-c", "printf '%s' " + helper.command(path)]).decode()
             # Grouped sessions share one window, so each server needs only one running shell.
             for i in range(100):
                 tmux("new-session", "-d", "-t", "$0", "-s", "group-" + str(i))
-            # The production monitor runs with no tmux/screen/herdr executable on PATH.
-            env = {**os.environ, "TMUX_TMPDIR": directory, "XDG_CONFIG_HOME": directory, "PATH": str(root / "no-executables")}
+            with patch.object(subprocess, "run", wraps=subprocess.run) as query:
+                assert len(helper.tmux(path, "source", [], time.monotonic() + 3)) == 101
+                query.assert_called_once()
+            env = {**os.environ, "TMUX_TMPDIR": directory, "XDG_CONFIG_HOME": directory}
             env.pop("TMUX", None)
             invalid = root / "herdr" / "herdr.sock"
             invalid.parent.mkdir()
@@ -74,9 +82,14 @@ def run():
             first = message()
             assert first["type"] == "sessions.snapshot", first["type"]
             assert any(str(invalid) in error["message"] and "not a socket" in error["message"] for error in first["errors"]), first
-            found = next(s for s in first["sessions"] if s["label"] == "unicode-雪-🚀")
+            found = next(s for s in first["sessions"] if s["label"] == "unicode session 雪")
             assert len({s["key"] for s in first["sessions"] if s["source"] == found["source"]}) == 101
             message("sessions.snapshot")  # Periodic reconciliation without a request.
+            child.stdin.write(b'{"type":"sessions.configure","enabled":false}\n'); child.stdin.flush()
+            assert not message("sessions.snapshot")["sessions"]
+            assert not message("sessions.snapshot")["sessions"]
+            child.stdin.write(b'{"type":"sessions.configure","enabled":true}\n'); child.stdin.flush()
+            assert message("sessions.snapshot")["sessions"]
             tmux("new-window", "-d", "-t", "$0", "sleep 300")
             changed = message(predicate=lambda m: any(s["source"] == found["source"] and s["detail"].startswith("2 windows") for s in listed(m)))
             updated = list(listed(changed))
@@ -164,7 +177,7 @@ def run():
                         break
                     time.sleep(.05)
                 screen_root.rmdir()
-    print("Helper socket checks passed: UTF-8, unchanged attachments, executable-free discovery, updates, snapshots, EOF and Herdr RPC.")
+    print("Helper socket checks passed: UTF-8, unchanged attachments, one query per tmux socket, updates, snapshots, EOF and Herdr RPC.")
 
 
 if __name__ == "__main__":

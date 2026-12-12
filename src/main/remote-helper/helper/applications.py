@@ -174,7 +174,7 @@ class Launch:
                         shutil.copyfileobj(incoming, output)
                     target.chmod(0o700 if mode & 0o111 else 0o600)
 
-    def install(self, cache, fetch_release, executable, release_order=version_key, valid_release=lambda record: True):
+    def install(self, cache, fetch_release, executable, valid_release=lambda record: True):
         launch = self
         launch.progress("checking")
         cache.mkdir(parents=True, exist_ok=True)
@@ -185,15 +185,15 @@ class Launch:
             cached = []
             for directory in cache.iterdir():
                 try:
-                    release_order(directory.name)
+                    version = version_key(directory.name)
                     record = read_json(directory / "release.json")
                     if record and valid_release(record) and record["name"] == directory.name and (directory / "complete").is_file() and os.access(directory / executable, os.X_OK):
-                        cached.append((release_order(directory.name), directory, record))
+                        cached.append((version, directory))
                 except (ValueError, KeyError, TypeError):
                     continue
             if not cached:
                 raise ValueError("Could not check for updates and no complete cached application installation is available")
-            _, directory, release = max(cached)
+            _, directory = max(cached)
             self.resources.enter_context(self.lock(cache / ("." + directory.name + ".lock"), shared=True))
             release = read_json(directory / "release.json")
             if not release or not valid_release(release) or not (directory / "complete").is_file():

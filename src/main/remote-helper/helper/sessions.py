@@ -8,17 +8,14 @@ import shlex
 import shutil
 import socket
 import stat
-import struct
+import subprocess
 import sys
 import time
 from .messages import MAX_BYTES, emit, emit_snapshot
 
 
-session_discovery = False
-
 INTERVAL = 2.0
 SNAPSHOT_INTERVAL = 60.0
-HEADER = struct.Struct("=IHHII")
 
 
 def identity(*parts):
@@ -39,65 +36,6 @@ def connect(path, deadline):
         raise
 
 
-def tmux_query(path, args, deadline):
-    """tmux protocol 8 command client, with no terminal or attached session."""
-    with connect(path, deadline) as stream:
-        def send(kind, data=b""):
-            stream.sendall(HEADER.pack(kind, HEADER.size + len(data), 0, 8, os.getpid()) + data)
-
-        def read(size):
-            data = b""
-            while len(data) < size:
-                stream.settimeout(max(0.001, min(0.5, deadline - time.monotonic())))
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("Session scan timed out")
-                chunk = stream.recv(size - len(data))
-                if not chunk:
-                    raise EOFError("tmux closed its socket")
-                data += chunk
-            return data
-
-        send(100, struct.pack("=i", 0x10000))  # CLIENT_UTF8 keeps output independent of the login locale.
-        send(101, b"xterm\0")
-        send(102, b"\0")
-        send(108, b"/\0")
-        send(107, struct.pack("=i", os.getpid()))
-        send(106)
-        send(200, struct.pack("=i", len(args)) + b"".join(a.encode() + b"\0" for a in args))
-        output, errors, streams = bytearray(), bytearray(), {}
-        while True:
-            kind, size, flags, version, _ = HEADER.unpack(read(HEADER.size))
-            if kind == 12:
-                raise ValueError("Unsupported tmux socket protocol: {}".format(version & 255))
-            if size < HEADER.size or size > 16384 or flags:
-                raise ValueError("Invalid tmux socket message")
-            data = read(size - HEADER.size)
-            if kind in (211, 213):
-                width = struct.calcsize("@n")
-                count = struct.unpack("@n", data[:width])[0]
-                if count < 0 or count > len(data) - width:
-                    raise ValueError("Invalid tmux output size")
-                (output if kind == 213 else errors).extend(data[width:width + count])
-            elif kind == 303:
-                number, fd, _ = struct.unpack("=iii", data[:12])
-                streams[number] = fd
-                send(305, struct.pack("=ii", number, 0 if fd in (1, 2) else errno.EBADF))
-            elif kind == 304:
-                fd = streams[struct.unpack("=i", data[:4])[0]]
-                if fd not in (1, 2):
-                    raise ValueError("Unexpected tmux output stream")
-                (output if fd == 1 else errors).extend(data[4:])
-            elif kind == 306:
-                send(308, struct.pack("=ii", struct.unpack("=i", data)[0], 0))
-            elif kind == 203:
-                code = struct.unpack("=i", data[:4])[0] if data else 0
-                if code:
-                    raise ValueError(errors.decode("utf-8", "replace").strip() or "tmux query failed")
-                return output.decode("utf-8", "replace").removesuffix("\n")
-            if len(output) + len(errors) > MAX_BYTES:
-                raise ValueError("tmux output is too large")
-
-
 def command(*args):
     return " ".join(shlex.quote(str(arg)) for arg in args)
 
@@ -107,16 +45,23 @@ def record(source, key, label, group, detail, attached, commands):
 
 
 def tmux(path, source, stamp, deadline):
-    executable = shutil.which("tmux") or "tmux"
-    prefix = [executable, "-u", "-S", path]
-    rows = tmux_query(path, ["list-sessions", "-F", "#{pid} #{session_id} #{session_attached} #{session_windows} #{session_created}"], deadline).splitlines()
+    prefix = ["tmux", "-u", "-S", path]
+    # Keep each session on one line. The path comes last so it can contain tabs.
+    fields = ("#{pid}\t#{session_id}\t#{session_attached}\t#{session_windows}\t#{session_created}"
+              "\t#{session_name}\t#{s/\n/ /:pane_current_path}")
+    result = subprocess.run([*prefix, "list-sessions", "-F", fields], stdin=subprocess.DEVNULL,
+                            capture_output=True, timeout=deadline - time.monotonic())
+    if result.returncode:
+        # A stale socket means its sessions are gone. A live server may have failed just this query.
+        with connect(path, deadline):
+            raise ValueError(result.stderr.decode("utf-8", "replace").strip() or "tmux query failed")
     found = []
-    for row in rows:
-        pid, target, clients, windows, created = row.split()
+    for row in result.stdout.decode("utf-8", "replace").split("\n"):
+        if not row:
+            continue
+        pid, target, clients, windows, created, name, cwd = row.split("\t", 6)
         if not target.startswith("$") or not target[1:].isdecimal():
             raise ValueError("Invalid tmux session identifier")
-        name = tmux_query(path, ["display-message", "-p", "-t", target, "#{session_name}"], deadline)
-        cwd = tmux_query(path, ["display-message", "-p", "-t", target, "#{pane_current_path}"], deadline)
         attach = command(*prefix, "attach-session", "-t", target)
         check = command(*prefix, "display-message", "-p", "-t", target, "#{session_attached}")
         resume = "attached=$({}) || exit; if [ \"$attached\" != 0 ]; then printf '%s\\n' 'Session is attached' >&2; exit 1; fi; exec {}".format(check, attach)
@@ -202,9 +147,10 @@ def candidates():
         except (OSError, ValueError) as error:
             errors.append(dict(message=(path + ": " + str(error))[:1024]))
 
-    directory("tmux", os.path.join(os.environ.get("TMUX_TMPDIR", "/tmp"), "tmux-" + str(os.getuid())))
-    if os.environ.get("TMUX"):
-        add("tmux", os.environ["TMUX"].split(",")[0])
+    if shutil.which("tmux"):
+        directory("tmux", os.path.join(os.environ.get("TMUX_TMPDIR", "/tmp"), "tmux-" + str(os.getuid())))
+        if os.environ.get("TMUX"):
+            add("tmux", os.environ["TMUX"].split(",")[0])
     for root in set(map(os.path.realpath, filter(None, [os.environ.get("SCREENDIR"), "/run/screen/S-" + user, "/var/run/screen/S-" + user, "/tmp/screens/S-" + user, "/tmp/uscreens/S-" + user, os.path.join(home, ".screen")]))):
         directory("screen", os.path.realpath(root))
     config = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(home, ".config")), "herdr")
@@ -216,18 +162,14 @@ def candidates():
 
 
 def monitor(applications):
-    global session_discovery
     known, previous = {}, {}
-    configured = False
+    enabled = None
     next_scan = next_snapshot = 0.0
     pending = bytearray()
     while True:
         now = time.monotonic()
-        if configured and now >= next_scan:
-            paths, errors = candidates() if session_discovery else ({}, [])
-            if not session_discovery:
-                known.clear()
-                previous.clear()
+        if enabled is not None and now >= next_scan:
+            paths, errors = candidates() if enabled else ({}, [])
             known.update(paths)
             full = now >= next_snapshot
             covered, sessions, changes = [], [], []
@@ -275,8 +217,8 @@ def monitor(applications):
                 if index + 1 < len(changes):
                     change["more"] = True
                 emit(change)
-            next_scan = time.monotonic() + INTERVAL
-        if select.select([sys.stdin], [], [], max(0, next_scan - time.monotonic()) if configured else None)[0]:
+            next_scan = time.monotonic() + INTERVAL if enabled else next_snapshot
+        if select.select([sys.stdin], [], [], max(0, next_scan - time.monotonic()) if enabled is not None else None)[0]:
             chunk = os.read(sys.stdin.fileno(), 4096)
             if not chunk:
                 return
@@ -288,8 +230,10 @@ def monitor(applications):
                 if message.get("type", "").startswith("applications."):
                     applications.request(message)
                 elif message.get("type") == "sessions.configure":
-                    session_discovery = message["enabled"]
-                    configured = True
+                    enabled = message["enabled"]
+                    if not enabled:
+                        known.clear()
+                        previous.clear()
                     next_scan = next_snapshot = 0.0
                 elif message.get("type") == "sessions.refresh":
                     next_scan = next_snapshot = 0.0
