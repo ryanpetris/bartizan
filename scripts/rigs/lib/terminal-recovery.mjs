@@ -274,6 +274,27 @@ export async function checkTerminalRecovery({ page, api, state, config, sshd, re
   await expect(retry).toBeVisible();
   await row(first).click();
   await expect(rows).toContainText('RECOVERY_LIVE');
+
+  // Start a search during the SSH handshake and keep typing as the shell connects.
+  await api('disconnect', connection);
+  await shown('Disconnected');
+  const find = page.getByRole('textbox', { name: 'Find in Terminal' });
+  process.kill(sshd.pid, 'SIGSTOP');
+  try {
+    await retry.click();
+    await shown('Connecting…');
+    await expect(textarea).toBeFocused();
+    await page.keyboard.press('Control+Shift+f');
+    await expect(find).toBeFocused();
+    await page.keyboard.type('RECOVERY_');
+  } finally { process.kill(sshd.pid, 'SIGCONT'); }
+  await waitState(s => s.terminals.find(t => t.id === first)?.status === 'connected', 'the shell to connect during a search');
+  await expect(label).toHaveText('');
+  await page.keyboard.type('LIVE');
+  await expect(find).toHaveValue('RECOVERY_LIVE');
+  await page.keyboard.press('Escape');
+  await expect(textarea).toBeFocused();
+
   await fullscreen();
   await api('closeTerminal', first);
   await expect(row(exited)).toHaveAttribute('aria-current', 'page');

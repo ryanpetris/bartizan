@@ -163,13 +163,14 @@ function applyState(state: State) {
       (selection?.kind === 'terminal' || selection?.kind === 'vnc' || selection?.kind === 'browser');
     if (disconnected || shellEnded || lastTabClosed) void run('window', api.setFullscreen(false));
   }
-  // The selected terminal takes the focus whenever it connects, unless another view is selected before it can.
+  // Keep an active search in control of the keyboard when the shell connects.
   const shownTerminal = store.selection?.kind === 'terminal' ? store.selection.id : undefined;
   if (
     state.terminals.find((t) => t.id === shownTerminal)?.status === 'connected' &&
     earlier.terminals.find((t) => t.id === shownTerminal)?.status !== 'connected'
   )
-    focusView(() => store.selection?.kind === 'terminal' && store.selection.id === shownTerminal &&
+    focusView(() => !document.activeElement?.closest('.find-bar') &&
+      store.selection?.kind === 'terminal' && store.selection.id === shownTerminal &&
       store.state.terminals.find((t) => t.id === shownTerminal)?.status === 'connected');
   if (!loaded && !store.selection) select(startupConnect, false);
   loaded = true;
