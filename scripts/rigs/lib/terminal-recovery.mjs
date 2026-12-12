@@ -93,8 +93,7 @@ export async function checkTerminalRecovery({ page, api, state, config, sshd, re
       await expect(label).toBeInViewport({ ratio: 1 });
       await expect.poll(() => label.evaluate(node => {
         const box = node.getBoundingClientRect();
-        const stack = document.elementsFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-        return stack.find(element => !element.closest('.error-toaster')) === node;
+        return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === node;
       })).toBe(true);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `The header fits ${width}px`);
       assert.ok(await label.evaluate(node => node.scrollWidth <= node.clientWidth), `The status fits ${width}px`);

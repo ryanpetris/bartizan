@@ -548,6 +548,24 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await expect(page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea')).toBeFocused();
   await api('disconnect', connection);
   await page.waitForFunction(() => window.rigState.connections[0].status === 'closed');
+  for (const theme of ['rail', 'tabs', 'console']) {
+    await api('settings', { theme });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    const message = `Disconnected in ${theme}`;
+    await api('reportError', { source: 'rig', message });
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: message });
+    for (const size of [desktopSize, { width: 360, height: 600 }]) {
+      await page.setViewportSize(size);
+      await expect(toast).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => toast.evaluate((node, theme) => {
+        const box = node.getBoundingClientRect();
+        const area = document.querySelector(theme === 'rail' ? '.rail-panel' : '.main').getBoundingClientRect();
+        return box.left >= area.left && box.top >= area.top && box.right <= area.right && box.bottom <= area.bottom;
+      }, theme)).toBe(true);
+      await page.locator('.connection-reconnect:visible').click({ trial: true });
+    }
+    await toast.getByRole('button', { name: 'Dismiss' }).click();
+  }
   await checkTerminalRecovery({
     page, api, state: () => page.evaluate(() => window.rigState), config, sshd,
     sizes: [[desktopSize.width, desktopSize.height], [481, 600], [390, 650], [360, 600]], resize: (width, height) => page.setViewportSize({ width, height }), holdReply: true,

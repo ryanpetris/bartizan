@@ -25,7 +25,7 @@ const pending = new Map<number, ErrorEntry>();
 const toastPlacement = () => {
   const placement = store.fullscreen === 'content' ? { overlay: true as const } : activeTheme().toasts?.() ?? activeManifest().toasts;
   return placement.overlay && !store.state.capabilities.embeddedBrowser
-    ? { overlay: false as const, position: 'top-right' as const, offset: { top: 64, right: 16 }, width: '356px' }
+    ? { overlay: false as const, position: 'top-right' as const, offset: { top: toastInset, right: toastInset }, width: `${toastWidth}px` }
     : placement;
 };
 const obscured = () => toastPlacement().overlay && dialogOpen();
@@ -251,6 +251,7 @@ export function Toasts() {
       hotkey={[]}
       customAriaLabel="Notifications"
       offset={placement.offset}
+      mobileOffset={placement.offset}
       style={{ '--width': placement.width } as CSSProperties}
       toastOptions={{ closeButtonAriaLabel: 'Dismiss' }}
     />

@@ -375,8 +375,8 @@ function App() {
           <Connect />
           <NothingOpen />
           {!store.selection && <Home />}
+          <errors.Toasts />
         </main>
-        <errors.Toasts />
         <Modal>
           <ConnectionForm />
           <Challenges />
