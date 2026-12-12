@@ -69,7 +69,7 @@ await withDirectory('details', async (directory, cleanup) => {
   await expect(tab).toHaveAttribute('aria-current', 'page');
   await expect(details).toBeVisible();
   await api('disconnect', id);
-  await expect(details.locator('.details-status')).toContainText('Closed');
+  await expect(details.locator('.details-status')).toContainText('Disconnected');
   await expect(details.locator('.process-row')).toHaveCount(0);
   await api('reconnect', id);
   await waitState(s => s.connections[0]?.status === 'connected');

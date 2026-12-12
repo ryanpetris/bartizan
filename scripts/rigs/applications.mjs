@@ -198,7 +198,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await expect.poll(() => { try { process.kill(disconnectedPid, 0); return false; } catch { return true; } }).toBe(true);
   await waitState(s => s.workspaces.find(w => w.id === second)?.application.event.type === 'applications.ended', 'disconnected application');
   await page.locator('.nav-item[data-kind="details"]').click();
-  await expect(page.locator('.details-status')).toContainText('Closed');
+  await expect(page.locator('.details-status')).toHaveText('Disconnected');
   await expect(page.locator('.process-status')).toHaveText(['Failed']);
   await expect(page.locator('.process-pid')).toHaveText('');
   await api('reconnect', connection);

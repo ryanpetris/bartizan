@@ -15,8 +15,8 @@ let remoteLog: ErrorLog = { current: [], history: [] };
 let log: ErrorLog = remoteLog;
 /** Graphics and transport problems belong to this page, independently of other backend clients. */
 export const localErrors = new ErrorStore(() => applyLog());
-/** Whether a connection has a current problem. */
-export const hasCurrent = (connectionId: string) => log.current.some((entry) => entry.connectionId === connectionId);
+/** SSH failures already appear on the connection status dot. */
+export const hasOtherError = (connectionId: string) => log.current.some((entry) => entry.connectionId === connectionId && entry.source !== 'ssh');
 
 /** Shown toasts, oldest first. Each showing has its own toast id, so one still leaving never takes a newer one with it. */
 type Shown = { key: string; entry: ErrorEntry };

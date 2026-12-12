@@ -550,7 +550,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await page.waitForFunction(() => window.rigState.connections[0].status === 'closed');
   await checkTerminalRecovery({
     page, api, state: () => page.evaluate(() => window.rigState), config, sshd,
-    sizes: [[desktopSize.width, desktopSize.height], [390, 650], [360, 600]], resize: (width, height) => page.setViewportSize({ width, height }), holdReply: true,
+    sizes: [[desktopSize.width, desktopSize.height], [481, 600], [390, 650], [360, 600]], resize: (width, height) => page.setViewportSize({ width, height }), holdReply: true,
   });
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-appearance', await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));

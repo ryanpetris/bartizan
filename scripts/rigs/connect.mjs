@@ -74,7 +74,9 @@ await withDirectory('connect', async (directory, cleanup) => {
   await waitFor(async () => /fingerprint does not match configured pins/.test(await output(refusedTerminal.id)), 'host key mismatch diagnostic');
   assert.equal(await page.evaluate(() => { window.rigStopWatchingPins(); return window.rigSawPinPrompt; }), false);
   await leaveConnect();
-  await expect(homeView.getByText(/^Failed.*255$/)).toBeVisible();
+  await expect(homeView.getByText(/^Connection failed.*255$/)).toBeVisible();
+  await expect(homeView.locator('.home-card .status-dot')).toHaveCount(1);
+  await expect(homeView.locator('.connection-alert')).toHaveCount(0);
   const reason = homeView.getByText(failedConnection.failure, { exact: true });
   await expect(reason).toBeVisible();
   const textBox = await reason.evaluate(node => {
@@ -421,7 +423,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   await expect(selectedTerminal(opened.id)).toHaveAttribute('aria-current', 'page');
   await api('disconnect', direct.id);
   await leaveConnect();
-  await expect(directCard.getByText('Closed', { exact: true })).toBeVisible();
+  await expect(directCard.getByText('Disconnected', { exact: true })).toBeVisible();
   await directCard.getByRole('button', { name: 'Reconnect', exact: true }).click();
   await waitState(s => s.connections.some(c => c.id === direct.id && c.status === 'connected'), 'connection reconnected from Home');
   await expect(homeView).toBeHidden();

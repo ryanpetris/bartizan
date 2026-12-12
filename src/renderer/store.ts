@@ -243,12 +243,15 @@ export function terminalName(terminal: TerminalSession) {
 }
 /** Each browser session has its own colour. */
 export const sessionColor = ({ color }: Pick<Workspace, 'color'>) => color === undefined ? undefined : `var(--session-${color % 9})`;
-export const statusText = (item: Pick<Connection, 'status' | 'exitCode' | 'failure'>) =>
-  item.status === 'connecting'
-    ? 'Connecting'
-    : item.status === 'connected'
-      ? 'Connected'
-      : `${item.failure ? 'Failed' : 'Closed'}${item.exitCode ? ` · exit ${item.exitCode}` : ''}`;
+export function connectionStatus(connection: Connection) {
+  if (connection.status === 'connecting') return 'Connecting…';
+  if (connection.status === 'connected') return 'Connected';
+  if (!connection.failure) return 'Disconnected';
+  return connection.lost ? 'Connection lost' : 'Connection failed';
+}
+export function statusText(connection: Connection) {
+  return connectionStatus(connection) + (connection.exitCode ? ` · exit ${connection.exitCode}` : '');
+}
 /** Whether a connection or terminal ended with a failure and is still closed. */
 export const failed = (item: Pick<Connection, 'status' | 'failure'>) => item.status === 'closed' && Boolean(item.failure);
 /** Drops numbers and titles of terminals that no longer exist and numbers new terminals in state order. */

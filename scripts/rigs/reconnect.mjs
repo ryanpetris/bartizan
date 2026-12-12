@@ -39,7 +39,7 @@ await withDirectory('reconnect', async (directory, cleanup) => {
   // Disconnect returns once the transport has ended and its final state has been sent.
   await api('disconnect', id);
   assert.equal((await app.state()).connections.find(c => c.id === id).exitCode, undefined);
-  await expect(page.locator(`.connection-chip[data-id="${id}"] .status-dot`)).toHaveAttribute('aria-label', 'Closed');
+  await expect(page.locator(`.connection-chip[data-id="${id}"] .status-dot`)).toHaveAttribute('aria-label', 'Disconnected');
   await page.locator('.connection-reconnect:visible').click();
   const restored = await waitState(s => s.terminals.find(t => t.id === first)?.status === 'connected');
   // The selected terminal resumes with the keyboard focus, so typing reaches its new shell.
@@ -78,12 +78,8 @@ await withDirectory('reconnect', async (directory, cleanup) => {
   // The selected terminal takes the focus when it resumes, even from a control focused while the connection completes.
   const fullscreen = page.getByRole('button', { name: 'Toggle Fullscreen', exact: true });
   await api('disconnect', id);
-  await fullscreen.evaluate(button => document.addEventListener('focusin', function moved(event) {
-    if (!event.target.matches('.nav-item')) return;
-    document.removeEventListener('focusin', moved);
-    button.focus();
-  }));
-  await page.locator('.connection-reconnect:visible').click();
+  await fullscreen.focus();
+  await api('reconnect', id);
   await waitState(s => s.terminals.find(t => t.id === exited)?.status === 'connected');
   await expect(page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea')).toBeFocused();
   // A terminal that resumes out of view leaves the focus alone.
@@ -96,14 +92,17 @@ await withDirectory('reconnect', async (directory, cleanup) => {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await expect(fullscreen).toBeFocused();
   assert.equal((await app.state()).terminals.find(t => t.id === ambiguous).status, 'closed');
-  // A selected terminal that stays closed, and a selected connection page, leave the focus where reconnecting put it.
+  // Reconnect returns focus to a selected terminal, even when its shell stays closed. Pages keep focus in navigation.
   for (const row of [terminal(ambiguous), page.locator(`.nav-item[data-kind="details"][data-id="${id}"]`)]) {
     await row.click();
     await api('disconnect', id);
     await page.locator('.connection-reconnect:visible').click();
     await waitState(s => s.terminals.find(t => t.id === exited)?.status === 'connected');
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await expect(terminal(first)).toBeFocused();
+    const target = (await row.getAttribute('data-kind')) === 'terminal'
+      ? page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea')
+      : terminal(first);
+    await expect(target).toBeFocused();
   }
   console.log('Disconnect closes without an exit code, and reconnect restores interrupted terminals in place; exited and ambiguous terminals require manual retry.');
 
@@ -210,7 +209,7 @@ await withDirectory('reconnect', async (directory, cleanup) => {
   assert.equal((await output(denied.id)).split(refusalText).length - 1, 1);
   await app.chooseConnection(owner);
   await terminal(denied.id).click();
-  await expect(page.locator('.terminal-strip-label')).toHaveText('Terminal failed');
+  await expect(page.locator('.terminal-status-label')).toHaveText('Terminal failed');
   await api('settings', { theme: 'console' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'console');
   const dangerBackground = await terminal(denied.id).evaluate(row => {
@@ -220,7 +219,7 @@ await withDirectory('reconnect', async (directory, cleanup) => {
     probe.remove();
     return background;
   });
-  await expect(terminal(denied.id)).toHaveCSS('background-color', dangerBackground);
+  await expect(terminal(denied.id)).not.toHaveCSS('background-color', dangerBackground);
   await expect(badge).toBeHidden();
   await api('disconnect', owner);
   console.log('A refused SSH shell channel marks the terminal failed. A shell printing the same text and exiting 255 does not.');

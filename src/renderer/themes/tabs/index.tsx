@@ -1,6 +1,6 @@
 import type { Theme } from '..';
 import { groups, currentConnection } from '../../store';
-import { HomeButton, ContextTitle, AppActions, FullscreenButton, NewConnectionButton, viewContext } from '../../chrome';
+import { HomeButton, ContextTitle, TerminalStatus, AppActions, FullscreenButton, NewConnectionButton, viewContext } from '../../chrome';
 import { NavGroup, AddButton, ConnectionChips, ConnectionItems, ConnectionPages, ConnectionTools, ItemsMenuButton } from '../../nav';
 import { ErrorsButton } from '../../errors';
 import { useTerminalAttention } from '../../terminal-attention';
@@ -36,6 +36,7 @@ function Chrome() {
         )}
         <NewConnectionButton />
         <span className="tabs-gap" />
+        <TerminalStatus />
         <ErrorsButton />
         <AppActions />
         {!current && <FullscreenButton />}

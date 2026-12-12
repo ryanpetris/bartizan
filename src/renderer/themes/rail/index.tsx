@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { Theme } from '..';
-import { HomeButton, ContextTitle, ContextActions, AppActions, NewConnectionButton } from '../../chrome';
-import { NavGroup, AddButton, ConnectionChips, ConnectionItems, ConnectionName, ConnectionPages, ConnectionTools, LabelTitles, renamingSession } from '../../nav';
+import { HomeButton, ContextTitle, TerminalStatus, ContextActions, AppActions, NewConnectionButton } from '../../chrome';
+import { NavGroup, AddButton, ConnectionChips, ConnectionItems, ConnectionPages, ConnectionTools, LabelTitles, renamingSession } from '../../nav';
 import { ErrorsButton } from '../../errors';
 import { IconButton } from '../../ui';
 import { groups, currentConnection, render, type Group } from '../../store';
@@ -77,7 +77,7 @@ function Chrome() {
             <header className="rail-panel-head" data-status={connection.status}>
               <div className="rail-panel-title">
                 <IconButton icon="sidebar" label={thin ? 'Expand Sidebar' : 'Collapse Sidebar'} className="rail-panel-toggle" onClick={toggleThin} />
-                <ConnectionName connection={connection} />
+                <span className="connection-name"><span className="connection-label">{connection.label}</span></span>
                 <AddButton connection={connection} />
                 <ConnectionTools connection={connection} />
               </div>
@@ -95,7 +95,8 @@ function Chrome() {
         <div className="rail-topbar-context">
           <ContextTitle />
         </div>
-        <ContextActions />
+        <TerminalStatus />
+        <ContextActions collapsed={current && narrow(current)} />
       </header>
     </>
   );

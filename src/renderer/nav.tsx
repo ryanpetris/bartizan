@@ -41,7 +41,7 @@ import {
 import { closeVnc, openNewVnc, reconnectVnc, vncStatus } from './vnc';
 import { openMenu, connectionChanges, type MenuItem } from './menu';
 import { faviconOf, dropFavicon } from './tab-state';
-import { hasCurrent } from './errors';
+import { hasOtherError } from './errors';
 import { openDetails } from './details';
 import { Identicon, destinationSeed } from './identicon';
 import { disconnect } from './disconnect';
@@ -254,7 +254,7 @@ function TerminalRow({ terminal }: { terminal: TerminalSession }) {
       onSelect={() => select({ kind: 'terminal', id: terminal.id })}
       onClose={() => closeTerminal(terminal)}
       actions={[
-        reconnectable(terminal) && <IconButton
+        !current && reconnectable(terminal) && <IconButton
           key="reconnect"
           icon="reload"
           label={`Reconnect ${name}`}
@@ -275,21 +275,22 @@ function TerminalRow({ terminal }: { terminal: TerminalSession }) {
 }
 function VncRow({ vnc }: { vnc: VncSession }) {
   const name = vncName(vnc),
-    closed = reconnectable(vnc);
+    closed = reconnectable(vnc),
+    current = store.selection?.kind === 'vnc' && store.selection.id === vnc.id;
   return (
     <Row
       tag="div"
       kind="vnc"
       id={vnc.id}
       label={name}
-      current={store.selection?.kind === 'vnc' && store.selection.id === vnc.id ? 'page' : undefined}
+      current={current ? 'page' : undefined}
       meta={closed ? 'Closed' : ''}
       data-status={vncStatus(vnc)}
       icon={<Icon name="display" />}
       onSelect={() => select({ kind: 'vnc', id: vnc.id })}
       onClose={() => closeVnc(vnc)}
       actions={[
-        closed && <IconButton key="reconnect" icon="reload" label={`Reconnect ${name}`} onClick={() => reconnectVnc(vnc)} />,
+        closed && !current && <IconButton key="reconnect" icon="reload" label={`Reconnect ${name}`} onClick={() => reconnectVnc(vnc)} />,
         <IconButton
           key="close"
           icon="close"
@@ -558,6 +559,7 @@ export function ConnectionTools({ connection }: { connection: Connection }) {
         tooltip="Reconnect"
         responsiveLabel
         className="connection-reconnect"
+        data-focus-group={store.selection?.kind === 'terminal' ? 'reconnect' : undefined}
         hidden={connection.status !== 'closed'}
         onClick={() => void reconnect(id)}
       />
@@ -737,12 +739,12 @@ export function ItemsMenuButton({ group }: { group: Group }) {
   );
 }
 /** A connection's status, label and current problem, as the head of its entry shows them. */
-export function ConnectionName({ connection }: { connection: Group['connection'] }) {
+function ConnectionName({ connection }: { connection: Group['connection'] }) {
   return (
     <span className="connection-name">
       <span className="status-dot" role="img" aria-label={statusText(connection)} data-status={connection.status} data-failed={failed(connection) ? '' : undefined} />
       <span className="connection-label">{connection.label}</span>
-      {hasCurrent(connection.id) && (
+      {hasOtherError(connection.id) && (
         <span className="connection-alert" role="img" aria-label="Error">
           <Icon name="alert" />
         </span>
@@ -769,7 +771,6 @@ export function ConnectionChips({ current }: { current?: string }) {
             data-kind="connection"
             data-id={id}
             data-status={connection.status}
-            data-failed={failed(connection) ? '' : undefined}
             {...orderable('connections', id, {
               connectionId: id,
               actions: menuGroups(

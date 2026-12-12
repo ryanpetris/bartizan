@@ -265,12 +265,11 @@
    with their labels, 8px past the icon. */
 :root[data-theme="rail"] .rail-panel-title { display: flex; align-items: center; gap: 4px; height: var(--chrome-top); padding: 0 10px 0 13px; border-bottom: 1px solid var(--border); user-select: none; app-region: drag; }
 :root[data-theme="rail"] .rail-panel-toggle { margin-right: -2px; }
-:root[data-theme="rail"] .rail-panel-title .connection-name { flex: 1; gap: 8px; }
-:root[data-theme="rail"] .rail-panel-title .status-dot { display: none; }
+:root[data-theme="rail"] .rail-panel-title .connection-name { flex: 1; }
 :root[data-theme="rail"] .rail-panel-title .connection-label { color: var(--text-strong); font-size: 15px; font-weight: 650; line-height: 18px; letter-spacing: -0.01em; }
 :root[data-theme="rail"] .rail-panel-title .icon-button { app-region: no-drag; }
-/* Add stands apart from the commands that end the connection. */
-:root[data-theme="rail"] .rail-panel-title .connection-add:not([hidden]) + .connection-tools:has(> :not([hidden]))::before { content: ""; align-self: center; width: 1px; height: 16px; margin: 0 4px; background: var(--border); }
+:root[data-theme="rail"] .rail-panel-head:not([data-status="connecting"]) .connection-tools::before { content: ""; align-self: center; width: 1px; height: 16px; margin: 0 4px; background: var(--border); }
+:root[data-theme="rail"] .connection-reconnect { order: -1; margin-right: 4px; }
 /* The narrower panel sets the label a size down, which keeps an ordinary one whole beside the connection's commands. */
 @media (max-width: 1040px) { :root[data-theme="rail"] .rail-panel-title .connection-label { font-size: 14px; } }
 :root[data-theme="rail"] .rail-panel-head[data-status="closed"] .connection-label { color: var(--text-muted); }
@@ -333,7 +332,6 @@
 :root[data-theme="rail"] .home-card .tile { background: var(--badge); box-shadow: var(--badge-shadow); color: var(--badge-text); }
 :root[data-theme="rail"] .home-card:not([data-status="closed"]) .tile .identicon { color: oklch(var(--identicon-ink) var(--identicon-hue)); }
 :root[data-theme="rail"] .home-card[data-status="closed"] .tile { color: var(--text-faint); }
-:root[data-theme="rail"] .home-card .tile .status-dot { border-color: var(--bg-main); }
 /* Pages keep the bar's inset, so the heading over a page lines up with what is on it. */
 :root[data-theme="rail"] .page { padding-inline: 16px; }
 :root[data-theme="rail"] .tile { border-radius: 12px; }
@@ -343,6 +341,18 @@
 :root[data-theme="rail"] .rail-topbar {
   display: flex; align-items: center; gap: 12px; min-width: 0; border-bottom: 1px solid var(--border); background: var(--bg-header); user-select: none; app-region: drag;
   padding: 0 max(12px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 6px)) 0 16px;
+}
+/* On a narrow screen the panel controls and terminal status share one row. */
+@media (max-width: 480px) {
+  :root[data-theme="rail"] #app:has(> .rail-topbar .terminal-status-label) .rail-panel:not(.thin) {
+    .rail-panel-title { position: relative; z-index: 1; width: fit-content; padding-right: 0; }
+    .connection-name { display: none; }
+    & ~ .rail-topbar { position: relative; grid-column: 2 / 4; gap: 6px; padding-inline: 116px 6px; }
+    & ~ .rail-topbar .rail-topbar-context { container: terminal-title / inline-size; }
+    @container terminal-title (width < 6ch) {
+      & ~ .rail-topbar .titlebar-titles { clip-path: inset(50%); }
+    }
+  }
 }
 /* A browser session's colour line is the edge between the bar and its toolbar, on the row of the panel's rule. */
 :root[data-theme="rail"] #app:has(> .main > .browser-view:not([hidden])) > .rail-topbar { border-bottom-color: transparent; }

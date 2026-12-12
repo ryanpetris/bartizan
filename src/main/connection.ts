@@ -110,7 +110,7 @@ export class ConnectionController {
     await this.ended;
     if (this.info.status !== 'closed') return;
     const spec = validateConnection(this.configuration.catalog, this.info.profileId, this.spec);
-    Object.assign(this.info, { host: spec.host!, username: spec.username, port: spec.port, status: 'connecting', exitCode: undefined, failure: undefined });
+    Object.assign(this.info, { host: spec.host!, username: spec.username, port: spec.port, status: 'connecting', exitCode: undefined, failure: undefined, lost: undefined });
     this.sshFailure(undefined, this.info.id, this.info.label);
     const initial = initialTerminal && !this.terminals.size ? this.allocateTerminal() : undefined;
     if (initial) initial.reconnectOnConnect = true;
@@ -128,7 +128,7 @@ export class ConnectionController {
       (exitCode, failure) => {
         if (exitCode === undefined) return;
         const connecting = this.info.status === 'connecting';
-        Object.assign(this.info, { status: 'closed', exitCode, failure: failure?.summary });
+        Object.assign(this.info, { status: 'closed', exitCode, failure: failure?.summary, lost: !connecting });
         this.disconnected();
         if (failure) {
           if (connecting) this.failVncReconnects(failure.summary);
@@ -285,7 +285,7 @@ export class ConnectionController {
     this.browsers?.sync();
   }
   async disconnect() {
-    Object.assign(this.info, { status: 'closed', exitCode: undefined, failure: undefined });
+    Object.assign(this.info, { status: 'closed', exitCode: undefined, failure: undefined, lost: undefined });
     this.sshFailure(undefined, this.info.id, this.info.label);
     this.disconnected(); this.changed();
     await this.transport?.stop();

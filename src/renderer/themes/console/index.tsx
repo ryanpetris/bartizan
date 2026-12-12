@@ -1,6 +1,6 @@
 import { useInsertionEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { Theme } from '..';
-import { HomeButton, ContextTitle, ContextActions, AppActions, NewConnectionButton } from '../../chrome';
+import { HomeButton, ContextTitle, TerminalStatus, ContextActions, AppActions, NewConnectionButton } from '../../chrome';
 import { NavGroup, AddButton, ConnectionItems, ConnectionChips, ConnectionPages, ConnectionTools, ItemsMenuButton, itemsMenuRoom, ConsoleOrdinals } from '../../nav';
 import { ErrorsButton } from '../../errors';
 import { hoveredLink } from '../../browser';
@@ -115,6 +115,7 @@ function Chrome() {
         </div>
         <div className="console-context">
           <ContextTitle />
+          <TerminalStatus />
           <ContextActions />
         </div>
       </header>

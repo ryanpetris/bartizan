@@ -5,8 +5,8 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { SearchAddon, type ISearchOptions } from '@xterm/addon-search';
 import { shortcutKey, terminalInputInterrupted, type TerminalSession } from '../shared';
-import { api, store, run, render, connectionOf, dialogOpen, onFocusRequest, setTerminalTitle, terminalName, terminalState, reconnect, reconnectPending, reconnectTerminal, failed, focusView } from './store';
-import { Button, Icon, IconButton } from './ui';
+import { api, store, run, render, connectionOf, dialogOpen, onFocusRequest, setTerminalTitle, terminalName } from './store';
+import { Icon, IconButton } from './ui';
 import { terminalFontFamily, loadFontStyles } from './fonts';
 import { operatorJoiner } from './ligatures';
 import { activeTheme } from './themes';
@@ -666,30 +666,6 @@ function visibleEntry() {
 const host = document.createElement('div');
 host.className = 'terminal-host';
 applyTheme();
-/**
- * The strip over a terminal that is not connected, and how it reconnects: with its connection when that has closed,
- * which starts again only the terminals the connection cut off, or alone on a connection that is up. It does not
- * reconnect while its connection is reconnecting.
- */
-function stripOf(terminal: TerminalSession) {
-  const state = terminalState(terminal),
-    connection = connectionOf(terminal.connectionId);
-  if (state.status === 'connected') return;
-  if (state.status === 'connecting') return { status: state.status, label: 'Connecting', failed: false };
-  if (connection?.status === 'closed')
-    return {
-      status: state.status,
-      label: failed(connection) ? 'Connection failed' : 'Connection closed',
-      failed: failed(connection),
-      retry: reconnectPending(connection.id) ? undefined : () => reconnect(connection.id),
-    };
-  return {
-    status: state.status,
-    label: failed(state) ? 'Terminal failed' : 'Terminal closed',
-    failed: failed(state),
-    retry: connection?.status === 'connected' ? () => reconnectTerminal(terminal) : undefined,
-  };
-}
 let findField: HTMLInputElement | null = null;
 /**
  * The most matches the find bar counts. The search addon tracks one more, from the top of the scrollback, so that a
@@ -800,50 +776,22 @@ function FindBar({ entry }: { entry: Entry | undefined }) {
   );
 }
 
-/**
- * The terminal in view, with a strip above it while it is not connected. The strip stays in the accessibility tree
- * while the terminal is connected, so that its label is announced from the first change; the label is announced as it
- * changes for the same terminal, but not when another terminal comes into view.
- */
 export function Terminals() {
   const ref = useRef<HTMLElement>(null),
-    frame = useRef<HTMLDivElement>(null),
-    announced = useRef<string>(undefined);
+    frame = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     frame.current!.append(host);
     return () => {
       host.remove();
     };
   }, []);
-  const session = current(),
-    strip = session && stripOf(session),
-    retry = strip?.retry,
-    quiet = announced.current !== session?.id;
+  const session = current();
   useLayoutEffect(() => {
     update();
     ref.current!.hidden = !session;
-    announced.current = session?.id;
   });
   return (
     <section ref={ref} className="view terminal-view" aria-labelledby="view-title">
-      <div className="terminal-strip" data-shown={strip ? '' : undefined} data-failed={strip?.failed ? '' : undefined}>
-        {strip && <span className="status-dot" data-status={strip.status} data-failed={strip.failed ? '' : undefined} aria-hidden="true" />}
-        <p className="terminal-strip-label" role="status" aria-live={quiet ? 'off' : 'polite'}>
-          {strip?.label}
-        </p>
-        {retry && (
-          <Button
-            icon="reload"
-            data-tooltip="Reconnect"
-            onClick={() => {
-              retry();
-              focusView();
-            }}
-          >
-            Reconnect
-          </Button>
-        )}
-      </div>
       <FindBar entry={session && entries.get(session.id)} />
       <div ref={frame} className="terminal-frame" />
     </section>

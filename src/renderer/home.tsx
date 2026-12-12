@@ -27,7 +27,7 @@ import { vncStatus } from './vnc';
 import { showSession } from './nav';
 import { openConnection } from './connection-form';
 import { Identicon, destinationSeed } from './identicon';
-import { hasCurrent } from './errors';
+import { hasOtherError } from './errors';
 import { connectionNeedsAttention, terminalBellLabel, terminalNeedsAttention } from './terminal-attention';
 
 const bell = <span className="terminal-bell" aria-hidden="true" />;
@@ -167,13 +167,12 @@ function Card({ group }: { group: Group }) {
     id = connection.id,
     address = endpointParts(connection.host, connection.username, connection.port).text,
     target = connection.label === address ? address : `${connection.label} · ${address}`,
-    lost = failed(connection),
+    failure = failed(connection),
     attention = connectionNeedsAttention(id);
   return (
     <li
       className="home-card"
       data-status={connection.status}
-      data-failed={lost ? '' : undefined}
       onMouseDown={(event) => { press.current = { x: event.clientX, y: event.clientY }; }}
       onClick={(event) => {
         if ((event.target as Element).closest('button')) return;
@@ -193,13 +192,12 @@ function Card({ group }: { group: Group }) {
         >
           <span className="tile" aria-hidden="true">
             <Identicon seed={connection.profileId ?? destinationSeed(connection.host, connection.username)} />
-            <span className="status-dot" data-status={connection.status} data-failed={lost ? '' : undefined} />
           </span>
           <span className="home-card-titles">
             <span className="home-card-name">
               <span className="home-card-label">{connection.label}</span>
               {attention && bell}
-              {hasCurrent(id) && (
+              {hasOtherError(id) && (
                 <span className="connection-alert" role="img" aria-label="Error">
                   <Icon name="alert" />
                 </span>
@@ -208,8 +206,8 @@ function Card({ group }: { group: Group }) {
             <span className="home-card-endpoint mono" data-tooltip={address} data-tooltip-on-parent-focus="">{address}</span>
           </span>
         </button>
-        <span className="home-state" data-failed={lost ? '' : undefined}>
-          <span className="status-dot" data-status={connection.status} data-failed={lost ? '' : undefined} />
+        <span className="home-state">
+          <span className="status-dot" data-status={connection.status} data-failed={failure ? '' : undefined} />
           {statusText(connection)}
         </span>
         {connection.status === 'closed' && (
@@ -218,7 +216,7 @@ function Card({ group }: { group: Group }) {
           </Button>
         )}
       </div>
-      {lost && <p className="home-reason">{connection.failure}</p>}
+      {failure && <p className="home-reason">{connection.failure}</p>}
       <Items group={group} target={target} />
     </li>
   );

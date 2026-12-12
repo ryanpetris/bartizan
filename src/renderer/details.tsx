@@ -65,7 +65,7 @@ function DetailsPage({ connection }: { connection: Connection }) {
       <section aria-labelledby="connection-title">
         <h3 id="connection-title">Connection</h3>
         <dl className="details-list">
-          <div className="details-row"><dt>Status</dt><dd className="details-status" data-failed={failed(connection) ? '' : undefined}><span className="status-dot" data-status={connection.status} data-failed={failed(connection) ? '' : undefined} aria-hidden="true" />{statusText(connection)}</dd></div>
+          <div className="details-row"><dt>Status</dt><dd className="details-status"><span className="status-dot" data-status={connection.status} data-failed={failed(connection) ? '' : undefined} aria-hidden="true" />{statusText(connection)}</dd></div>
           <div className="details-row"><dt>Host</dt><dd className="mono">{endpoint(connection)}</dd></div>
           {info && <InfoRows fields={rows} info={info.status === connection.status ? info : { ...info, duration: undefined, received: undefined, sent: undefined }} />}
         </dl>

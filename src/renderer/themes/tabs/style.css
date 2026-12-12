@@ -173,6 +173,7 @@
 :root[data-theme="tabs"] .tabs-title .icon-button { width: 28px; height: 28px; border: 1px solid transparent; border-radius: 50%; }
 /* Its page in view, New Connection is raised like the current pill beside it. */
 :root[data-theme="tabs"] .tabs-title .icon-button[aria-current="page"] { border-color: var(--border-strong); background: var(--control); box-shadow: var(--raised-shadow); color: var(--text-strong); }
+:root[data-theme="tabs"] .tabs-title .terminal-status { margin-right: 8px; }
 /* The room between the connections and the application's commands, which stays wide enough to take hold of the window by. */
 :root[data-theme="tabs"] .tabs-gap { flex: 1 0 40px; align-self: stretch; }
 /* Connections: a row of pills that scrolls once the room beside it is at its narrowest. */
@@ -190,7 +191,6 @@
 :root[data-theme="tabs"] .connection-chip .connection-label { color: var(--text-muted); font-size: 12.5px; font-weight: 500; }
 :root[data-theme="tabs"] .connection-chip .connection-titles:is(:hover, [aria-current="true"]) .connection-label { color: var(--text-strong); }
 :root[data-theme="tabs"] .connection-chip[data-status="closed"] .connection-titles .connection-label { color: var(--text-faint); }
-:root[data-theme="tabs"] .connection-chip[data-failed] .connection-titles .connection-label { color: var(--danger-text); }
 :root[data-theme="tabs"] .connection-chip:is(.drop-before, .drop-after) { box-shadow: none; }
 :root[data-theme="tabs"] .connection-chip:is(.drop-before, .drop-after)::before { content: ""; position: absolute; top: 6px; bottom: 6px; left: -2px; width: 2px; border-radius: 1px; background: var(--accent); }
 :root[data-theme="tabs"] .connection-chip.drop-after::before { right: -2px; left: auto; }

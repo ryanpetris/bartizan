@@ -218,6 +218,8 @@
   .titlebar-group[hidden] + .titlebar-item { color: var(--text-strong); font-weight: 700; }
   .titlebar-group:not([hidden]) + .titlebar-item::before { content: "▸" / ""; margin: 0 0.75ch; position: relative; top: 1px; color: var(--text-muted); font-size: 15px; line-height: 0; }
   /* The view's commands end the line, as the commands of the lines below end theirs. */
+  .console-context .terminal-status { margin-left: auto; align-self: stretch; }
+  .console-context .terminal-status + .titlebar-actions { margin-left: 0; }
   .titlebar-actions { align-self: stretch; gap: 0; margin-left: auto; padding: 0 2px; border-inline: 1px solid var(--border); }
 
   /* The lines below the view. */
@@ -285,9 +287,7 @@
   /* A closed terminal or VNC tab is faint, and in a muted inverse when it is the current one. */
   .console-windows .nav-item:is([data-kind="terminal"], [data-kind="vnc"])[data-status="closed"] { color: var(--text-faint); }
   .console-windows .nav-item:is([data-kind="terminal"], [data-kind="vnc"])[data-status="closed"] .nav-label { color: inherit; }
-  .console-windows .nav-item[data-kind="terminal"][data-failed] { color: var(--danger-text); }
   .console-windows .nav-item:is([data-kind="terminal"], [data-kind="vnc"])[data-status="closed"][aria-current="page"] { background: var(--text-muted); color: var(--console-inverse); }
-  .console-windows .nav-item[data-kind="terminal"][data-failed][aria-current="page"] { background: var(--danger); color: var(--on-danger); }
   .console-windows .nav-item:is([data-kind="terminal"], [data-kind="vnc"])[data-status="connecting"] .nav-label { animation: pulse 1.2s ease-in-out infinite; }
   /* Buttons side by side stand half a cell apart. */
   .console-windows .row-actions { top: 0; right: 0; bottom: 0; gap: 0.5ch; align-items: stretch; transform: none; color: var(--text-muted); }
@@ -330,7 +330,6 @@
   .connection-chip .connection-label { max-width: calc(24ch + 1px); color: inherit; font-weight: 400; }
   .connection-chip[data-status="closed"] .connection-titles { color: var(--text-faint); }
   .connection-chip[data-status="closed"] .connection-label { color: inherit; }
-  .connection-chip[data-failed] .connection-titles:not([aria-current]) { color: var(--danger-text); }
   .connection-chip .connection-titles[aria-current="true"] { background: var(--accent); color: var(--on-accent); }
   .connection-chip .connection-titles[aria-current="true"] .connection-label { font-weight: 700; }
   .connection-chip .connection-titles[aria-current="true"] .status-dot { background: currentColor; }
@@ -351,9 +350,8 @@
   .console-new .icon-button[aria-current="page"]:focus-visible { outline-color: var(--console-inverse); }
   .console-app { padding-right: 2px; }
   .errors-button { display: inline-flex; align-items: center; justify-content: center; gap: 0.75ch; }
-  .console-status .errors-button:has(> .error-count:not([hidden])) { width: auto; padding: 0 1ch; background: var(--danger); color: var(--on-danger); }
-  .console-status .errors-button:has(> .error-count:not([hidden])):hover { background: var(--danger); color: var(--on-danger); }
-  .error-count { position: static; min-width: 0; height: auto; padding: 0; border-radius: 0; background: transparent; color: inherit; font-size: 12px; font-weight: 700; line-height: inherit; }
+  .console-status .errors-button:has(> .error-count:not([hidden])) { width: auto; padding: 0 1ch; }
+  .error-count { position: static; border-radius: 0; font-weight: 700; }
   /* A command at the end of a line is a word while the window has room for it, and its icon otherwise. */
   @media (min-width: 961px) {
     .console-new > .icon-button { width: auto; padding: 0 1ch; }
@@ -412,7 +410,6 @@
   .home-brand .brand-mark path { fill: none; stroke: var(--accent-text); stroke-width: 1.5px; }
   .home-title { color: var(--accent-text); font-size: 14px; font-weight: 700; line-height: 20px; letter-spacing: 0; text-transform: lowercase; }
   .home-bar .brand-mark { width: 28px; height: 28px; }
-  .home-card .tile .status-dot { border: 0; }
 
   /* Pages: a heading like a section's over results set as lines of a list. */
   .page { padding: 10px var(--console-inset) 0; }

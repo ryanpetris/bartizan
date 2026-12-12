@@ -95,7 +95,7 @@ await withDirectory('vnc', async (directory, cleanup) => {
   };
   const reconnect = async id => {
     await row(id).click();
-    await page.getByRole('button', { name: 'Reconnect VNC', exact: true }).click();
+    await page.locator('.vnc-view').getByRole('button', { name: 'Reconnect', exact: true }).click();
   };
 
   await (await openDialog()).getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -105,7 +105,7 @@ await withDirectory('vnc', async (directory, cleanup) => {
   await credentials('incorrect');
   await closed(first);
   await expect(page.locator('.vnc-view:not([hidden]) .vnc-error')).toContainText(/auth|password/i);
-  await expect(page.getByRole('button', { name: 'Reconnect VNC', exact: true })).toBeVisible();
+  await expect(page.locator('.vnc-view').getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible();
   const failed = await session(first);
   await reconnect(first);
   await credentials(password);

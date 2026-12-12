@@ -212,6 +212,7 @@ await withDirectory('graphics', async (directory, cleanup) => {
   // Switching away from a lost context before its restore timeout drops it so returning starts a fresh renderer.
   await canvas.evaluate(node => node.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
   await expect(page.locator('#error-count')).toHaveText('1');
+  await expect(page.locator('.connection-chip .connection-alert')).toBeVisible();
   await select(second);
   await select(first);
   await expect(canvas).toHaveCount(1);
