@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { withDirectory, startSshd, launch, waitFor } from './lib/harness.mjs';
 import { tabToResults } from './lib/profile-launch.mjs';
 
-const scoped = Object.entries(networkInterfaces()).flatMap(([name, addresses]) => (addresses ?? [])
+const scoped = process.env.BARTIZAN_RIG_SCOPED_IPV6 ?? Object.entries(networkInterfaces()).flatMap(([name, addresses]) => (addresses ?? [])
   .filter(address => address.family === 'IPv6' && address.address.startsWith('fe80:'))
   .map(address => `${address.address}%${name}`))[0];
 

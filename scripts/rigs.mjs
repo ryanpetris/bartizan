@@ -64,7 +64,12 @@ if (flags.has('--docker')) {
       const executable = realpathSync(process.env.BARTIZAN_EXECUTABLE);
       packaged.push('-v', `${dirname(executable)}:/package:ro`, '-e', `BARTIZAN_EXECUTABLE=/package/${basename(executable)}`);
     }
-    const result = spawnSync('docker', ['run', '--rm', '--shm-size=512m', '--security-opt', 'seccomp=unconfined', '--cap-add', 'SYS_ADMIN', ...apparmor, ...environment, ...packaged, image,
+    const network = [], setup = [];
+    if (inside.includes('connect')) {
+      network.push('--cap-add', 'NET_ADMIN');
+      setup.push('sh', '-ec', 'address=fe80::2; ip -6 addr add "$address/64" dev lo nodad; export BARTIZAN_RIG_SCOPED_IPV6="$address%lo"; exec "$@"', 'sh');
+    }
+    const result = spawnSync('docker', ['run', '--rm', '--shm-size=512m', '--security-opt', 'seccomp=unconfined', '--cap-add', 'SYS_ADMIN', ...apparmor, ...network, ...environment, ...packaged, image, ...setup,
       'runuser', '-u', 'node', '--', 'node', 'scripts/rigs.mjs', '--no-build', ...inside], { stdio: 'inherit' });
     if (result.status !== 0) process.exit(1);
   }
