@@ -126,7 +126,7 @@ export async function createBackend(options: BackendOptions) {
   // Each client keeps its latest form draft.
   const drafts = new Map<string, { token: string; draft: Promise<Draft> }>();
   let client = 'desktop';
-  const getDraft = (token: string, owner = client) => {
+  const getDraft = (token: string, owner: string) => {
     const current = drafts.get(owner);
     if (current?.token !== token) throw new Error('Profile draft expired; reopen the profile');
     return current.draft;
@@ -140,23 +140,24 @@ export async function createBackend(options: BackendOptions) {
     return { token: current.token, id, file, spec: redactSpec(spec), tags };
   });
   handle('profile-preview', async (input: unknown) => {
-    const changes = profileChangesSchema.parse(input);
-    const draft = await getDraft(changes.token);
-    const spec = resolveDraft(configuration.catalog, draft, changes);
+    const owner = client;
+    const changes = await profileChangesSchema.parseAsync(input);
+    const draft = await getDraft(changes.token, owner);
+    const spec = await resolveDraft(configuration.catalog, draft, changes);
     return masterArgs(spec, '<application trust store>', '<allocated port>', '<control socket>');
   });
   handle('profile-connect', (input: unknown) => { const owner = client; return serialize(async () => {
-    const changes = profileChangesSchema.parse(input);
+    const changes = await profileChangesSchema.parseAsync(input);
     const draft = await getDraft(changes.token, owner);
     if (draft.id) throw new Error('Save the profile before connecting');
-    return sessions.create(draftSpec(draft, changes));
+    return sessions.create(await draftSpec(draft, changes));
   }); });
   handle('profile-save', (input: unknown) => { const owner = client; return serialize(async () => {
     const { id, connect, ...changes } = await profileSaveSchema.parseAsync(input);
     const draft = await getDraft(changes.token, owner);
     if (draft.id && connect) throw new Error('Save the profile before connecting');
     const prepared = await prepareProfile(configuration.catalog, draft, changes, id);
-    const spec = connect ? resolveSpec(prepared.catalog, prepared.id, {}) : undefined;
+    const spec = connect ? await resolveSpec(prepared.catalog, prepared.id, {}) : undefined;
     saveProfile(draft, prepared);
     publish(prepared.catalog);
     const result: import('../shared').ProfileSaveResult = { profileId: prepared.id };

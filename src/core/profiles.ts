@@ -136,15 +136,15 @@ export function saveProfile(draft: Draft, prepared: Awaited<ReturnType<typeof pr
 }
 
 /** Resolves an unsaved draft as a connection without a profile. */
-export function draftSpec(draft: Draft, changes: Changes): Spec {
+export async function draftSpec(draft: Draft, changes: Changes): Promise<Spec> {
   const document = new Document({ profiles: { draft: draft.profile ?? {} } });
   applyChanges(document, 'draft', changes);
-  const { tags: _tags, ...spec } = profileSchema.parse(document.toJS().profiles.draft);
+  const { tags: _tags, ...spec } = await profileSchema.parseAsync(document.toJS().profiles.draft);
   return locate(spec, draft.file);
 }
 
-export function resolveDraft(catalog: Catalog, draft: Draft, changes: Changes): Spec {
-  return resolvePrepared(catalog, undefined, draftSpec(draft, changes));
+export async function resolveDraft(catalog: Catalog, draft: Draft, changes: Changes): Promise<Spec> {
+  return resolvePrepared(catalog, undefined, await draftSpec(draft, changes));
 }
 
 /** Saves application preferences, leaving the rest of the document in place. */

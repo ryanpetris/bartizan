@@ -65,7 +65,7 @@ export class Sessions {
    * overrides are a host, username and port alone: a live one is returned as it is, and a disconnected one connects again.
    */
   async create(overrides: Spec, profileId?: string, { initialTerminal = true, destination: chosen = false, resolved }: { initialTerminal?: boolean; destination?: boolean; resolved?: Spec } = {}): Promise<string> {
-    if (chosen) overrides = specSchema.parse(overrides);
+    if (chosen) overrides = await specSchema.parseAsync(overrides);
     const direct = chosen && !profileId ? resolvePrepared(this.configuration.catalog, undefined, overrides) : undefined;
     const target = direct && destination(direct);
     const same = profileId || target ? [...this.entries.values()].filter(connection => profileId ? connection.info.profileId === profileId : connection.destination === target) : [];

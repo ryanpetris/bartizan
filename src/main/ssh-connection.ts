@@ -47,14 +47,15 @@ export class SshConnection {
       const temporary = mkdtempSync(join(tmpdir(), 'bartizan-ssh-'));
       this.socket = join(temporary, 'mux');
       this.cleanup = () => { clearInterval(this.probe); this.askpass.unregister(this.id); rmSync(temporary, { recursive: true, force: true }); };
-      const pins = hostKeyPins(this.spec.host_keys), trust = join(this.directory, 'known_hosts');
+      const pins = await hostKeyPins(this.spec.host_keys), trust = join(this.directory, 'known_hosts');
       const helper = pins.length ? join(temporary, 'host-key') : undefined;
       if (helper) writeFileSync(helper, '#!/bin/sh\nexport ELECTRON_RUN_AS_NODE=1\nexec "$BARTIZAN_EXEC" "$BARTIZAN_HOST_KEY_JS" "$@"\n', { mode: 0o700 });
       preflight(this.spec, trust, helper);
       this.port = await unusedPort();
+      const pinData = helper ? JSON.stringify({ pins, types: await plainKeyTypes() }) : undefined;
       const environment = this.askpass.register(this.id, this.spec, process.execPath, this.askpassHelper);
       const child = this.child = spawn('ssh', [...masterArgs(this.spec, trust, this.port, this.socket, helper)], {
-        env: { ...process.env, ...environment, BARTIZAN_HOST_KEY_JS: join(dirname(this.askpassHelper), 'host-key.cjs'), BARTIZAN_HOST_KEY_PINS: helper ? JSON.stringify({ pins, types: plainKeyTypes() }) : undefined, LC_ALL: 'C' }, stdio: ['ignore', 'ignore', 'pipe'],
+        env: { ...process.env, ...environment, BARTIZAN_HOST_KEY_JS: join(dirname(this.askpassHelper), 'host-key.cjs'), BARTIZAN_HOST_KEY_PINS: pinData, LC_ALL: 'C' }, stdio: ['ignore', 'ignore', 'pipe'],
       });
       let stderr = '', exited: number | undefined;
       let established = false;

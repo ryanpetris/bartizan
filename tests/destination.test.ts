@@ -22,9 +22,9 @@ test('destinations share hostname and IP validation with profiles and SSH argume
   try {
     const file = join(directory, 'profiles.yaml');
     writeFileSync(file, 'version: 1\nprofiles:\n  example:\n    host: "[::1]"\n');
-    assert.equal(resolveSpec(await loadCatalog(file), 'example', {}).host, '::1');
+    assert.equal((await resolveSpec(await loadCatalog(file), 'example', {})).host, '::1');
     const catalog = { defaults: {}, profiles: [], file: '', settings: { appearance: 'dark' as const, theme: 'rail' as const, interfaceFont: 'Inter', terminalLigatures: true, terminalWebgl: true, remoteSessionIntegration: true, terminalFont: '', terminalFontSize: 13 } };
-    const spec = resolveSpec(catalog, undefined, parseDestination('user@[fe80::1%eth0]:222'));
+    const spec = await resolveSpec(catalog, undefined, parseDestination('user@[fe80::1%eth0]:222'));
     const args = sshArgs(spec, join(directory, 'trust'));
     assert.deepEqual(args.slice(-2), ['--', 'fe80::1%eth0']);
     assert.equal(args[args.indexOf('-l') + 1], 'user');
@@ -32,9 +32,9 @@ test('destinations share hostname and IP validation with profiles and SSH argume
     assert.match(effective, /^hostname fe80::1%eth0$/m);
     assert.match(effective, /^user user$/m);
     assert.match(effective, /^port 222$/m);
-    assert.equal(resolveSpec({ ...catalog, defaults: { port: 2200 } }, undefined, parseDestination('::1')).port, 2200);
-    assert.equal(resolveSpec({ ...catalog, defaults: { port: 2200 } }, undefined, parseDestination('[::1]:222')).port, 222);
-    assert.equal(resolveSpec(catalog, undefined, { host: '[::1]' }).username, undefined);
+    assert.equal((await resolveSpec({ ...catalog, defaults: { port: 2200 } }, undefined, parseDestination('::1'))).port, 2200);
+    assert.equal((await resolveSpec({ ...catalog, defaults: { port: 2200 } }, undefined, parseDestination('[::1]:222'))).port, 222);
+    assert.equal((await resolveSpec(catalog, undefined, { host: '[::1]' })).username, undefined);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 

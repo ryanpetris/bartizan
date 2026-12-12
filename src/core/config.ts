@@ -45,7 +45,7 @@ export const specSchema = z.strictObject({
     agent: pathValue.optional(),
     password: secretSchema.optional(), passphrase: secretSchema.optional(),
   }).optional(),
-  host_keys: z.strictObject({ policy: z.enum(['ask', 'strict', 'accept-new', 'off']).optional(), fingerprints: z.array(z.string().regex(fingerprintPattern, 'Expected a SHA256 host key fingerprint')).optional(), public_keys: z.array(z.string().refine(value => { try { publicKeyFingerprint(value); return true; } catch { return false; } }, 'Expected a supported plain OpenSSH public key')).optional() }).optional(),
+  host_keys: z.strictObject({ policy: z.enum(['ask', 'strict', 'accept-new', 'off']).optional(), fingerprints: z.array(z.string().regex(fingerprintPattern, 'Expected a SHA256 host key fingerprint')).optional(), public_keys: z.array(z.string().refine(async value => { try { await publicKeyFingerprint(value); return true; } catch { return false; } }, 'Expected a supported plain OpenSSH public key')).optional() }).optional(),
   remote_sessions: z.boolean().optional(),
   terminal: z.strictObject({ webgl: z.boolean().optional(), ligatures: z.boolean().optional(), font: fontSchema.optional(), font_size: fontSizeSchema.optional(), scrollback: z.number().int().min(0).max(100000).optional() }).optional(),
   ssh: sshSchema.optional(),
@@ -110,12 +110,12 @@ export function parseConfiguration(file: string, source = readConfiguration(file
 }
 
 /** Only the file loader can discard invalid settings. Editors validate their changes against the strict schemas. */
-function readValues(file: string, document: Document) {
+async function readValues(file: string, document: Document) {
   const input = document.toJS();
   const ignored = new Set<string>();
   // Zod skips this reserved record key.
   if (input?.profiles && Object.hasOwn(input.profiles, '__proto__')) ignored.add('profiles.__proto__');
-  const result = fileSchema.safeParse(input);
+  const result = await fileSchema.safeParseAsync(input);
   if (!result.success) {
     const lists = new Map<string, { path: PropertyKey[]; indices: Set<number> }>();
     // Copy each edited mapping so that a YAML alias used elsewhere keeps its own settings.
@@ -155,7 +155,7 @@ function readValues(file: string, document: Document) {
       else delete node[key];
     }
   }
-  const config = result.success ? result.data : fileSchema.parse(input);
+  const config = result.success ? result.data : await fileSchema.parseAsync(input);
   const checkOptions = async (path: string, spec?: Spec) => {
     if (!spec?.ssh) return;
     for (const key of await rejectedOptions(spec.ssh)) {
@@ -167,7 +167,7 @@ function readValues(file: string, document: Document) {
 }
 
 export async function readProfile(file: string, document: Document, id: string) {
-  const { config: { profiles }, checkOptions } = readValues(file, document);
+  const { config: { profiles }, checkOptions } = await readValues(file, document);
   const profile = profiles && Object.hasOwn(profiles, id) ? profiles[id] : undefined;
   if (!profile) throw new Error('Profile no longer exists');
   await checkOptions('profiles.' + id, profile);
@@ -176,7 +176,7 @@ export async function readProfile(file: string, document: Document, id: string) 
 
 export async function readCatalog(file: string, document: Document) {
   file = resolve(file);
-  const { config, ignored, checkOptions } = readValues(file, document);
+  const { config, ignored, checkOptions } = await readValues(file, document);
   await checkOptions('defaults', config.defaults);
   for (const [id, profile] of Object.entries(config.profiles ?? {})) await checkOptions('profiles.' + id, profile);
   const warning = ignored.size ? `Ignored configuration entries: ${[...ignored].join(', ')}` : undefined;
@@ -198,8 +198,8 @@ export function connectionSettings(catalog: Catalog, profileId: string | undefin
   const profile = profileId ? catalog.profiles.find(p => p.id === profileId) : undefined;
   return merge(merge(merge(builtins, catalog.defaults), profile?.spec ?? {}), patch);
 }
-export function resolveSpec(catalog: Catalog, profileId: string | undefined, overrides: unknown): Spec {
-  const patch = locate(specSchema.parse(overrides), resolve(process.cwd(), 'overrides.yaml'));
+export async function resolveSpec(catalog: Catalog, profileId: string | undefined, overrides: unknown): Promise<Spec> {
+  const patch = locate(await specSchema.parseAsync(overrides), resolve(process.cwd(), 'overrides.yaml'));
   return resolvePrepared(catalog, profileId, patch);
 }
 /** Drafts and live connections already have validated overrides with absolute paths. */

@@ -1,38 +1,52 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 export const fingerprintPattern = /^SHA256:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]$/;
 
-let plainTypes: string[] | undefined;
+let plainTypes: Promise<string[]> | undefined;
 export function plainKeyTypes() {
-  return plainTypes ??= execFileSync('ssh', ['-Q', 'key-plain'], { encoding: 'utf8' }).trim().split(/\s+/);
+  return plainTypes ??= promisify(execFile)('ssh', ['-Q', 'key-plain'])
+    .then(({ stdout }) => stdout.trim().split(/\s+/))
+    .catch(error => { plainTypes = undefined; throw error; });
 }
 
-const fingerprints = new Map<string, string>();
+const fingerprints = new Map<string, Promise<string>>();
+let pending = Promise.resolve();
+
+function fingerprint(material: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const invalid = () => reject(new Error('Invalid public host key'));
+    const child = execFile('ssh-keygen', ['-l', '-E', 'sha256', '-f', '-'], (error, output) => {
+      const hash = /^\d+ (SHA256:\S+) [^\r\n]+\n?$/.exec(output)?.[1];
+      if (error || !hash || !fingerprintPattern.test(hash)) invalid();
+      else resolve(hash);
+    });
+    child.stdin!.on('error', invalid);
+    child.stdin!.end(`${material}\n`);
+  });
+}
 
 /** Validates one plain OpenSSH public key; comments do not participate in trust. */
-export function publicKeyFingerprint(value: string): string {
+export async function publicKeyFingerprint(value: string): Promise<string> {
   if (value.length > 65536 || /[\x00-\x08\x0a-\x1f\x7f]/.test(value)) throw new Error('Expected a single OpenSSH public host key');
   const match = /^[ \t]*(\S+)[ \t]+([A-Za-z0-9+/]+={0,2})(?:[ \t]+[^\r\n]*)?$/.exec(value);
-  if (!match || !plainKeyTypes().includes(match[1]!)) throw new Error('Expected a supported plain OpenSSH public key');
+  if (!match || !(await plainKeyTypes()).includes(match[1]!)) throw new Error('Expected a supported plain OpenSSH public key');
   const material = `${match[1]} ${match[2]}`;
-  let fingerprint = fingerprints.get(material);
-  if (fingerprint === undefined) {
-    let output: string;
-    try {
-      output = execFileSync('ssh-keygen', ['-l', '-E', 'sha256', '-f', '-'], { input: `${material}\n`, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] });
-    } catch { throw new Error('Invalid public host key'); }
-    fingerprint = /^\d+ (SHA256:\S+) [^\r\n]+\n?$/.exec(output)?.[1];
-    if (!fingerprint || !fingerprintPattern.test(fingerprint)) throw new Error('Invalid public host key');
-    fingerprints.set(material, fingerprint);
-  }
-  return fingerprint;
+  const cached = fingerprints.get(material);
+  if (cached) return cached;
+  // Zod starts all array refinements together. Run one ssh-keygen at a time.
+  const check = pending.then(() => fingerprint(material));
+  fingerprints.set(material, check);
+  pending = check.then(() => {}, () => { fingerprints.delete(material); });
+  return check;
 }
 
-export function hostKeyPins(keys?: { fingerprints?: string[]; public_keys?: string[] }): string[] {
-  return [...new Set([...(keys?.fingerprints ?? []), ...(keys?.public_keys ?? []).map(publicKeyFingerprint)])];
+export async function hostKeyPins(keys?: { fingerprints?: string[]; public_keys?: string[] }): Promise<string[]> {
+  const hashes = await Promise.all((keys?.public_keys ?? []).map(publicKeyFingerprint));
+  return [...new Set([...(keys?.fingerprints ?? []), ...hashes])];
 }
 
-export function pinnedHostKey(pins: string[], args: string[], types = plainKeyTypes()): string {
+export function pinnedHostKey(pins: string[], args: string[], types: string[]): string {
   const [reason, type, encoded, fingerprint] = args;
   if (reason === 'ORDER') return '';
   if (args.length !== 4 || !['HOSTNAME', 'ADDRESS'].includes(reason!)) throw new Error('Invalid host key lookup');

@@ -16,7 +16,7 @@ test('defaults, profile overrides and cleared lists', async () => {
     const c = await loadCatalog(a);
     assert.equal(c.defaults.port, 2222);
     assert.equal(c.defaults.auth?.identity_files?.[0], join(dir, 'key'));
-    const s = resolveSpec(c, 'test', { auth: { identity_files: [] } });
+    const s = await resolveSpec(c, 'test', { auth: { identity_files: [] } });
     assert.equal(s.port, 22);
     assert.deepEqual(s.auth?.identity_files, []);
   } finally { rmSync(dir, { recursive: true }); }
@@ -29,10 +29,10 @@ test('profile tags normalize and stay outside connection settings', async () => 
     const catalog = await loadCatalog(a);
     assert.deepEqual(catalog.profiles.map(p => p.tags), [['Backend', 'Team Blue', '<b>literal</b>'], [], []]);
     assert.equal(Object.hasOwn(catalog.profiles[0].spec, 'tags'), false);
-    const resolved = resolveSpec(catalog, 'tagged', {});
+    const resolved = await resolveSpec(catalog, 'tagged', {});
     assert.equal(Object.hasOwn(resolved, 'tags'), false);
-    assert.deepEqual(sshArgs(resolved, '/tmp/known_hosts'), sshArgs(resolveSpec({ ...catalog, profiles: catalog.profiles.map(p => ({ ...p, tags: [] })) }, 'tagged', {}), '/tmp/known_hosts'));
-    assert.throws(() => resolveSpec(catalog, 'tagged', { tags: ['override'] }));
+    assert.deepEqual(sshArgs(resolved, '/tmp/known_hosts'), sshArgs(await resolveSpec({ ...catalog, profiles: catalog.profiles.map(p => ({ ...p, tags: [] })) }, 'tagged', {}), '/tmp/known_hosts'));
+    await assert.rejects(resolveSpec(catalog, 'tagged', { tags: ['override'] }));
     for (const tags of [[''], ['  '], ['bad\tlabel'], ['bad\nlabel'], ['bad\u0085label'], ['bad\u009blabel'], [42], 'backend']) {
       writeFileSync(a, `version: 1\nprofiles:\n  invalid:\n    tags: ${JSON.stringify(tags)}`);
       assert.match((await loadCatalog(a)).warning!, /tags/);
@@ -85,9 +85,9 @@ test('algorithm lists use OpenSSH syntax and an empty list keeps OpenSSH default
   assert.ok(!args('').some(arg => arg.startsWith('Ciphers=')));
   preflight(merge(builtins, { host: 'example.invalid', ssh: { Ciphers: '-*-cbc' } }), '/tmp/trust');
 });
-test('automatic identity policy constrains selected files and permits agent-only authentication', () => {
+test('automatic identity policy constrains selected files and permits agent-only authentication', async () => {
   const catalog = { defaults: {}, profiles: [], file: '', settings: { appearance: 'dark' as const, theme: 'rail' as const, interfaceFont: 'Inter', terminalLigatures: true, terminalWebgl: true, remoteSessionIntegration: true, terminalFont: '', terminalFontSize: 13 } };
-  const auto = resolveSpec(catalog, undefined, { host: 'example.invalid', username: 'test' });
+  const auto = await resolveSpec(catalog, undefined, { host: 'example.invalid', username: 'test' });
   assert.ok(sshArgs(auto, '/tmp/trust').includes('IdentitiesOnly=no'));
   auto.auth!.identity_files = ['/tmp/selected-key'];
   assert.ok(sshArgs(auto, '/tmp/trust').includes('IdentitiesOnly=yes'));
@@ -256,14 +256,14 @@ profiles:
   assert.equal(catalog.settings.terminalFontSize, 13);
   for (const profile of catalog.profiles.slice(0, 2)) {
     assert.deepEqual(profile.tags, ['one', 'two']);
-    const spec = resolveSpec(catalog, profile.id, {});
+    const spec = await resolveSpec(catalog, profile.id, {});
     assert.equal(spec.port, 2222);
     assert.equal(spec.auth?.identity_files?.length, 1);
     assert.deepEqual(spec.auth?.password, { source: 'prompt' });
     assert.equal(spec.ssh?.Compression, true);
     assert.ok(sshArgs(spec, 'trust').includes('StrictHostKeyChecking=ask'));
   }
-  assert.throws(() => resolveSpec(catalog, 'incomplete', {}), /Host is required/);
+  await assert.rejects(resolveSpec(catalog, 'incomplete', {}), /Host is required/);
   assert.match(catalog.warning!, /profiles.first.host_keys.public_keys.0/);
   assert.match(catalog.warning!, /profiles.second.ssh.Unknown/);
   assert.doesNotMatch(catalog.warning!, /private|secret/);
@@ -282,11 +282,11 @@ profiles:
   clear: {host_keys: {fingerprints: [], public_keys: [unknown]}}
 `);
   for (const id of ['inherit', 'mixed']) {
-    const spec = resolveSpec(catalog, id, {});
+    const spec = await resolveSpec(catalog, id, {});
     assert.deepEqual(spec.host_keys?.fingerprints, [fingerprint]);
     assert.ok(sshArgs(spec, 'trust').includes('UserKnownHostsFile=none'));
   }
-  assert.ok(sshArgs(resolveSpec(catalog, 'clear', {}), 'trust').includes('StrictHostKeyChecking=ask'));
+  assert.ok(sshArgs(await resolveSpec(catalog, 'clear', {}), 'trust').includes('StrictHostKeyChecking=ask'));
 });
 
 test('OpenSSH checks native option values independently of neighboring file errors', async () => {
@@ -298,7 +298,7 @@ profiles:
     host: example.invalid
     ssh: {ConnectTimeout: invalid, ServerAliveCountMax: 3.5, LogLevel: bogus, Ciphers: unknown, MACs: "-*-etm@openssh.com"}
 `);
-  const spec = resolveSpec(catalog, 'test', {});
+  const spec = await resolveSpec(catalog, 'test', {});
   assert.deepEqual(spec.ssh, { ...builtins.ssh, ConnectTimeout: 100000, ServerAliveInterval: '1m30s', ServerAliveCountMax: 1001, LogLevel: 'DEBUG3', MACs: '-*-etm@openssh.com' });
   for (const key of ['ConnectTimeout', 'ServerAliveCountMax', 'LogLevel', 'Ciphers']) assert.ok(catalog.warning?.includes('profiles.test.ssh.' + key));
   preflight(spec, '/dev/null');
