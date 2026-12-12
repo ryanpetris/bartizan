@@ -37,7 +37,7 @@ export async function createBackend(options: BackendOptions) {
   let configError: string | undefined;
   try {
     ensureConfiguration(file);
-    initial = loadCatalog(file);
+    initial = await loadCatalog(file);
   } catch (error) { configError = String(error); }
   const configuration = new Configuration(initial);
   const publicConfig = ({ file, settings, defaults, profiles }: Catalog) => ({
@@ -115,46 +115,47 @@ export async function createBackend(options: BackendOptions) {
   handle('clear-errors', () => errors.clear());
   handle('reload-config', () => serialize(async () => {
     try {
-      publish(loadCatalog(file));
+      publish(await loadCatalog(file));
     } catch (error) { configError = String(error); throw error; }
     finally { changed(); }
   }));
   handle('settings', (patch: unknown) => serialize(async () => {
-    publish(saveSettings(configuration.catalog, patch as Partial<Settings>));
+    publish(await saveSettings(configuration.catalog, patch as Partial<Settings>));
     changed();
   }));
   // Each client keeps its latest form draft.
-  const drafts = new Map<string, { token: string; draft: Draft }>();
+  const drafts = new Map<string, { token: string; draft: Promise<Draft> }>();
   let client = 'desktop';
   const getDraft = (token: string, owner = client) => {
     const current = drafts.get(owner);
     if (current?.token !== token) throw new Error('Profile draft expired; reopen the profile');
     return current.draft;
   };
-  handle('profile-draft', (profileId: unknown) => {
+  handle('profile-draft', async (profileId: unknown) => {
     const id = z.string().min(1).optional().parse(profileId);
-    const draft = profileDraft(configuration.catalog, id);
-    const current = { token: randomUUID(), draft };
+    const current = { token: randomUUID(), draft: profileDraft(configuration.catalog, id) };
     drafts.set(client, current);
+    const draft = await current.draft;
     const { tags = [], ...spec } = draft.profile ?? {};
     return { token: current.token, id, file, spec: redactSpec(spec), tags };
   });
-  handle('profile-preview', (input: unknown) => {
+  handle('profile-preview', async (input: unknown) => {
     const changes = profileChangesSchema.parse(input);
-    const spec = resolveDraft(configuration.catalog, getDraft(changes.token), changes);
+    const draft = await getDraft(changes.token);
+    const spec = resolveDraft(configuration.catalog, draft, changes);
     return masterArgs(spec, '<application trust store>', '<allocated port>', '<control socket>');
   });
   handle('profile-connect', (input: unknown) => { const owner = client; return serialize(async () => {
     const changes = profileChangesSchema.parse(input);
-    const draft = getDraft(changes.token, owner);
+    const draft = await getDraft(changes.token, owner);
     if (draft.id) throw new Error('Save the profile before connecting');
     return sessions.create(draftSpec(draft, changes));
   }); });
   handle('profile-save', (input: unknown) => { const owner = client; return serialize(async () => {
-    const { id, connect, ...changes } = profileSaveSchema.parse(input);
-    const draft = getDraft(changes.token, owner);
+    const { id, connect, ...changes } = await profileSaveSchema.parseAsync(input);
+    const draft = await getDraft(changes.token, owner);
     if (draft.id && connect) throw new Error('Save the profile before connecting');
-    const prepared = prepareProfile(configuration.catalog, draft, changes, id);
+    const prepared = await prepareProfile(configuration.catalog, draft, changes, id);
     const spec = connect ? resolveSpec(prepared.catalog, prepared.id, {}) : undefined;
     saveProfile(draft, prepared);
     publish(prepared.catalog);

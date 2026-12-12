@@ -1,4 +1,5 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { domainToASCII } from 'node:url';
 import { hostKeyPins } from './host-keys';
 import type { Spec } from './config';
@@ -61,20 +62,23 @@ export function preflight(spec: Spec, knownHosts: string, hostKeyHelper?: string
 type Options = NonNullable<Spec['ssh']>;
 const optionChecks = new Map<string, boolean>();
 /** Ask the installed client once for a valid group, isolating individual errors only on failure. */
-export function rejectedOptions(options: Options) {
+export async function rejectedOptions(options: Options) {
   const keys = (Object.keys(options) as (keyof Options)[]).filter(key =>
     key !== 'AddressFamily' && typeof options[key] !== 'boolean' && options[key] !== '');
-  const rejects = (group: typeof keys) => {
+  const rejects = async (group: typeof keys) => {
     const args = group.flatMap(key => ['-o', key + '=' + options[key]]);
     const id = JSON.stringify(args);
     const known = optionChecks.get(id);
     if (known !== undefined) return known;
-    const result = spawnSync('ssh', ['-G', '-F', 'none', ...args, '--', 'example.invalid'], { stdio: 'ignore' });
-    if (result.error) throw result.error;
-    const rejected = result.status !== 0;
+    const child = spawn('ssh', ['-G', '-F', 'none', ...args, '--', 'example.invalid'], { stdio: 'ignore' });
+    const [status] = await once(child, 'close');
+    const rejected = status !== 0;
     optionChecks.set(id, rejected);
     return rejected;
   };
-  if (!keys.length || !rejects(keys)) return [];
-  return keys.length === 1 ? keys : keys.filter(key => rejects([key]));
+  if (!keys.length || !await rejects(keys)) return [];
+  if (keys.length === 1) return keys;
+  const invalid: typeof keys = [];
+  for (const key of keys) if (await rejects([key])) invalid.push(key);
+  return invalid;
 }

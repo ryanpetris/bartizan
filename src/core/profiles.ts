@@ -2,7 +2,7 @@ import { accessSync, constants, lstatSync, realpathSync, statSync } from 'node:f
 import { basename, dirname, resolve } from 'node:path';
 import { Document, isMap, isNode, isScalar, visit } from 'yaml';
 import { z } from 'zod';
-import { readCatalog, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolvePrepared, specSchema, tagsSchema, type Catalog, type Spec } from './config';
+import { readCatalog, readProfile, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolvePrepared, specSchema, tagsSchema, type Catalog, type Spec } from './config';
 import { rejectedOptions } from './ssh';
 import { writeAtomic } from './files';
 import { settings } from '../profile-fields';
@@ -11,8 +11,8 @@ import type { Settings } from '../shared';
 
 const fields = settings.map(([path]) => path);
 export const profileChangesSchema = z.strictObject({ token: z.string().uuid(), values: specSchema, reset: z.array(z.enum(fields)).max(fields.length), tags: tagsSchema.optional() });
-export const profileSaveSchema = profileChangesSchema.extend({ id: profileIdSchema.optional(), connect: z.boolean() }).superRefine(({ values }, ctx) => {
-  for (const key of rejectedOptions(values.ssh ?? {}))
+export const profileSaveSchema = profileChangesSchema.extend({ id: profileIdSchema.optional(), connect: z.boolean() }).superRefine(async ({ values }, ctx) => {
+  for (const key of await rejectedOptions(values.ssh ?? {}))
     ctx.addIssue({ code: 'custom', path: ['values', 'ssh', key], message: 'OpenSSH rejected ' + key });
 });
 type Changes = z.infer<typeof profileChangesSchema>;
@@ -31,15 +31,13 @@ function snapshot(file: string): { source?: string; target: string; mode: number
 }
 
 /** Captures the source document before editing; values remain relative to that source. */
-export function profileDraft(catalog: Catalog, id?: string): Draft {
+export async function profileDraft(catalog: Catalog, id?: string): Promise<Draft> {
   const file = catalog.file;
   if (id && !catalog.profiles.some(profile => profile.id === id)) throw new Error('Unknown profile');
   try {
     const saved = snapshot(file);
     if (!id) return { file, ...saved };
-    const { profiles } = readCatalog(file, parseConfiguration(file, saved.source ?? emptyConfiguration));
-    const profile = profiles && Object.hasOwn(profiles, id) ? profiles[id] : undefined;
-    if (!profile) throw new Error('Profile no longer exists');
+    const profile = await readProfile(file, parseConfiguration(file, saved.source ?? emptyConfiguration), id);
     return { file, id, ...saved, profile };
   } catch (error) {
     if (id) throw error;
@@ -110,7 +108,7 @@ function applyChanges(document: Document, id: string, changes: Changes) {
   if (changes.tags !== undefined) document.setIn([...root, 'tags'], changes.tags);
 }
 
-export function prepareProfile(catalog: Catalog, draft: Draft, changes: Changes, id?: string) {
+export async function prepareProfile(catalog: Catalog, draft: Draft, changes: Changes, id?: string) {
   if (draft.error) throw draft.error;
   const target = id ?? draft.id;
   if (target === undefined) throw new Error('Profile ID is required');
@@ -120,7 +118,7 @@ export function prepareProfile(catalog: Catalog, draft: Draft, changes: Changes,
   if (!draft.id && (catalog.profiles.some(profile => profile.id === target) || document.hasIn(profilePath(document, target)))) throw new Error('Profile ID already exists');
   applyChanges(document, target, changes);
   const source = document.toString({ lineWidth: 0 });
-  const next = readCatalog(catalog.file, document);
+  const next = await readCatalog(catalog.file, document);
   return { id: target, source, catalog: next.catalog, profile: next.profiles![target] };
 }
 
@@ -132,7 +130,7 @@ function saveDocument(draft: Draft, source: string) {
   writeAtomic(current.target, source, current.mode);
 }
 
-export function saveProfile(draft: Draft, prepared: ReturnType<typeof prepareProfile>) {
+export function saveProfile(draft: Draft, prepared: Awaited<ReturnType<typeof prepareProfile>>) {
   saveDocument(draft, prepared.source);
   Object.assign(draft, { source: prepared.source, id: prepared.id, profile: prepared.profile });
 }
@@ -150,14 +148,14 @@ export function resolveDraft(catalog: Catalog, draft: Draft, changes: Changes): 
 }
 
 /** Saves application preferences, leaving the rest of the document in place. */
-export function saveSettings(catalog: Catalog, patch: Partial<Settings>): Catalog {
+export async function saveSettings(catalog: Catalog, patch: Partial<Settings>): Promise<Catalog> {
   const draft = { file: catalog.file, ...snapshot(catalog.file) };
   const document = parseConfiguration(draft.file, draft.source ?? emptyConfiguration);
   const changes = Object.entries(settingsSchema.partial().parse(patch));
   if (changes.length) prepareSection(document, 'settings');
   for (const [key, value] of changes) document.setIn(['settings', key], value);
   const source = document.toString({ lineWidth: 0 });
-  const next = readCatalog(catalog.file, document).catalog;
+  const next = (await readCatalog(catalog.file, document)).catalog;
   saveDocument(draft, source);
   return next;
 }

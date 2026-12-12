@@ -36,12 +36,12 @@ test('pinned helper trusts only configured public keys and fails closed', () => 
   } finally { rmSync(directory, { recursive: true }); }
 });
 
-test('pins merge from defaults and override every permissive host trust policy', () => {
+test('pins merge from defaults and override every permissive host trust policy', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-pins-'));
   try {
     const file = join(directory, 'config.yaml');
     writeFileSync(file, `version: 1\ndefaults:\n  host_keys:\n    fingerprints: ["${wrong}"]\nprofiles:\n  example:\n    host: example.invalid\n`);
-    const catalog = loadCatalog(file);
+    const catalog = await loadCatalog(file);
     assert.deepEqual(resolveSpec(catalog, 'example', {}).host_keys?.fingerprints, [wrong]);
     assert.deepEqual(resolveSpec(catalog, 'example', { host_keys: { fingerprints: [] } }).host_keys?.fingerprints, []);
     for (const policy of ['ask', 'strict', 'accept-new', 'off'] as const) {
@@ -58,7 +58,7 @@ test('pins merge from defaults and override every permissive host trust policy',
   } finally { rmSync(directory, { recursive: true }); }
 });
 
-test('public key pins preserve SSH fingerprints across key types and reject malformed keys', () => {
+test('public key pins preserve SSH fingerprints across key types and reject malformed keys', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-public-pins-'));
   try {
     // Security key generation needs a hardware authenticator.
@@ -85,7 +85,7 @@ test('public key pins preserve SSH fingerprints across key types and reject malf
       }
       const config = join(directory, 'config.yaml');
       writeFileSync(config, `version: 1\ndefaults:\n  host_keys:\n    fingerprints: ["${wrong}"]\n    public_keys: ["${publicKey}"]\nprofiles:\n  example:\n    host: example.invalid\n`);
-      const catalog = loadCatalog(config);
+      const catalog = await loadCatalog(config);
       assert.deepEqual(hostKeyPins(resolveSpec(catalog, 'example', {}).host_keys), [wrong, fingerprint]);
       assert.deepEqual(hostKeyPins(resolveSpec(catalog, 'example', { host_keys: { fingerprints: [] } }).host_keys), [fingerprint]);
       assert.deepEqual(hostKeyPins(resolveSpec(catalog, 'example', { host_keys: { public_keys: [] } }).host_keys), [wrong]);
@@ -117,24 +117,24 @@ import { sshArgs } from './src/core/ssh.ts';
 const keys = ${JSON.stringify(keys)};
 const config = ${JSON.stringify(config)};
 const count = () => readFileSync(${JSON.stringify(count)}, 'utf8').length;
-const exercise = () => {
+const exercise = async () => {
   writeFileSync(config, JSON.stringify({ version: 1, defaults: { host_keys: { public_keys: keys.slice(0, 65) } }, profiles: { example: { host: 'example.invalid' } } }));
-  const catalog = loadCatalog(config);
+  const catalog = await loadCatalog(config);
   for (let i = 0; i < 3; i++) {
     const spec = resolveSpec(catalog, 'example', {});
     sshArgs(spec, '/tmp/trust');
     specSchema.parse({ host_keys: { public_keys: keys.slice(0, 65) } });
   }
 };
-exercise();
+await exercise();
 assert.equal(count(), 65);
-exercise();
+await exercise();
 assert.equal(count(), 65);
 keys[0] = keys[65];
-exercise();
+await exercise();
 assert.equal(count(), 66);
 keys[0] = keys[0].split(' ').slice(0, 2).join(' ') + ' edited comment';
-exercise();
+await exercise();
 assert.equal(count(), 66);
 assert.equal(specSchema.safeParse({ host_keys: { public_keys: ['ssh-ed25519 AAAA'] } }).success, false);
 assert.equal(specSchema.safeParse({ host_keys: { public_keys: ['ssh-ed25519 AAAA'] } }).success, false);

@@ -110,8 +110,7 @@ export function parseConfiguration(file: string, source = readConfiguration(file
 }
 
 /** Only the file loader can discard invalid settings. Editors validate their changes against the strict schemas. */
-export function readCatalog(file: string, document: Document) {
-  file = resolve(file);
+function readValues(file: string, document: Document) {
   const input = document.toJS();
   const ignored = new Set<string>();
   // Zod skips this reserved record key.
@@ -157,15 +156,29 @@ export function readCatalog(file: string, document: Document) {
     }
   }
   const config = result.success ? result.data : fileSchema.parse(input);
-  const checkOptions = (path: string, spec?: Spec) => {
+  const checkOptions = async (path: string, spec?: Spec) => {
     if (!spec?.ssh) return;
-    for (const key of rejectedOptions(spec.ssh)) {
+    for (const key of await rejectedOptions(spec.ssh)) {
       ignored.add(path + '.ssh.' + key);
       delete spec.ssh[key];
     }
   };
-  checkOptions('defaults', config.defaults);
-  for (const [id, profile] of Object.entries(config.profiles ?? {})) checkOptions('profiles.' + id, profile);
+  return { config, ignored, checkOptions };
+}
+
+export async function readProfile(file: string, document: Document, id: string) {
+  const { config: { profiles }, checkOptions } = readValues(file, document);
+  const profile = profiles && Object.hasOwn(profiles, id) ? profiles[id] : undefined;
+  if (!profile) throw new Error('Profile no longer exists');
+  await checkOptions('profiles.' + id, profile);
+  return profile;
+}
+
+export async function readCatalog(file: string, document: Document) {
+  file = resolve(file);
+  const { config, ignored, checkOptions } = readValues(file, document);
+  await checkOptions('defaults', config.defaults);
+  for (const [id, profile] of Object.entries(config.profiles ?? {})) await checkOptions('profiles.' + id, profile);
   const warning = ignored.size ? `Ignored configuration entries: ${[...ignored].join(', ')}` : undefined;
 
   const defaults = locate(config.defaults ?? {}, file);
@@ -177,8 +190,8 @@ export function readCatalog(file: string, document: Document) {
   return { catalog, profiles: config.profiles };
 }
 
-export function loadCatalog(file: string, source?: string): Catalog {
-  return readCatalog(file, parseConfiguration(file, source)).catalog;
+export async function loadCatalog(file: string, source?: string): Promise<Catalog> {
+  return (await readCatalog(file, parseConfiguration(file, source))).catalog;
 }
 /** Live controls still follow defaults when their profile is missing or incomplete. */
 export function connectionSettings(catalog: Catalog, profileId: string | undefined, patch: Spec): Spec {
