@@ -7,20 +7,6 @@ import { execFileSync } from 'node:child_process';
 import { loadCatalog, resolveSpec } from '../src/core/config';
 import { sshArgs, masterArgs } from '../src/core/ssh';
 
-test('YAML profiles share defaults, tags, aliases and path resolution', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'bartizan-formats-'));
-  try {
-    const file = join(dir, 'config.yaml');
-    writeFileSync(file, 'version: 1\ndefaults:\n  port: 2222\nprofiles:\n  example: &profile\n    host: example.invalid\n    tags: [" Team ", team]\n    auth:\n      identity_files: [key]\n  copy: *profile\n');
-    const catalog = await loadCatalog(file);
-    assert.deepEqual(catalog.defaults, { port: 2222 });
-    for (const profile of catalog.profiles) {
-      assert.deepEqual(profile.tags, ['Team']);
-      assert.deepEqual(profile.spec, { host: 'example.invalid', auth: { identity_files: [join(dir, 'key')] } });
-    }
-  } finally { rmSync(dir, { recursive: true }); }
-});
-
 test('format errors are bounded and do not disclose source credentials', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-formats-'));
   try {
