@@ -1,5 +1,5 @@
 import { spawn, execFile, type ChildProcess, type ExecFileException } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
@@ -84,7 +84,7 @@ export class SshConnection {
       });
       let probing = false;
       this.probe = setInterval(() => {
-        if (probing || exited !== undefined || this.stopping) return;
+        if (probing || exited !== undefined || this.stopping || !existsSync(this.socket)) return;
         probing = true;
         this.check(error => {
           probing = false;

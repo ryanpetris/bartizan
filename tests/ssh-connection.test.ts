@@ -10,8 +10,15 @@ import { SshConnection } from '../src/main/ssh-connection';
 async function attempt(master: string, act: (connection: SshConnection) => Promise<void> = async () => {}) {
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-ssh-test-'));
   const path = process.env.PATH;
-  const marker = join(directory, 'ready');
-  writeFileSync(join(directory, 'ssh'), `#!/bin/sh\ncase " $* " in *" -G "*) exit 0;; *" -O "*) test -e '${marker}'; exit;; esac\nready() { touch '${marker}'; }\n${master}\n`);
+  writeFileSync(join(directory, 'ssh'), `#!/bin/sh
+case " $* " in
+  *" -G "*) exit 0;;
+  *" -O "*) test -e "$4.ready"; exit;;
+esac
+socket=$4
+ready() { touch "$socket" "$socket.ready"; }
+${master}
+`);
   chmodSync(join(directory, 'ssh'), 0o755);
   process.env.PATH = `${directory}:${path}`;
   const events = { diagnostics: '', failures: [] as { summary: string; diagnostic: string }[], closed: [] as (number | undefined)[], ready: false };
@@ -25,6 +32,16 @@ async function attempt(master: string, act: (connection: SshConnection) => Promi
     return { ...events, exitCode: connection.exitCode };
   } finally { process.env.PATH = path; rmSync(directory, { recursive: true, force: true }); }
 }
+
+test('startup waits for the socket before probing and requires a successful check', async t => {
+  const check = t.mock.method(SshConnection.prototype, 'check');
+  const waiting = await attempt('sleep 0.4; exit 255');
+  assert.equal(check.mock.callCount(), 0);
+  assert.equal(waiting.ready, false);
+  const unavailable = await attempt('touch "$socket"; sleep 0.4; exit 255');
+  assert.ok(check.mock.callCount() > 0);
+  assert.equal(unavailable.ready, false);
+});
 
 test('master error output reaches terminals only until the connection is ready, and a failure reports what followed apart from refused channels', async () => {
   const result = await attempt('echo "Welcome banner" >&2; ready; sleep 1; echo "channel 3: open failed: connect failed" >&2; echo "Connection closed by remote host" >&2; exit 255');
