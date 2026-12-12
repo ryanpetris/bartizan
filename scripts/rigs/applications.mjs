@@ -193,8 +193,12 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   const second = await api('newApplication', connection, 'vscode');
   await waitState(s => s.workspaces.find(w => w.id === second)?.application.event.type === 'applications.ready', 'cached consent');
   assert.notEqual(Number(await readFile(helperPid, 'utf8')), firstHelperPid, 'Application demand starts a helper after an idle crash');
+  await page.locator(`.nav-item[data-kind="tab"][data-workspace="${second}"]`).click();
+  await api('setFullscreen', 'content');
+  await expect(page.locator('html')).toHaveAttribute('data-fullscreen', 'content');
   const disconnectedPid = Number(await readFile(join(data, 'bartizan/tools/vscode/server-data/fixture.pid'), 'utf8'));
   await api('disconnect', connection);
+  await expect(page.locator('html')).toHaveAttribute('data-fullscreen', '');
   await expect.poll(() => { try { process.kill(disconnectedPid, 0); return false; } catch { return true; } }).toBe(true);
   await waitState(s => s.workspaces.find(w => w.id === second)?.application.event.type === 'applications.ended', 'disconnected application');
   await page.locator('.nav-item[data-kind="details"]').click();

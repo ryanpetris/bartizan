@@ -153,6 +153,16 @@ function applyState(state: State) {
     store.selection = next && { kind: next.kind, id: next.id };
     if (next?.tab) activateTab(next.id, next.tab);
   }
+  if (store.fullscreen === 'content' && connection) {
+    const owner = connectionOf(connection);
+    const disconnected = !owner || (owner.status === 'closed' && earlier.connections.find(item => item.id === connection)?.status !== 'closed');
+    const shellEnded = selection?.kind === 'terminal' &&
+      earlier.terminals.find(t => t.id === selection.id)?.status !== 'closed' &&
+      state.terminals.find(t => t.id === selection.id)?.status === 'closed';
+    const lastTabClosed = store.selection?.kind === 'connection' &&
+      (selection?.kind === 'terminal' || selection?.kind === 'vnc' || selection?.kind === 'browser');
+    if (disconnected || shellEnded || lastTabClosed) void run('window', api.setFullscreen(false));
+  }
   // The selected terminal takes the focus whenever it connects, unless another view is selected before it can.
   const shownTerminal = store.selection?.kind === 'terminal' ? store.selection.id : undefined;
   if (

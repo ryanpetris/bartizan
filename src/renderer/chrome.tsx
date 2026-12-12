@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { browserSessionName } from '../shared';
 import { Icon, IconButton, colorStyle, keyHint } from './ui';
-import { api, run, store, select, showConnect, connectionOf, terminalName, activeTab, sessionColor, connectionStatus, statusText, failed, reconnect, reconnectPending, focusView, reconnectTerminal, terminalState, vncName } from './store';
+import { api, run, store, select, showConnect, connectionOf, terminalName, activeTab, sessionColor, connectionStatus, statusText, failed, reconnect, focusView, reconnectTerminal, terminalState, vncName } from './store';
 import { vncStatus } from './vnc';
 import { openSettings } from './settings';
 import { openMenu } from './menu';
@@ -110,22 +109,18 @@ export function TerminalStatus() {
   const disconnected = owner.status === 'closed';
   const label = state.status === 'connected' ? '' : state.status === 'connecting' ? 'Connecting…'
     : disconnected ? connectionStatus(owner) : failed(state) ? 'Terminal failed' : 'Terminal closed';
-  const fullscreen = store.fullscreen === 'content';
-  const retryConnection = fullscreen && disconnected && !reconnectPending(owner.id);
   const retryTerminal = state.status === 'closed' && owner.status === 'connected';
-  const content = (
+  return (
     <span className={label ? 'terminal-status' : 'visually-hidden'}>
       <span className="terminal-status-label" role="status" aria-live={previous.current === terminal.id ? 'polite' : 'off'}>{label}</span>
-      {(retryConnection || retryTerminal) && (
-        <IconButton icon="reload" label={retryConnection ? 'Reconnect' : 'Reconnect Terminal'} onClick={() => {
-          if (retryConnection) reconnect(owner.id);
-          else reconnectTerminal(terminal);
+      {retryTerminal && (
+        <IconButton icon="reload" label="Reconnect Terminal" onClick={() => {
+          reconnectTerminal(terminal);
           focusView();
         }} />
       )}
     </span>
   );
-  return fullscreen ? createPortal(content, document.getElementById('app')!) : content;
 }
 
 export function ContextActions({ collapsed = false }: { collapsed?: boolean }) {

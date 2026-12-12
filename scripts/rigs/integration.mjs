@@ -259,7 +259,12 @@ await withDirectory('integration', async (directory, cleanup) => {
   assert.equal(await application.evaluate(async () => (await globalThis.rigSession.cookies.get({})).length), 0);
   await testPageClose(app, first, url('selfclose'));
   await api('newTerminal', first);
+  await app.chooseConnection(first);
+  await page.locator(`.nav-item[data-kind="tab"][data-workspace="${one}"]`).first().click();
+  await api('setFullscreen', 'content');
+  await expect(page.locator('html')).toHaveAttribute('data-fullscreen', 'content');
   await testDisconnectCleanup(app, first, url('one'));
+  await expect(page.locator('html')).toHaveAttribute('data-fullscreen', '');
   assert.ok((await state()).terminals.every(t => t.status === 'closed'));
   await assert.rejects(api('newTerminal', first));
   await assert.rejects(api('newBrowser', first));

@@ -709,9 +709,13 @@ await withDirectory('vnc', async (directory, cleanup) => {
   await closed(second);
   await host.command('start', 1);
   const beforeDrop = (await session(first)).attempt;
+  await api('setFullscreen', 'content');
+  await expect(page.locator('html')).toHaveAttribute('data-fullscreen', 'content');
   await host.command('drop-ssh');
   await waitState(s => s.connections.find(c => c.id === connection)?.status === 'closed', 'SSH master loss');
   await closed(first);
+  await expect(page.locator('html')).toHaveAttribute('data-fullscreen', '');
+  await expect(page.locator('.connection-reconnect')).toBeVisible();
   const dropHistory = await application.evaluate(() => globalThis.vncHistory);
   const masterClosed = dropHistory.findIndex(s => s.connections.some(c => c.id === connection && c.status === 'closed'));
   const channelClosed = dropHistory.findIndex(s => s.vncs.some(v => v.id === first && v.attempt === beforeDrop && v.status === 'closed'));

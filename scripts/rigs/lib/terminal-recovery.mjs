@@ -49,6 +49,11 @@ export async function checkTerminalRecovery({ page, api, state, config, sshd, re
   const waitState = (predicate, message) => waitFor(async () => { const current = await state(); return predicate(current) && current; }, message);
   const label = page.locator('.terminal-status-label');
   const retry = page.locator('.connection-reconnect:visible, .titlebar-actions [aria-label="Reconnect"]:visible, .terminal-status button:visible');
+  const fullscreen = async () => {
+    await page.getByRole('button', { name: 'Toggle Fullscreen' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-fullscreen', 'content');
+  };
+  const windowed = () => expect(page.locator('html')).toHaveAttribute('data-fullscreen', '');
   const viewport = () => page.locator('.terminal-host').boundingBox();
   const textarea = page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea');
   const rows = page.locator('.terminal-surface:not([hidden]) .xterm-rows');
@@ -111,13 +116,6 @@ export async function checkTerminalRecovery({ page, api, state, config, sshd, re
     }
   }
   await expect(cursor).toHaveCount(0);
-  await page.getByRole('button', { name: 'Toggle Fullscreen' }).click();
-  await expect(page.locator('html')).toHaveAttribute('data-fullscreen', 'content');
-  await shown('Connection failed');
-  await expect(retry).toHaveCount(1);
-  await expect(retry).toBeInViewport({ ratio: 1 });
-  await page.keyboard.press('F11');
-  await expect(page.locator('html')).toHaveAttribute('data-fullscreen', '');
   await page.locator('.nav-item[data-kind="details"]').click();
   await expect(page.locator('.details-status')).toHaveText(/^Connection failed · exit \d+$/);
   await expect(page.locator('.details-status .status-dot')).toHaveCSS('background-color', await color('var(--danger)'));
@@ -197,8 +195,10 @@ export async function checkTerminalRecovery({ page, api, state, config, sshd, re
   await waitState(s => s.terminals.find(t => t.id === exited)?.status === 'connected', 'the second terminal to restart');
   await expect(label).toHaveText('');
   await expect(textarea).toBeFocused();
+  await fullscreen();
   await api('input', exited, 'exit 0\n');
   await waitState(s => s.terminals.find(t => t.id === exited)?.status === 'closed', 'the second terminal to exit again');
+  await windowed();
 
   // Another terminal coming into view is not announced; a later change of the same terminal is.
   await row(first).click();
@@ -220,9 +220,11 @@ export async function checkTerminalRecovery({ page, api, state, config, sshd, re
   await expect(rows).toContainText('ALT_SCREEN');
   await expect(xterm).toContainClass('enable-mouse-events');
   await row(exited).click();
+  await fullscreen();
   dropConnections(sshd);
   current = await waitState(s => s.connections.find(c => c.id === connection)?.status === 'closed', 'the connection to drop');
   assert.ok(current.connections.find(c => c.id === connection).failure);
+  await windowed();
   await shown('Connection lost');
   const closedGap = await page.evaluate(() => document.querySelector('.connection-remove').getBoundingClientRect().left -
     document.querySelector('.connection-reconnect').getBoundingClientRect().right);
@@ -272,6 +274,12 @@ export async function checkTerminalRecovery({ page, api, state, config, sshd, re
   await expect(retry).toBeVisible();
   await row(first).click();
   await expect(rows).toContainText('RECOVERY_LIVE');
+  await fullscreen();
+  await api('closeTerminal', first);
+  await expect(row(exited)).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('html')).toHaveAttribute('data-fullscreen', 'content');
   await api('closeTerminal', exited);
+  await windowed();
+  await expect(page.getByLabel('Nothing Open')).toBeVisible();
   await api('disconnect', connection);
 }

@@ -603,7 +603,6 @@ function trackRetry(requests: Set<string>, id: string, connectionId: string, wor
     render();
   });
 }
-export const reconnectPending = (connectionId: string) => reconnecting.has(connectionId);
 /**
  * Reconnects a closed connection in place, which starts again the terminals it cut off, and shows it without opening a
  * terminal unless another selection is made first. A connection takes one request at a time.

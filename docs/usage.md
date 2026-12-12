@@ -36,7 +36,7 @@ Each terminal runs a separate remote shell. A program that prints faster than th
 printf '\033]2;Build & tests\007'
 ```
 
-While a terminal is not connected, its status appears in the top bar in Rail, Tabs, and Console, and disappears once the shell connects. **Connecting…** means a connection or shell is starting. **Connection failed** means SSH could not connect, **Connection lost** means an established connection dropped unexpectedly, and **Disconnected** follows a deliberate disconnect. **Terminal closed** and **Terminal failed** describe just that shell. The terminal keeps its size and scrollback, and you can select and copy output. When a shell stops on a connected connection, **Reconnect Terminal** appears beside the status to start a fresh shell while keeping its scrollback. In content-only fullscreen, a compact status appears in the corner, with **Reconnect** for a disconnected connection or **Reconnect Terminal** for a stopped shell.
+While a terminal is not connected, its status appears in the top bar in Rail, Tabs, and Console, and disappears once the shell connects. **Connecting…** means a connection or shell is starting. **Connection failed** means SSH could not connect, **Connection lost** means an established connection dropped unexpectedly, and **Disconnected** follows a deliberate disconnect. **Terminal closed** and **Terminal failed** describe just that shell. The terminal keeps its size and scrollback, and you can select and copy output. When a shell stops on a connected connection, **Reconnect Terminal** appears beside the status to start a fresh shell while keeping its scrollback.
 
 When a terminal that is not in view rings the bell, a bell indicator marks its row, its connection when that connection is not in view, and, when items overflow, **List All Items** (and the terminal's entry in that menu) until you view that terminal. In the desktop app, a terminal bell while Bartizan's window is unfocused also requests attention from the operating system until the window is focused.
 
@@ -160,6 +160,8 @@ On macOS, use Cmd in place of Ctrl unless a macOS key is listed below; Ctrl+Tab,
 | Cmd+A on macOS | Terminal | Select all scrollback |
 | Ctrl+Shift+F; Cmd+F on macOS | Terminal | Find in terminal scrollback |
 | Ctrl+= (or Ctrl+Plus), Ctrl+-, Ctrl+0 | Terminal | Increase, decrease or reset that terminal's text size |
+
+Content-only fullscreen (F11 or **Fullscreen Content**) ends if the current SSH connection closes, the selected shell stops, or you close the last open item on that connection, returning the usual controls for reconnecting. Background disconnects leave the active view alone, and **Fullscreen Window** stays fullscreen.
 
 ## Appearance and Errors
 
