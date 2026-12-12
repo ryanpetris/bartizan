@@ -468,18 +468,38 @@ await withDirectory('browsing', async (directory, cleanup) => {
   await waitState(s => !tabOf(s).devtools, 'closed developer tools');
   await expect.poll(toolsView).toBe(undefined);
   console.log('Inspect Element opens developer tools docked inside the window in the tab\'s session; they resize, dock at the right and close.');
-  // Closing a tab with its developer tools open removes both views from the window.
+  const openWithTools = async () => {
+    await api('browser', session, 'new', undefined, `${origin}/`);
+    const second = s => s.workspaces.find(w => w.id === session)?.tabs[1];
+    const extra = second(await waitState(second, 'second tab')).id;
+    await api('browser', session, 'devtools', extra);
+    await waitState(s => second(s)?.devtools, 'developer tools on the second tab');
+    return extra;
+  };
+  // Close the tab while its developer tools are still opening.
   const viewCount = () => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.length);
   const baseline = await viewCount();
-  await api('browser', session, 'new', undefined, `${origin}/`);
-  const extra = (await waitState(s => s.workspaces.find(w => w.id === session)?.tabs.length === 2, 'second tab')).workspaces.find(w => w.id === session).tabs[1].id;
-  await api('browser', session, 'devtools', extra);
-  await waitState(s => s.workspaces.find(w => w.id === session)?.tabs[1]?.devtools, 'developer tools on the second tab');
-  await api('browser', session, 'close', extra);
+  await application.evaluate(({ app }) => {
+    globalThis.rigDestroyed = [];
+    app.once('web-contents-created', (_, page) => {
+      page.once('destroyed', () => globalThis.rigDestroyed.push('page'));
+      app.once('web-contents-created', (_, tools) => tools.once('destroyed', () => globalThis.rigDestroyed.push('tools')));
+    });
+  });
+  await api('browser', session, 'close', await openWithTools());
   await waitState(s => s.workspaces.find(w => w.id === session)?.tabs.length === 1, 'closed second tab');
   await expect.poll(viewCount).toBe(baseline);
+  assert.deepEqual(await application.evaluate(() => globalThis.rigDestroyed), ['tools', 'page']);
   await api('browser', session, 'select', tab);
-  console.log('Closing a tab with its developer tools open removes its views.');
+  console.log('Closing a tab destroys its developer tools before the page and removes both views.');
+
+  const background = await openWithTools();
+  await expect.poll(toolsView).toBeDefined();
+  await row.click();
+  await expect.poll(toolsView).toBeUndefined();
+  await clickPage('#field');
+  await api('browser', session, 'close', background);
+  assert.equal(await inPage(contents => contents.isFocused()), true, 'Closing a background tab with tools leaves focus on the page');
 
   // Link status
   await mouse('#link');

@@ -860,6 +860,10 @@ await withDirectory('links', async (directory, cleanup) => {
   await expect(question).toBeHidden();
   assert.deepEqual(await at(`${origin}/unload`, contents => contents.mainFrame.executeJavaScript('document.title')), ['Unload']);
 
+  await api('browser', tools, 'devtools', tabs[1].id);
+  const inspector = async () => (await at(`${origin}/unload`, contents => contents.devToolsWebContents?.id))[0];
+  const inspectorId = await waitFor(inspector, 'developer tools on the page that asks before closing');
+
   // The first objection arrives after the renderer has spent six seconds in its beforeunload handlers.
   await at(`${origin}/unload`, contents => contents.executeJavaScript(`
     addEventListener('beforeunload', () => { const end = performance.now() + 6000; while (performance.now() < end) {} }, { once: true })
@@ -879,6 +883,7 @@ await withDirectory('links', async (directory, cleanup) => {
   await expect(question).toBeHidden();
   await again;
   await expect(closeTab).toBeFocused();
+  assert.equal(await inspector(), inspectorId, 'Stay keeps the same developer tools open');
   assert.equal(tabsOf(await app.state()).length, 2);
   // Escape stays too, and a renderer that reloads while it asks leaves the page open.
   await closeTab.click();
@@ -903,6 +908,7 @@ await withDirectory('links', async (directory, cleanup) => {
   await reloaded.getByRole('button', { name: 'Leave', exact: true }).click();
   await closing;
   await toolsState(tabs => tabs.length === 1);
+  assert.equal(await application.evaluate(({ webContents }, id) => webContents.fromId(id) === undefined, inspectorId), true);
   await app.chooseConnection(connection);
   await tabRow(b.id).click();
   console.log('Closing a page that asks first offers Leave and Stay in a dialog, which concurrent closes share; only Leave closes it, and a reload stays.');

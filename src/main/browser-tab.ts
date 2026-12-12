@@ -67,6 +67,8 @@ export class BrowserTabController {
     view.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     entry.certificates.attach(tab, view.webContents, () => void this.action('reload', undefined, true).catch(() => {}));
     const clearAuthentication = () => entry.finishLogins(entry.challenges.filter(challenge => challenge.tabId === tab.id).map(challenge => challenge.id));
+    // Electron emits close after beforeunload succeeds. Dispose of DevTools before page teardown can focus them.
+    view.webContents.prependOnceListener('close', () => this.closeTools(true));
     view.webContents.on('destroyed', () => {
       if (this.owner.display.visible === id && entry.info.activeTab === tab.id && !this.owner.window.isDestroyed()) this.owner.window.webContents.focus();
       void this.close();
@@ -392,7 +394,7 @@ export class BrowserTabController {
     tab.devtools = true;
     this.renderOwner(); this.changed();
   }
-  private closeTools() {
+  private closeTools(closingTab = false) {
     const entry = this.owner, tab = this.info;
     const tools = this.tools;
     if (!tools) return;
@@ -402,11 +404,14 @@ export class BrowserTabController {
     this.inspecting = undefined;
     if (contents && !contents.isDestroyed()) {
       if (inspecting) contents.removeListener('devtools-opened', inspecting);
-      this.closingTools = true;
-      contents.closeDevTools();
+      // closeDevTools focuses the inspected page, even when it is a background tab.
+      if (!closingTab) {
+        this.closingTools = true;
+        contents.closeDevTools();
+      }
     }
     this.toolsClosing = this.owner.disposeView(tools);
-    if (!entry.closed) { this.renderOwner(); this.changed(); }
+    if (!closingTab && !entry.closed) { this.renderOwner(); this.changed(); }
   }
   /** Opens a tab's developer tools on the element at a point of its page. */
   inspect(x: number, y: number) {
@@ -467,7 +472,7 @@ export class BrowserTabController {
     this.questions.abort();
     this.leaveFullscreen();
     this.faviconRequest++;
-    this.closeTools();
+    this.closeTools(true);
     const entry = this.owner;
     entry.muted.delete(this.info.id);
     entry.tabs.delete(this.info.id);
