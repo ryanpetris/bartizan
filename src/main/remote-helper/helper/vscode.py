@@ -45,7 +45,7 @@ class VSCode:
             launch.progress("starting", release=release["name"])
             args = [str(directory / "code"), "serve-web", "--host", "127.0.0.1", "--port", "0",
                     "--cli-data-dir", str(directory / "cli-data"), "--server-data-dir", str(self.data / "server-data"),
-                    "--commit-id", release["version"], "--log", "trace"]
+                    "--commit-id", release["version"], "--log", "off"]
             process = launch.spawn(args)
             notice, notice_size, buffer, url = [], 0, b"", None
             deadline = time.monotonic() + 45
@@ -62,11 +62,11 @@ class VSCode:
                 while b"\n" in buffer:
                     line, buffer = buffer.split(b"\n", 1)
                     text = line.decode("utf-8", "replace").rstrip("\r")
-                    if text.startswith("Web UI available at "):
-                        url = text.removeprefix("Web UI available at ")
+                    # With logging off the CLI prints its notice, then the loopback URL.
+                    address = re.search(r"http://127\.0\.0\.1:\S+", text)
+                    if address:
+                        url = address.group()
                         break
-                    if re.match(r"\[\d{4}-\d{2}-\d{2} [^]]+\] (trace|debug|info|warn|error|critical) ", text):
-                        continue
                     notice_size += len(text.encode("utf-16-le")) // 2 + 1
                     if notice_size > 32768:
                         raise ValueError("Visual Studio Code notice is too large")
@@ -87,24 +87,9 @@ class VSCode:
         launch.progress("loading", release=release["name"])
         inactivity = 180
         deadline = time.monotonic() + inactivity
-        phase = "loading"
-        milestones = ("waiting", "downloading", "extracting", "starting", "loading")
-        milestone, downloaded = "waiting", 0
-
-        def advance(next_phase, received=0):
-            nonlocal deadline, milestone, downloaded
-            # An HTTP response can change the displayed phase without advancing startup.
-            if next_phase == "loading" and milestone != "starting":
-                return
-            if (milestones.index(next_phase) > milestones.index(milestone)
-                    or next_phase == milestone == "downloading" and received > downloaded):
-                milestone, downloaded = next_phase, received
-                deadline = time.monotonic() + inactivity
-
-        # The launcher fetches and runs the server itself, so that stretch of the launch reports on the server.
-        application, server = launch.component, launch.component + " Server"
-        # The CLI prints its address before downloading and starting the web server.
+        probe = parsed._replace(path="/version").geturl()
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        downloading = False
         while True:
             launch.check()
             if process.poll() is not None:
@@ -112,44 +97,24 @@ class VSCode:
             if time.monotonic() > deadline:
                 raise ValueError("Visual Studio Code startup timed out")
             try:
-                with opener.open(url, timeout=2) as response:
-                    body = response.read(2 * 1024 * 1024)
-                    next_phase = ("downloading" if phase == "loading" else phase) if response.status == 202 else "loading"
-                    if next_phase != phase:
-                        phase = next_phase
-                        advance(phase)
-                        launch.component = application if phase == "loading" else server
-                        launch.progress(phase, release=release["name"])
-                    if response.status == 200 and b"workbench" in body and b"vscode" in body:
+                with opener.open(probe, timeout=2) as response:
+                    if response.status == 200:
+                        if response.read().strip() != release["version"].encode():
+                            raise ValueError("Visual Studio Code returned an unexpected server version")
                         break
+                    if response.status == 202:
+                        # The launcher reports a pending download without exposing its byte count.
+                        deadline = time.monotonic() + inactivity
+                        if not downloading:
+                            downloading = True
+                            launch.component = "Visual Studio Code Server"
+                            launch.progress("downloading", release=release["name"])
             except (OSError, urllib.error.URLError):
                 pass
-            if select.select([process.stdout], [], [], 0)[0]:
-                buffer += os.read(process.stdout.fileno(), 65536)
-            update = None
-            while b"\n" in buffer:
-                line, buffer = buffer.split(b"\n", 1)
-                progress = re.fullmatch(rb"\[\d{4}-\d{2}-\d{2} [^]]+\] trace Downloading server: (\d+)/(\d+)(?: \(\d+%\))?\r?", line)
-                if progress:
-                    received, total = map(int, progress.groups())
-                    if total and received > total:
-                        continue
-                    transfer = dict(receivedBytes=received)
-                    if total:
-                        transfer["totalBytes"] = total
-                    phase = "extracting" if total and received == total else "downloading"
-                    advance(phase, received)
-                    update = dict(transfer=transfer) if phase == "downloading" else {}
-                elif re.fullmatch(rb"\[\d{4}-\d{2}-\d{2} [^]]+\] info Starting server [a-f0-9]{40}\r?", line):
-                    phase, update = "starting", {}
-                    advance(phase)
-            if update is not None:
-                launch.component = application if phase == "loading" else server
-                launch.progress(phase, release=release["name"], **update)
-            # Only incomplete log lines need buffering; discard oversized diagnostics.
-            if len(buffer) > 65536:
-                buffer = b""
             launch.cancel.wait(0.2)
+        if downloading:
+            launch.component = "Visual Studio Code"
+            launch.progress("loading", release=release["name"])
         (directory / "complete").touch()
         launch.check()
         launch.ready = True

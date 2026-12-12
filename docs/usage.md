@@ -179,7 +179,7 @@ Rail is the default theme; this guide names controls as Rail places them. **Coll
 
 ## Remote applications
 
-Choose **Visual Studio Code** from a connected profile's add menu to open an application tab. Bartizan checks for the latest stable release on the remote system, downloads it into the user's cache when needed, and displays progress in the tab. If the update check fails, it uses the newest complete cached installation.
+Choose **Visual Studio Code** from a connected profile's add menu to open an application tab. Bartizan checks for the latest stable release on the remote system and downloads it into the user's cache when needed. The progress bar shows bytes for the launcher download and stays indeterminate while the launcher downloads the server. If the update check fails, it uses the newest complete cached installation.
 
 The tab displays the remote application's license notice when consent is needed. **Accept and Continue** proceeds. **Cancel**, in the notice or beside the launch progress, ends the launch. Closing the tab stops its remote server. After a disconnection, the tab starts Visual Studio Code again when the connection reconnects, unless its launch was cancelled. Visual Studio Code settings and extensions persist separately from the download cache. Visual Studio Code requires the Electron desktop client and a Linux or macOS remote system with Python 3.9 or later.
 

@@ -84,11 +84,11 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   assert.ok(initialSnapshots.every(w => w.application?.application === 'vscode' && w.name === 'Visual Studio Code' && w.tabs.every(t => t.title === 'Visual Studio Code')));
   assert.equal((await app.state()).connections[0].remoteSessions, undefined);
   await page.getByRole('button', { name: 'Accept and Continue', exact: true }).click();
-  // The launch names the host, the cached release it fell back to, and the transfer beside the bar.
-  await expect.poll(() => page.evaluate(() => ['[role=status]', '.application-measure', '.dialog-context'].map(selector => document.querySelector('.application-status ' + selector)?.textContent).concat(document.querySelector('.application-status progress')?.getAttribute('value'))), { intervals: [100] })
-    .toEqual(['Downloading Visual Studio Code Server', '50 B of 100 B', 'test · 1.10.0 · cached', '50']);
-  await expect(page.locator('.application-status [role=status]')).toHaveText('Unpacking Visual Studio Code Server');
-  await expect(page.locator('.application-status [role=status]')).toHaveText('Starting Visual Studio Code Server');
+  const status = page.locator('.application-status');
+  await expect(status.locator('[role=status]')).toHaveText('Downloading Visual Studio Code Server');
+  await expect(status.locator('.dialog-context')).toHaveText('test · 1.10.0 · cached');
+  await expect(status.locator('progress:indeterminate')).toBeVisible();
+  await expect(status.locator('.application-measure')).toBeEmpty();
   await waitState(s => s.workspaces.find(w => w.id === first.id)?.application.event.type === 'applications.ready', 'application ready');
   await expect(page.locator('.application-status')).toHaveCount(0);
   // The application navigates itself from then on, and every state it passes through keeps the view with its page.

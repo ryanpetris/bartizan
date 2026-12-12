@@ -82,29 +82,16 @@ class ApplicationsTest(unittest.TestCase):
         self.manager.request(dict(type='applications.respond', launchId='test', consentId='stale', accepted=True))
         with self.assertRaises(queue.Empty): self.events.get(timeout=.2)
         self.manager.request(dict(type='applications.respond', launchId='test', consentId=consent['consentId'], accepted=True))
-        transfers, phases, components, fallbacks = [], [], [], []
-        deadline = time.monotonic() + 8
-        while True:
-            ready = self.events.get(timeout=max(.01, deadline - time.monotonic()))
-            self.assertLess(time.monotonic(), deadline)
-            if ready['type'] == 'applications.ready':
-                break
-            self.assertNotEqual(ready['type'], 'applications.ended', ready)
-            if ready['type'] == 'applications.progress':
-                phases.append(ready['phase'])
-                components.append(ready.get('component'))
-                fallbacks.append(ready.get('usingCachedRelease'))
-            if 'transfer' in ready:
-                transfers.append(ready['transfer'])
-        self.assertIn('extracting', phases)
-        self.assertIn('starting', phases)
-        self.assertNotIn('downloading', phases[phases.index('extracting'):])
-        self.assertIn(dict(receivedBytes=25), transfers)
-        self.assertIn(dict(receivedBytes=50, totalBytes=100), transfers)
-        # The launcher fetches and runs the server itself, so that stretch of the launch reports on the server.
-        self.assertEqual([name for index, name in enumerate(components) if index == 0 or name != components[index - 1]],
-                         ['Visual Studio Code', 'Visual Studio Code Server', 'Visual Studio Code'])
-        self.assertTrue(all(fallbacks), fallbacks)
+        self.seen.clear()
+        ready = self.event('ready')
+        progress = [event for event in self.seen if event['type'] == 'applications.progress']
+        self.assertEqual([(event['phase'], event['component']) for event in progress], [
+            ('loading', 'Visual Studio Code'),
+            ('downloading', 'Visual Studio Code Server'),
+            ('loading', 'Visual Studio Code'),
+        ])
+        self.assertTrue(all(event.get('usingCachedRelease') for event in progress))
+        self.assertFalse(any('transfer' in event for event in progress))
         self.assertEqual(ready['release'], '1.10.0')
         self.assertIn('127.0.0.1:', ready['view']['url'])
         pid = int((self.directory / 'data/bartizan/tools/vscode/server-data/fixture.pid').read_text())
@@ -113,6 +100,19 @@ class ApplicationsTest(unittest.TestCase):
         with self.assertRaises(ProcessLookupError): os.kill(pid, 0)
         self.launch('again')
         self.assertEqual(self.event('ready')['release'], '1.10.0')
+
+    def test_cancel_pending_download_and_confirm_changed_notice(self):
+        code = self.cache('1.0.0') / 'code'
+        self.launch()
+        consent = self.event('consent')
+        self.manager.request(dict(type='applications.respond', launchId='test', consentId=consent['consentId'], accepted=True))
+        self.assertEqual(self.event('progress')['phase'], 'loading')
+        self.assertEqual(self.event('progress')['phase'], 'downloading')
+        self.manager.request(dict(type='applications.stop', launchId='test'))
+        self.assertEqual(self.event('ended')['reason'], 'cancelled')
+        code.write_text(code.read_text().replace('Fixture application terms', 'Updated terms'))
+        self.launch('updated')
+        self.assertEqual(self.event('consent')['content']['text'], 'Updated terms https://example.com/terms')
 
     def test_decline_and_missing_cache(self):
         self.launch()
