@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { settings, setting, type SectionId, type Method, type ProfileField } from '../profile-fields';
 import type { Spec } from '../core/config';
 import { builtins, profileIdPattern, type ProfileDraft, type ProfileChanges } from '../shared';
 import { Icon, IconButton, Button, NumberField, notNumber, useUnsavedNotice } from './ui';
@@ -10,70 +11,19 @@ import { FontPicker, bundledTerminalFont } from './fonts';
 import { Select } from './select';
 import {
   sections,
-  algorithmKeys,
   labels,
-  settings,
-  setting,
   get,
   set,
   format,
   formatCommand,
-  type SectionId,
 } from './spec-format';
 
-type Method = NonNullable<NonNullable<Spec['auth']>['method']>;
 type FieldValue = {
   mode: string;
   text: string;
   items: string[];
   pending: string;
   defined: boolean;
-};
-type Definition = {
-  kind?: 'choice' | 'list' | 'secret' | 'agent' | 'font';
-  choices?: string[];
-  boolean?: boolean;
-  methods?: Method[];
-  number?: [number, number];
-  numeric?: boolean;
-  /** Whether a number field has buttons that step it. */
-  steps?: boolean;
-  unit?: string;
-  mono?: boolean;
-  /** An empty value is a value of its own, shown with this placeholder. */
-  empty?: string;
-  placeholder?: string;
-  browse?: boolean;
-  required?: string;
-};
-const definitions: Record<string, Definition> = {
-  remote_sessions: { kind: 'choice', boolean: true },
-  label: {},
-  host: { mono: true },
-  username: { mono: true, empty: '' },
-  port: { number: [1, 65535], steps: false },
-  'auth.method': { kind: 'choice', choices: ['auto', 'agent', 'key', 'password', 'keyboard-interactive'] },
-  'auth.identity_files': { kind: 'list', placeholder: 'Path', browse: true, methods: ['auto', 'key'] },
-  'auth.agent': { kind: 'agent', methods: ['auto', 'agent'] },
-  'auth.password': { kind: 'secret', methods: ['auto', 'password'] },
-  'auth.passphrase': { kind: 'secret', methods: ['auto', 'key'] },
-  'host_keys.policy': { kind: 'choice', choices: ['ask', 'strict', 'accept-new', 'off'] },
-  'host_keys.fingerprints': { kind: 'list', placeholder: 'Fingerprint', required: 'Add at least one fingerprint' },
-  'host_keys.public_keys': { kind: 'list', placeholder: 'Public key', required: 'Add at least one public key' },
-  'terminal.font': { kind: 'font' },
-  'terminal.font_size': { number: [8, 32], unit: 'px' },
-  'terminal.ligatures': { kind: 'choice', boolean: true },
-  'terminal.webgl': { kind: 'choice', boolean: true },
-  'terminal.scrollback': { number: [0, 100000], unit: 'lines' },
-  'ssh.ConnectTimeout': { numeric: true },
-  'ssh.ServerAliveInterval': { numeric: true },
-  'ssh.ServerAliveCountMax': { numeric: true },
-  'ssh.ForwardAgent': { kind: 'choice', boolean: true },
-  'ssh.Compression': { kind: 'choice', boolean: true },
-  'ssh.TCPKeepAlive': { kind: 'choice', boolean: true },
-  'ssh.AddressFamily': { kind: 'choice', choices: ['any', 'inet', 'inet6'] },
-  'ssh.LogLevel': { mono: true },
-  ...Object.fromEntries(algorithmKeys.map((key) => [`ssh.${key}`, { mono: true, empty: 'OpenSSH Default' }])),
 };
 const same = (a: unknown, b: unknown): boolean =>
   a === b ||
@@ -86,7 +36,7 @@ const same = (a: unknown, b: unknown): boolean =>
     Object.entries(a).every(([key, value]) => same(value, (b as Record<string, unknown>)[key])));
 const idFor = (path: string) => `field-${path.replace(/[^A-Za-z0-9]/g, '-')}`;
 function initial(path: string, value: unknown): FieldValue {
-  const kind = definitions[path].kind;
+  const kind = setting(path)[3].kind;
   const result: FieldValue = { mode: '', text: '', items: [], pending: '', defined: value !== undefined };
   if (value === undefined) return result;
   if (kind === 'list') {
@@ -108,7 +58,7 @@ const listValues = (value: Pick<FieldValue, 'items' | 'pending'>) =>
     ? [...value.items, value.pending.trim()]
     : [...value.items];
 function read(path: string, value: FieldValue, baseline: unknown): unknown {
-  const def = definitions[path];
+  const def = setting(path)[3];
   if (def.kind === 'font') return value.defined ? value.text.trim() : undefined;
   if (!def.kind) {
     if (def.numeric && /^\d+$/.test(value.text.trim())) return Number(value.text);
@@ -357,9 +307,8 @@ function Control({
   method: Method;
   error?: string;
 }) {
-  const def = definitions[path],
-    id = idFor(path),
-    label = setting(path)[1];
+  const [, label, , def] = setting(path),
+    id = idFor(path);
   const validity = { 'aria-invalid': error ? true : undefined, 'aria-describedby': error ? `${id}-error` : undefined };
   const host = useRef<HTMLDivElement>(null);
   const focusDetail = () =>
@@ -559,7 +508,7 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
   const method = (read('auth.method', values['auth.method'], undefined) ??
     inherited('auth.method') ??
     'auto') as Method;
-  const relevant = (path: string) => !definitions[path]?.methods || definitions[path].methods!.includes(method);
+  const relevant = (path: string) => path === 'id' || (setting(path)[3].methods?.includes(method) ?? true);
   const inheritLabel = (path: string) => {
     const value = inherited(path);
     return value === undefined ? 'Inherit' : `Inherit (${format(path, value, method)})`;
@@ -571,7 +520,7 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
   const tagValues = addTags(tags.items, [tags.pending]);
   function collect(): { changes: Omit<ProfileChanges, 'token'>; errors: FormError[] } {
     const changed: Record<string, unknown> = {},
-      reset: string[] = [],
+      reset: ProfileField[] = [],
       issues: FormError[] = [];
     for (const [path] of settings) {
       if (!relevant(path) || !touched.has(path)) continue;

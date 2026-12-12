@@ -9,8 +9,8 @@ export const sshHost = (host: string) => /[^\x00-\x7f]/.test(host) ? domainToASC
 const quoteArgument = (value: string) => '"' + value.replaceAll('\\', '\\\\').replaceAll('"', '\\"') + '"';
 const quoteOption = (value: string) => quoteArgument(value.replaceAll('%', '%%'));
 
-export function sshArgs(spec: Spec, knownHosts: string, socksPort?: number, hostKeyHelper = '<host-key helper>'): string[] {
-  const args = ['-F', 'none', '-tt', '-e', 'none'];
+export function sshArgs(spec: Spec, knownHosts: string, socksPort?: number | '<allocated port>', hostKeyHelper = '<host-key helper>'): string[] {
+  const args = ['-F', 'none'];
   const option = (key: string, value: string | number | boolean) => args.push('-o', `${key}=${typeof value === 'boolean' ? (value ? 'yes' : 'no') : value}`);
   if (knownHosts.includes('${')) throw new Error('Unsupported trust storage path');
   const pinned = Boolean(hostKeyPins(spec.host_keys).length);
@@ -50,9 +50,8 @@ export function sshArgs(spec: Spec, knownHosts: string, socksPort?: number, host
   args.push('--', sshHost(spec.host!));
   return args;
 }
-export function masterArgs(spec: Spec, knownHosts: string, socksPort: number, socket: string, hostKeyHelper?: string): string[] {
+export function masterArgs(spec: Spec, knownHosts: string, socksPort: number | '<allocated port>', socket: string, hostKeyHelper?: string): string[] {
   const args = sshArgs(spec, knownHosts, socksPort, hostKeyHelper);
-  args.splice(args.indexOf('-tt'), 1);
   return ['-M', '-N', '-S', socket, '-o', 'ControlPersist=no', ...args];
 }
 export function preflight(spec: Spec, knownHosts: string, hostKeyHelper?: string): void {

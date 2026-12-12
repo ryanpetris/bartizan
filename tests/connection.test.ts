@@ -72,7 +72,11 @@ test('a connection retains its controller and terminal ownership across transpor
     assert.equal(sessions.get(id), controller);
     assert.equal(controller.terminals.get(terminal.info.id), terminal);
     assert.equal(terminal.info.status, 'closed');
+    config.publish({ ...config.catalog, defaults: {} });
+    await assert.rejects(controller.connect(false), /Host is required/);
+    config.publish({ ...config.catalog, defaults: { ...catalog().defaults, port: 2222 } });
     await Promise.all([controller.connect(false), controller.connect(false)]);
+    assert.equal(attempts[1].spec.port, 2222);
     assert.equal(attempts.length, 2);
     assert.notEqual(attempts[0], attempts[1]);
     assert.equal(sessions.get(id), controller);
@@ -93,6 +97,8 @@ test('a destination has one connection entry, compared by its effective host, us
   const options = { initialTerminal: false, destination: true };
   try {
     const id = await sessions.create({ host: '[::1]' }, undefined, options);
+    config.publish({ ...config.catalog, settings: { ...config.catalog.settings, appearance: 'light' } });
+    assert.equal(sessions.get(id).spec.host, '::1');
     for (const target of [{ host: '0:0:0:0:0:0:0:1' }, { host: '::1', username: 'admin', port: 2222 }]) assert.equal(await sessions.create(target, undefined, options), id);
     const others = [{ host: '::1', port: 22 }, { host: '::1', username: 'root' }];
     for (const target of others) assert.notEqual(await sessions.create(target, undefined, options), id);

@@ -110,9 +110,9 @@ export function parseConfiguration(file: string, source = readConfiguration(file
 }
 
 /** Only the file loader can discard invalid settings. Editors validate their changes against the strict schemas. */
-export function readCatalog(file: string, source?: string) {
+export function readCatalog(file: string, document: Document) {
   file = resolve(file);
-  const input = parseConfiguration(file, source).toJS();
+  const input = document.toJS();
   const ignored = new Set<string>();
   // Zod skips this reserved record key.
   if (input?.profiles && Object.hasOwn(input.profiles, '__proto__')) ignored.add('profiles.__proto__');
@@ -178,17 +178,23 @@ export function readCatalog(file: string, source?: string) {
 }
 
 export function loadCatalog(file: string, source?: string): Catalog {
-  return readCatalog(file, source).catalog;
+  return readCatalog(file, parseConfiguration(file, source)).catalog;
+}
+/** Live controls still follow defaults when their profile is missing or incomplete. */
+export function connectionSettings(catalog: Catalog, profileId: string | undefined, patch: Spec): Spec {
+  const profile = profileId ? catalog.profiles.find(p => p.id === profileId) : undefined;
+  return merge(merge(merge(builtins, catalog.defaults), profile?.spec ?? {}), patch);
 }
 export function resolveSpec(catalog: Catalog, profileId: string | undefined, overrides: unknown): Spec {
   const patch = locate(specSchema.parse(overrides), resolve(process.cwd(), 'overrides.yaml'));
-  const profile = profileId ? catalog.profiles.find(p => p.id === profileId) : undefined;
-  if (profileId && !profile) throw new Error('Unknown profile');
-  return resolveMergedSpec(catalog, patch, profile?.spec);
+  return resolvePrepared(catalog, profileId, patch);
 }
-/** Merges validated settings with paths already resolved. */
-export function resolveMergedSpec(catalog: Catalog, patch: Spec, profile?: Spec): Spec {
-  const spec = merge(merge(merge(builtins, catalog.defaults), profile ?? {}), patch);
+/** Drafts and live connections already have validated overrides with absolute paths. */
+export function resolvePrepared(catalog: Catalog, profileId: string | undefined, patch: Spec): Spec {
+  return validateConnection(catalog, profileId, connectionSettings(catalog, profileId, patch));
+}
+export function validateConnection(catalog: Catalog, profileId: string | undefined, spec: Spec): Spec {
+  if (profileId && !catalog.profiles.some(p => p.id === profileId)) throw new Error('Unknown profile');
   const invalid = (path: string, message: string) => new z.ZodError([{ code: 'custom', path: path.split('.'), message, input: undefined }]);
   if (!spec.host) throw invalid('host', 'Host is required');
   if (spec.auth?.method === 'agent' && spec.auth.agent === 'none') throw invalid('auth.agent', 'Agent authentication requires an agent');

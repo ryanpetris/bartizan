@@ -71,7 +71,7 @@ else void app.whenReady().then(async () => {
     file, directory: app.getPath('userData'), helper: join(__dirname, 'askpass.cjs'),
     capabilities: { embeddedBrowser: true, nativeFilePicker: true, externalBrowser: externalBrowserAvailable(), vnc: true }, send,
     appearance(value) { settings = value; nativeTheme.themeSource = settings.appearance; updateTitleBar(); },
-    extend({ sessions, changed, send, handle, serialize, terminalConnection, reportError }) {
+    extend({ sessions, send, handle, serialize, terminalConnection, reportError }) {
   const browsers = new BrowserWindowController();
   // Each question settles with the user's answer. It settles unanswered if withdrawn, if the renderer navigates or
   // exits, or if the window closes.

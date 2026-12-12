@@ -2,13 +2,14 @@ import { accessSync, constants, lstatSync, realpathSync, statSync } from 'node:f
 import { basename, dirname, resolve } from 'node:path';
 import { Document, isMap, isNode, isScalar, visit } from 'yaml';
 import { z } from 'zod';
-import { readCatalog, loadCatalog, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolveMergedSpec, specSchema, tagsSchema, type Catalog, type Spec } from './config';
+import { readCatalog, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolvePrepared, specSchema, tagsSchema, type Catalog, type Spec } from './config';
 import { rejectedOptions } from './ssh';
 import { writeAtomic } from './files';
+import { settings } from '../profile-fields';
 import { settingsSchema } from './settings';
 import type { Settings } from '../shared';
 
-const fields = ['remote_sessions', 'label', 'host', 'username', 'port', 'auth.method', 'auth.identity_files', 'auth.agent', 'auth.password', 'auth.passphrase', 'host_keys.policy', 'host_keys.fingerprints', 'host_keys.public_keys', 'terminal.scrollback', 'terminal.font', 'terminal.font_size', 'terminal.ligatures', 'terminal.webgl', 'ssh.ConnectTimeout', 'ssh.ServerAliveInterval', 'ssh.ServerAliveCountMax', 'ssh.ForwardAgent', 'ssh.Compression', 'ssh.TCPKeepAlive', 'ssh.AddressFamily', 'ssh.LogLevel', 'ssh.KexAlgorithms', 'ssh.Ciphers', 'ssh.MACs', 'ssh.HostKeyAlgorithms', 'ssh.PubkeyAcceptedAlgorithms'] as const;
+const fields = settings.map(([path]) => path);
 export const profileChangesSchema = z.strictObject({ token: z.string().uuid(), values: specSchema, reset: z.array(z.enum(fields)).max(fields.length), tags: tagsSchema.optional() });
 export const profileSaveSchema = profileChangesSchema.extend({ id: profileIdSchema.optional(), connect: z.boolean() }).superRefine(({ values }, ctx) => {
   for (const key of rejectedOptions(values.ssh ?? {}))
@@ -35,10 +36,10 @@ export function profileDraft(catalog: Catalog, id?: string): Draft {
   if (id && !catalog.profiles.some(profile => profile.id === id)) throw new Error('Unknown profile');
   try {
     const saved = snapshot(file);
-    const source = saved.source ?? emptyConfiguration;
-    const { profiles } = readCatalog(file, source);
-    const profile = id && profiles && Object.hasOwn(profiles, id) ? profiles[id] : undefined;
-    if (id && !profile) throw new Error('Profile no longer exists');
+    if (!id) return { file, ...saved };
+    const { profiles } = readCatalog(file, parseConfiguration(file, saved.source ?? emptyConfiguration));
+    const profile = profiles && Object.hasOwn(profiles, id) ? profiles[id] : undefined;
+    if (!profile) throw new Error('Profile no longer exists');
     return { file, id, ...saved, profile };
   } catch (error) {
     if (id) throw error;
@@ -119,7 +120,7 @@ export function prepareProfile(catalog: Catalog, draft: Draft, changes: Changes,
   if (!draft.id && (catalog.profiles.some(profile => profile.id === target) || document.hasIn(profilePath(document, target)))) throw new Error('Profile ID already exists');
   applyChanges(document, target, changes);
   const source = document.toString({ lineWidth: 0 });
-  const next = readCatalog(catalog.file, source);
+  const next = readCatalog(catalog.file, document);
   return { id: target, source, catalog: next.catalog, profile: next.profiles![target] };
 }
 
@@ -145,19 +146,18 @@ export function draftSpec(draft: Draft, changes: Changes): Spec {
 }
 
 export function resolveDraft(catalog: Catalog, draft: Draft, changes: Changes): Spec {
-  return resolveMergedSpec(catalog, draftSpec(draft, changes));
+  return resolvePrepared(catalog, undefined, draftSpec(draft, changes));
 }
 
 /** Saves application preferences, leaving the rest of the document in place. */
 export function saveSettings(catalog: Catalog, patch: Partial<Settings>): Catalog {
-  const draft = profileDraft(catalog);
-  if (draft.error) throw draft.error;
+  const draft = { file: catalog.file, ...snapshot(catalog.file) };
   const document = parseConfiguration(draft.file, draft.source ?? emptyConfiguration);
   const changes = Object.entries(settingsSchema.partial().parse(patch));
   if (changes.length) prepareSection(document, 'settings');
   for (const [key, value] of changes) document.setIn(['settings', key], value);
   const source = document.toString({ lineWidth: 0 });
-  const next = loadCatalog(catalog.file, source);
+  const next = readCatalog(catalog.file, document).catalog;
   saveDocument(draft, source);
   return next;
 }

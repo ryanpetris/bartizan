@@ -1,9 +1,8 @@
 import { mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { HelperMessages } from '../helper-messages';
-import type { Spec } from '../core/config';
 import type { Configuration } from '../core/configuration';
-import { resolveSpec } from '../core/config';
+import { resolvePrepared, specSchema, type Spec } from '../core/config';
 import { ConnectionController, destination } from './connection';
 import type { Askpass } from './askpass';
 import type { TerminalController } from './terminal';
@@ -65,8 +64,10 @@ export class Sessions {
    * Connects to a profile, or to what the overrides describe. A profile has one entry, and so does a `destination`, whose
    * overrides are a host, username and port alone: a live one is returned as it is, and a disconnected one connects again.
    */
-  async create(overrides: Spec, profileId?: string, { initialTerminal = true, destination: chosen = false } = {}): Promise<string> {
-    const target = chosen && !profileId ? destination(resolveSpec(this.configuration.catalog, undefined, overrides)) : undefined;
+  async create(overrides: Spec, profileId?: string, { initialTerminal = true, destination: chosen = false, resolved }: { initialTerminal?: boolean; destination?: boolean; resolved?: Spec } = {}): Promise<string> {
+    if (chosen) overrides = specSchema.parse(overrides);
+    const direct = chosen && !profileId ? resolvePrepared(this.configuration.catalog, undefined, overrides) : undefined;
+    const target = direct && destination(direct);
     const same = profileId || target ? [...this.entries.values()].filter(connection => profileId ? connection.info.profileId === profileId : connection.destination === target) : [];
     const existing = same.find(connection => connection.info.status !== 'closed');
     if (existing) return existing.info.id;
@@ -75,7 +76,7 @@ export class Sessions {
     const created = !connection;
     if (!connection) {
       connection = new ConnectionController(id, overrides, profileId, this.configuration, this.directory, this.askpass, this.askpassHelper,
-        this.changed, this.data, this.sshFailure, message => this.messages.publish(id, message), this.terminals);
+        this.changed, this.data, this.sshFailure, message => this.messages.publish(id, message), this.terminals, direct ?? resolved);
       connection.chosen = Boolean(target);
       this.entries.set(id, connection);
       this.added?.(connection);

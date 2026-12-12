@@ -159,3 +159,28 @@ test('backend shutdown drains active work and rejects queued work', async () => 
     assert.equal(queuedRan, false);
   } finally { release(); await backend.close(); await rm(directory, { recursive: true, force: true }); }
 });
+
+test('state reuses redacted profiles until a successful configuration change', async () => {
+  const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { createBackend } = await import('../src/backend/app');
+  const directory = await mkdtemp(join(tmpdir(), 'bartizan-state-'));
+  const file = join(directory, 'config.yaml');
+  const backend = await createBackend({
+    directory, file, helper: '', send() {},
+    capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false },
+  });
+  try {
+    const initial = backend.state();
+    await writeFile(file, 'version: 1\nprofiles:\n  test:\n    auth:\n      password: {source: literal, value: sample}\n');
+    await backend.request('reload-config', []);
+    const { profiles } = backend.state();
+    assert.notEqual(profiles, initial.profiles);
+    assert.deepEqual(profiles[0].spec.auth?.password, { source: 'literal' });
+    assert.equal(backend.state().profiles, profiles);
+    await writeFile(file, 'version: [');
+    await assert.rejects(backend.request('reload-config', []));
+    assert.equal(backend.state().profiles, profiles);
+  } finally { await backend.close(); await rm(directory, { recursive: true, force: true }); }
+});

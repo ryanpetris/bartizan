@@ -1,3 +1,4 @@
+import type { ProfileField } from './profile-fields';
 import type { ApplicationState } from './helper-messages';
 import type { RemoteSession, SessionFailure, HelperMessage, HelperRequest, HelperListener } from './helper-messages';
 export type { RemoteSession } from './helper-messages';
@@ -300,7 +301,7 @@ export type ConnectTarget = { profileId: string } | { host: string; username?: s
 /** The values a connection takes where neither the defaults nor its profile set one. */
 export const builtins: Spec = { port: 22, auth: { method: 'auto', identity_files: [], password: { source: 'prompt' }, passphrase: { source: 'prompt' } }, host_keys: { policy: 'ask' }, terminal: { scrollback: 5000 }, ssh: { ConnectTimeout: 15, ServerAliveInterval: 30, ServerAliveCountMax: 3, ForwardAgent: false } };
 export type ProfileDraft = { token: string; id?: string; file: string; spec: PublicSpec; tags: string[] };
-export type ProfileChanges = { token: string; values: Spec; reset: string[]; tags?: string[] };
+export type ProfileChanges = { token: string; values: Spec; reset: ProfileField[]; tags?: string[] };
 export type ProfileSaveResult = { profileId: string; connectionId?: string; connectionError?: string };
 export type Bounds = { x: number; y: number; width: number; height: number };
 /** Overlays from the bottom up. */

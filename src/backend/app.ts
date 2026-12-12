@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { ensureConfiguration, loadCatalog, resolveSpec, redactSpec, specSchema, type Spec, type Catalog } from '../core/config';
+import { ensureConfiguration, loadCatalog, resolveSpec, redactSpec, specSchema, type Catalog } from '../core/config';
 import { masterArgs } from '../core/ssh';
 import { Askpass } from '../main/askpass';
 import { Sessions } from '../main/sessions';
@@ -27,27 +27,44 @@ export type BackendOptions = {
   capabilities: Capabilities;
   send(event: Event): void;
   appearance?(settings: Settings): void;
-  extend?(context: { sessions: Sessions; changed(): void; send(event: Event): void; handle(name: string, handler: Handler): void; serialize<T>(work: () => Promise<T>): Promise<T>; terminalConnection(id: unknown): string; reportError(source: string, message: string, connectionId?: string, label?: string): void }): BackendExtension;
+  extend?(context: { sessions: Sessions; send(event: Event): void; handle(name: string, handler: Handler): void; serialize<T>(work: () => Promise<T>): Promise<T>; terminalConnection(id: unknown): string; reportError(source: string, message: string, connectionId?: string, label?: string): void }): BackendExtension;
 };
 export async function createBackend(options: BackendOptions) {
   const { file, send, capabilities } = options;
   const handlers = new Map<string, Handler>();
   const handle = (name: string, handler: Handler) => { handlers.set(name, handler); };
-  let settings = { ...defaultSettings };
-  let catalog: Catalog = { settings, defaults: {}, profiles: [], file };
+  let initial: Catalog = { settings: { ...defaultSettings }, defaults: {}, profiles: [], file };
   let configError: string | undefined;
   try {
     ensureConfiguration(file);
-    catalog = loadCatalog(file);
+    initial = loadCatalog(file);
   } catch (error) { configError = String(error); }
-  settings = catalog.settings;
-  const configuration = new Configuration(catalog);
-  configuration.on('changed', catalog => { settings = catalog.settings; options.appearance?.(settings); });
+  const configuration = new Configuration(initial);
+  const publicConfig = ({ file, settings, defaults, profiles }: Catalog) => ({
+    file, settings, defaults: redactSpec(defaults),
+    profiles: profiles.map(profile => ({ ...profile, spec: redactSpec(profile.spec) })),
+  });
+  let published = publicConfig(initial);
+  const publish = (catalog: Catalog) => {
+    configError = undefined;
+    published = publicConfig(catalog);
+    configuration.publish(catalog);
+    options.appearance?.(catalog.settings);
+  };
   const errors = new Errors(log => send({ type: 'errors', log }));
   const reportError = (source: string, message: string, connectionId?: string, label?: string) => errors.report({ source, message, connectionId, label: connectionId ? label ?? sessions.entries.get(connectionId)?.info.label : 'App' });
   const state = (): State => {
-    errors.sync(configError ?? catalog.warning);
-    return { file: catalog.file, settings, capabilities, configError, defaults: redactSpec(catalog.defaults), profiles: catalog.profiles.map(p => ({ ...p, spec: redactSpec(p.spec) })), connections: [...sessions.entries.values()].map(e => e.info), terminals: [...sessions.entries.values()].flatMap(connection => [...connection.terminals.values()].map(terminal => terminal.info)), vncs: [...sessions.entries.values()].flatMap(connection => [...connection.vncs.values()].map(vnc => vnc.info)), workspaces: extension?.state().workspaces ?? [], challenges: [...askpass.challenges, ...(extension?.state().challenges ?? [])] };
+    errors.sync(configError ?? configuration.catalog.warning);
+    const desktop = extension?.state();
+    const connections = [...sessions.entries.values()];
+    return {
+      ...published, capabilities, configError,
+      connections: connections.map(connection => connection.info),
+      terminals: connections.flatMap(connection => [...connection.terminals.values()].map(terminal => terminal.info)),
+      vncs: connections.flatMap(connection => [...connection.vncs.values()].map(vnc => vnc.info)),
+      workspaces: desktop?.workspaces ?? [],
+      challenges: [...askpass.challenges, ...(desktop?.challenges ?? [])],
+    };
   };
   const changed = () => {
     if (closed) return;
@@ -98,22 +115,14 @@ export async function createBackend(options: BackendOptions) {
   handle('clear-errors', () => errors.clear());
   handle('reload-config', () => serialize(async () => {
     try {
-      catalog = loadCatalog(file); configError = undefined;
-      configuration.publish(catalog);
+      publish(loadCatalog(file));
     } catch (error) { configError = String(error); throw error; }
     finally { changed(); }
   }));
   handle('settings', (patch: unknown) => serialize(async () => {
-    catalog = saveSettings(catalog, patch as Partial<typeof settings>);
-    configError = undefined;
-    configuration.publish(catalog);
+    publish(saveSettings(configuration.catalog, patch as Partial<Settings>));
     changed();
   }));
-  const commandPreview = (spec: Spec, port?: number) => {
-    const command = masterArgs(spec, '<application trust store>', port ?? 0, '<control socket>');
-    if (port === undefined) command[command.indexOf('-D') + 1] = '127.0.0.1:<allocated port>';
-    return command;
-  };
   // Each client keeps its latest form draft.
   const drafts = new Map<string, { token: string; draft: Draft }>();
   let client = 'desktop';
@@ -124,7 +133,7 @@ export async function createBackend(options: BackendOptions) {
   };
   handle('profile-draft', (profileId: unknown) => {
     const id = z.string().min(1).optional().parse(profileId);
-    const draft = profileDraft(catalog, id);
+    const draft = profileDraft(configuration.catalog, id);
     const current = { token: randomUUID(), draft };
     drafts.set(client, current);
     const { tags = [], ...spec } = draft.profile ?? {};
@@ -132,7 +141,8 @@ export async function createBackend(options: BackendOptions) {
   });
   handle('profile-preview', (input: unknown) => {
     const changes = profileChangesSchema.parse(input);
-    return commandPreview(resolveDraft(catalog, getDraft(changes.token), changes));
+    const spec = resolveDraft(configuration.catalog, getDraft(changes.token), changes);
+    return masterArgs(spec, '<application trust store>', '<allocated port>', '<control socket>');
   });
   handle('profile-connect', (input: unknown) => { const owner = client; return serialize(async () => {
     const changes = profileChangesSchema.parse(input);
@@ -144,15 +154,14 @@ export async function createBackend(options: BackendOptions) {
     const { id, connect, ...changes } = profileSaveSchema.parse(input);
     const draft = getDraft(changes.token, owner);
     if (draft.id && connect) throw new Error('Save the profile before connecting');
-    const prepared = prepareProfile(catalog, draft, changes, id);
+    const prepared = prepareProfile(configuration.catalog, draft, changes, id);
     const spec = connect ? resolveSpec(prepared.catalog, prepared.id, {}) : undefined;
     saveProfile(draft, prepared);
-    catalog = prepared.catalog; configError = undefined;
-    configuration.publish(catalog);
+    publish(prepared.catalog);
     const result: import('../shared').ProfileSaveResult = { profileId: prepared.id };
     changed();
     if (spec) {
-      try { result.connectionId = await sessions.create({}, prepared.id); }
+      try { result.connectionId = await sessions.create({}, prepared.id, { resolved: spec }); }
       catch (error) { result.connectionError = String(error); }
     }
     return result;
@@ -197,9 +206,9 @@ export async function createBackend(options: BackendOptions) {
   handle('acknowledge', (id, size) => { if (typeof id !== 'string' || !Number.isSafeInteger(size) || size < 0) throw new Error('Invalid acknowledgement'); sessions.processed(client, id, size); });
   const ptyDimension = (value: number) => Number.isInteger(value) && value >= 1 && value <= maxPtyDimension;
   handle('resize', (id, cols, rows, repaint) => { if (typeof id !== 'string' || !ptyDimension(cols) || !ptyDimension(rows)) throw new Error('Invalid terminal size'); sessions.terminals.get(id)?.resize(cols, rows, repaint === true); });
-  const extension = options.extend?.({ sessions, changed, send, handle, serialize, terminalConnection, reportError });
+  const extension = options.extend?.({ sessions, send, handle, serialize, terminalConnection, reportError });
   await askpass.start();
-  options.appearance?.(settings);
+  options.appearance?.(initial.settings);
   return {
     state,
     snapshot: (): Event[] => [{ type: 'state', state: state() }, { type: 'errors', log: errors.snapshot(), initial: true }],

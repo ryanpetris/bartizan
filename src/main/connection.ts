@@ -4,12 +4,12 @@ import { remoteCommand, loginCommand } from './remote-sessions';
 import type { HelperMessage, HelperRequest, RemoteSession } from '../helper-messages';
 import { RemoteHelper } from './remote-helper';
 import { RemoteIntegration } from './remote-integration';
-import { resolveSpec, merge, type Spec, type Catalog } from '../core/config';
+import { connectionSettings, resolvePrepared, validateConnection, type Spec, type Catalog } from '../core/config';
 import { sshHost } from '../core/ssh';
 import type { Configuration } from '../core/configuration';
 import type { Browsers } from './browser';
 import { ApplicationSession } from './application-session';
-import { applications, builtins, type ApplicationId, type Connection, type TerminalSession, type VncDestination } from '../shared';
+import { applications, type ApplicationId, type Connection, type TerminalSession, type VncDestination } from '../shared';
 import type { ConnectionInfo } from './connection-info';
 import type { Askpass } from './askpass';
 import { SshConnection } from './ssh-connection';
@@ -32,7 +32,6 @@ export class ConnectionController {
   private readonly remoteTerminals = new Map<string, TerminalController>();
   readonly info: Connection;
   readonly processes = new Processes(snapshot => { this.info.processes = snapshot; this.changed(); });
-  spec: Spec;
   private transport?: SshConnection;
   get port() { return this.transport?.port ?? 0; }
   get socket() { return this.transport?.socket ?? ''; }
@@ -46,16 +45,18 @@ export class ConnectionController {
   constructor(id: string, private overrides: Spec, profileId: string | undefined, private configuration: Configuration,
     private directory: string, private askpass: Askpass, private askpassHelper: string, private publish: () => void,
     private data: (id: string, chunk: string) => void, private sshFailure: (message: string | undefined, connectionId: string, label: string) => void,
-    private receive: (message: HelperMessage) => void, private terminalIndex: Map<string, TerminalController>) {
-    this.spec = resolveSpec(configuration.catalog, profileId, overrides);
+    private receive: (message: HelperMessage) => void, private terminalIndex: Map<string, TerminalController>,
+    public spec = resolvePrepared(configuration.catalog, profileId, overrides)) {
     this.info = { id, profileId, label: this.spec.label ?? profileId ?? this.spec.host!, host: this.spec.host!, username: this.spec.username, port: this.spec.port, status: 'closed', terminal: {}, processes: [] };
     this.configure(configuration.catalog);
-    configuration.on('changed', this.configure);
+    configuration.on('changed', this.reload);
   }
   readonly changed = () => this.publish();
-  private configure = (catalog: Catalog) => {
-    const profile = catalog.profiles.find(profile => profile.id === this.info.profileId);
-    this.spec = merge(merge(merge(builtins, catalog.defaults), profile?.spec ?? {}), this.overrides);
+  private reload = (catalog: Catalog) => {
+    this.spec = connectionSettings(catalog, this.info.profileId, this.overrides);
+    this.configure(catalog);
+  };
+  private configure(catalog: Catalog) {
     this.info.label = this.spec.label ?? this.info.profileId ?? this.spec.host!;
     this.info.terminal = {
       font: catalog.settings.terminalFont, font_size: catalog.settings.terminalFontSize,
@@ -63,7 +64,7 @@ export class ConnectionController {
       ...this.spec.terminal,
     };
     this.integration.sync(this.spec.remote_sessions ?? catalog.settings.remoteSessionIntegration);
-  };
+  }
   setHelperNeeded(consumer: object, needed: boolean) {
     if (needed) this.helperUsers.add(consumer);
     else this.helperUsers.delete(consumer);
@@ -108,8 +109,7 @@ export class ConnectionController {
     if (this.info.status !== 'closed') throw new Error('Disconnect before reconnecting');
     await this.ended;
     if (this.info.status !== 'closed') return;
-    this.configure(this.configuration.catalog);
-    const spec = resolveSpec(this.configuration.catalog, this.info.profileId, this.overrides);
+    const spec = validateConnection(this.configuration.catalog, this.info.profileId, this.spec);
     Object.assign(this.info, { host: spec.host!, username: spec.username, port: spec.port, status: 'connecting', exitCode: undefined, failure: undefined });
     this.sshFailure(undefined, this.info.id, this.info.label);
     const initial = initialTerminal && !this.terminals.size ? this.allocateTerminal() : undefined;
@@ -270,7 +270,7 @@ export class ConnectionController {
   get destination() {
     if (!this.chosen) return;
     if (this.info.status !== 'closed' && this.transport) return destination(this.transport.spec);
-    try { return destination(resolveSpec(this.configuration.catalog, undefined, this.overrides)); } catch { return; }
+    if (this.spec.host) return destination(this.spec);
   }
   details(): Promise<ConnectionInfo> {
     return this.transport?.details() ?? Promise.resolve({ status: this.info.status, username: this.info.username || userInfo().username });
@@ -292,7 +292,7 @@ export class ConnectionController {
   }
   async dispose() {
     this.disposed = true;
-    this.configuration.off('changed', this.configure);
+    this.configuration.off('changed', this.reload);
     await this.disconnect();
     await this.browsers?.closeConnection();
     for (const terminal of this.terminals.values()) terminal.close();
