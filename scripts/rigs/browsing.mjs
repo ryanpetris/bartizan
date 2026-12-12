@@ -553,6 +553,14 @@ await withDirectory('browsing', async (directory, cleanup) => {
   await api('settings', { theme: 'console' });
   await expect(page.locator('.titlebar-marker img.favicon')).toBeVisible();
   await api('settings', { theme: 'rail' });
+  // Closing the page from the toolbar gives the blank tab's address field the keyboard.
+  await api('browser', session, 'new');
+  await expect(address).toHaveValue('');
+  await row.click();
+  await expect(address).not.toHaveValue('');
+  await page.locator('.browser-toolbar [aria-label="Close Tab"]').click();
+  await expect(address).toHaveValue('');
+  await expect(address).toBeFocused();
   assert.deepEqual(errors, []);
   console.log('Every overlay and tool stays inside the one application window.');
 });

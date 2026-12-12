@@ -430,9 +430,7 @@ export function Browser() {
           label="Close Tab"
           shortcut={keyHint('CmdOrCtrl+W')}
           disabled={!tab}
-          onClick={() => {
-            if (workspace && tab) void act(workspace.id, 'close', tab.id);
-          }}
+          onClick={() => shortcut('close-tab')}
         />
         <div className="progress" hidden={!tab?.loading} aria-hidden="true" />
       </form>
