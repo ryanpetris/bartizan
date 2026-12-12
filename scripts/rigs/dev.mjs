@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { cp, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import electron from 'electron';
 import { chromium, expect } from '@playwright/test';
 import { withDirectory, freePort, waitFor, modalOf, popupOf, tooltipOf, graphicsArgs, startSshd, sshProfile } from './lib/harness.mjs';
 
@@ -18,10 +19,13 @@ await withDirectory('dev', async (directory, cleanup) => {
   cleanup(sshd.stop);
   const config = join(directory, 'config.yaml');
   await writeFile(config, `version: 1\nprofiles:\n  rig:\n${sshProfile(sshd)}`);
+  // electron-vite starts the replacement before Electron releases its profile and debugger port.
+  const launcher = join(directory, 'electron');
+  await writeFile(launcher, '#!/bin/sh\nexec flock --no-fork "$BARTIZAN_DATA_DIR.lock" "$ELECTRON" "$@"\n', { mode: 0o700 });
   const port = await freePort();
   const child = spawn('npm', ['run', 'dev', '--', '--remoteDebuggingPort', String(port), '--', '--config', config, ...graphicsArgs], {
     cwd: checkout, detached: true,
-    env: { ...process.env, BARTIZAN_DATA_DIR: join(directory, 'state') },
+    env: { ...process.env, ELECTRON_EXEC_PATH: launcher, ELECTRON: electron, BARTIZAN_DATA_DIR: join(directory, 'state') },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -63,7 +67,7 @@ await withDirectory('dev', async (directory, cleanup) => {
     await expect.poll(connected).toBe('connected');
     const helperDirectory = join(checkout, 'src/main/remote-helper/helper');
     await writeFile(join(helperDirectory, '.sessions.py.swp'), 'editor swap');
-    await mkdir(join(helperDirectory, '__pycache__'));
+    await mkdir(join(helperDirectory, '__pycache__'), { recursive: true });
     await writeFile(join(helperDirectory, '__pycache__/sessions.pyc'), 'bytecode');
     await new Promise(resolve => setTimeout(resolve, 1500));
     assert.ok(browser.isConnected(), 'Non-source helper files must not restart Electron');

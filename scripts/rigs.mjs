@@ -1,5 +1,5 @@
 // Runs application rigs: `node scripts/rigs.mjs [--docker] [--no-build] [name...]`.
-// Without names every rig runs. A rig whose commands are missing is skipped. `--docker` runs the rigs inside the rig
+// Without names every rig runs. `--docker` runs the rigs inside the rig
 // image, which has every command the rigs use apart from docker.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
@@ -9,7 +9,7 @@ import { basename, dirname } from 'node:path';
 const rigs = {
   applications: ['sshd', 'python3', 'tmux'],
   sessions: ['sshd', 'tmux', 'screen', 'python3'],
-  dev: ['sshd'],
+  dev: ['sshd', 'flock'],
   smoke: [],
   web: ['sshd', 'chromium'],
   vnc: ['sshd', 'python3', 'Xtigervnc', 'tigervncpasswd', 'xclip', 'unshare', 'mount', 'ip', 'chromium'],
@@ -73,8 +73,12 @@ if (flags.has('--docker')) {
 
 const failed = [];
 for (const name of selected) {
-  const missing = rigs[name].filter(command => !available(command));
-  if (missing.length) { console.log(`- ${name}: skipped, needs ${missing.join(', ')}`); continue; }
+  const missing = ['xvfb-run', ...rigs[name]].filter(command => !available(command));
+  if (missing.length) {
+    console.error(`- ${name}: needs ${missing.join(', ')}`);
+    failed.push(name);
+    continue;
+  }
   console.log(`- ${name}`);
   const result = spawnSync('xvfb-run', ['-a', '-s', '-screen 0 1600x1000x24', 'node', `scripts/rigs/${name}.mjs`], { stdio: 'inherit' });
   if (result.status !== 0) failed.push(name);
