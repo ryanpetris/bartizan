@@ -21,7 +21,6 @@ export async function testTerminalRendering(app, first, second) {
   await chooseAppearance(app, 'light'); await waitBackground('rgb(252, 252, 253)');
   await select(second); assert.equal(await background(), 'rgb(252, 252, 253)');
   await page.waitForFunction(selector => document.querySelectorAll(selector).length === 1, renderer);
-  assert.equal(await page.locator(renderer).count(), 1);
   await chooseAppearance(app, 'system');
   await expect.poll(() => application.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe('system');
   const systemDark = await application.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors);

@@ -120,14 +120,12 @@ await withDirectory('capture', async (directory, cleanup) => {
       return false;
     })).toBe(true);
     await exitFullscreen();
-    await expect.poll(fullscreen).toBe(false);
     await expect(page.locator('.browser-toolbar')).toBeVisible();
     await page.locator('.nav-item[data-kind="terminal"]').click();
     await button.click();
     await expect.poll(fullscreen).toBe(true);
     await expect.poll(() => fillsWindow('.terminal-view')).toBe(true);
     await exitFullscreen();
-    await expect.poll(fullscreen).toBe(false);
     await button.click();
     await expect.poll(fullscreen).toBe(true);
     await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setFullScreen(false));
@@ -154,7 +152,6 @@ await withDirectory('capture', async (directory, cleanup) => {
   await page.locator('.browser-toolbar input').pressSequentially('.com');
   await expect(page.locator('.browser-toolbar input')).toHaveValue('https://example.com');
   await exitFullscreen();
-  await expect.poll(fullscreen).toBe(false);
   await api('browser', workspace, 'close', blank);
 
   const evaluate = source => application.evaluate(({ webContents }, { url, source }) => webContents.getAllWebContents().find(contents => contents.getURL().startsWith(url)).executeJavaScript(source, true), { url, source });

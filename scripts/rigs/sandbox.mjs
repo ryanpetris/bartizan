@@ -18,7 +18,6 @@ try {
     assert.equal(result.error, undefined, flag);
     if (/FATAL:.*sandbox/.test(result.stderr)) {
       assert.notEqual(result.status, 0, flag);
-      assert.match(result.stderr, /FATAL:.*sandbox/, flag);
     } else {
       assert.equal(result.status, 1, `${flag}: ${result.stderr}`);
       assert.match(result.stderr, /Bartizan requires Chromium sandboxing|Zygote cannot be disabled if sandbox is enabled/, flag);

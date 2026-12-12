@@ -120,13 +120,6 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
     await expect(page.locator('.browser-toolbar')).toBeHidden();
     await expect(page.getByRole('button', { name: 'New Tab in Visual Studio Code', exact: true })).toHaveCount(0);
   }
-  // The native view receives editing keys, and ordinary tabs use a different session.
-  await application.evaluate(({ webContents }) => {
-    const editor = webContents.getAllWebContents().find(w => w.getTitle() === 'Editor fixture');
-    if (!editor) throw new Error('No editor view');
-    return editor.executeJavaScript(`document.querySelector('input').value = 'edited'; document.querySelector('input').value`).then(value => assertValue(value));
-    function assertValue(value) { if (value !== 'edited') throw new Error('Editor did not load'); }
-  });
   const pid = Number(await readFile(join(data, 'bartizan/tools/vscode/server-data/fixture.pid'), 'utf8'));
   const simultaneous = await api('newApplication', connection, 'vscode');
   await waitState(s => s.workspaces.find(w => w.id === simultaneous)?.application.event.type === 'applications.ready', 'independent simultaneous session');

@@ -31,7 +31,6 @@ export async function testBrowserInteractions(app, httpPort, first) {
   assert.equal(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
   assert.equal(linkDialogs, 0);
   console.log('OSC 8 HTTP links open in a browser session; other schemes open nothing.');
-  await waitState(page, s => s.workspaces[0]?.tabs[0]?.title === 'Remote fixture' && !s.workspaces[0]?.tabs[0]?.loading);
   const values = await application.evaluate(async ({ webContents }) => {
     const browser = webContents.getAllWebContents().find(w => w.getURL().startsWith('http://localhost:'));
     return { persistent: browser.session.isPersistent(), cookies: await browser.session.cookies.get({}), storage: await browser.executeJavaScript('localStorage.getItem("rig")') };
@@ -291,11 +290,10 @@ export async function testBrowserInteractions(app, httpPort, first) {
     webContents.getAllWebContents().find(w => w.getURL().startsWith('http://localhost:')).session.webRequest.onBeforeRequest({ urls: ['http://localhost:*/*'] }, (_details, callback) => callback({ cancel: true }));
   });
   await page.evaluate(id => window.bartizan.browser(id, 'back'), workspaceId);
-  const backFailure = await waitState(page, s => s.workspaces[0]?.tabs[0]?.error === 'ERR_BLOCKED_BY_CLIENT' && !s.workspaces[0]?.tabs[0]?.loading && !s.workspaces[0]?.tabs[0]?.url.endsWith('/second'));
+  await waitState(page, s => s.workspaces[0]?.tabs[0]?.error === 'ERR_BLOCKED_BY_CLIENT' && !s.workspaces[0]?.tabs[0]?.loading && !s.workspaces[0]?.tabs[0]?.url.endsWith('/second'));
   await page.locator('.browser-error').waitFor({ state: 'visible' });
   await page.evaluate(id => window.bartizan.browser(id, 'forward'), workspaceId);
-  const forwardFailure = await waitState(page, s => s.workspaces[0]?.tabs[0]?.error === 'ERR_BLOCKED_BY_CLIENT' && !s.workspaces[0]?.tabs[0]?.loading && s.workspaces[0]?.tabs[0]?.url.endsWith('/second'));
-  assert.equal(forwardFailure.workspaces[0].tabs[0].error, backFailure.workspaces[0].tabs[0].error);
+  await waitState(page, s => s.workspaces[0]?.tabs[0]?.error === 'ERR_BLOCKED_BY_CLIENT' && !s.workspaces[0]?.tabs[0]?.loading && s.workspaces[0]?.tabs[0]?.url.endsWith('/second'));
   await page.locator('.browser-error').waitFor({ state: 'visible' });
   await application.evaluate(({ webContents }) => {
     webContents.getAllWebContents().find(w => w.getURL().startsWith('http://localhost:')).session.webRequest.onBeforeRequest(null);

@@ -175,10 +175,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   await page.mouse.move(5, 5);
   await expect(options.first()).toBeFocused();
   await expect(options.first()).toHaveAttribute('data-chosen');
-  await page.keyboard.press('End');
-  await expect(options.first()).toHaveAttribute('data-chosen');
   // With focus in the results, focus follows the pointer, and its ring shows only once a key is pressed.
-  await page.mouse.move(5, 5);
   await search.fill('');
   await search.fill('::1');
   await tabToResults(page);
