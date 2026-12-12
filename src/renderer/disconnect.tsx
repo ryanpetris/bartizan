@@ -1,7 +1,5 @@
-import { useLayoutEffect, useRef } from 'react';
+import { Confirmation } from './confirmation';
 import { api, run, render, connectionOf, liveItems } from './store';
-import { Button, Icon } from './ui';
-import { openModal } from './dialogs';
 
 let asked: string | undefined;
 /**
@@ -19,35 +17,11 @@ export function disconnect(connectionId: string) {
 }
 /** Asks before a connection with open items disconnects. */
 export function Disconnect() {
-  return asked ? <DisconnectDialog connectionId={asked} /> : <dialog id="disconnect-dialog" className="prompt-dialog" />;
-}
-function DisconnectDialog({ connectionId }: { connectionId: string }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  if (!asked) return null;
+  const connectionId = asked;
   const connection = connectionOf(connectionId);
-  // Cancel takes the focus, so an Enter already on its way does not disconnect.
-  useLayoutEffect(() => {
-    openModal(dialog.current!, dialog.current!.querySelector('button')!);
-  }, []);
-  // A connection that goes or disconnects while the question stands leaves nothing to answer.
-  useLayoutEffect(() => {
-    if (connection?.status !== 'connected') dialog.current?.close();
-  });
-  return <dialog ref={dialog} id="disconnect-dialog" className="prompt-dialog" aria-labelledby="disconnect-title"
-    onClose={() => { asked = undefined; render(); }}>
-    <div className="dialog-form">
-      <header className="dialog-header">
-        <span className="dialog-icon warning"><Icon name="alert" /></span>
-        <div className="dialog-titles">
-          <h2 id="disconnect-title">Disconnect from {connection?.label}?</h2>
-        </div>
-      </header>
-      <footer className="dialog-actions">
-        <Button onClick={() => dialog.current!.close()}>Cancel</Button>
-        <Button className="danger" onClick={() => {
-          dialog.current!.close();
-          void run('session', api.disconnect(connectionId), connectionId);
-        }}>Disconnect</Button>
-      </footer>
-    </div>
-  </dialog>;
+  return <Confirmation id="disconnect" action="Disconnect" title={`Disconnect from ${connection?.label}?`}
+    withdrawn={connection?.status !== 'connected'}
+    onClose={() => { asked = undefined; render(); }}
+    onConfirm={() => void run('session', api.disconnect(connectionId), connectionId)} />;
 }

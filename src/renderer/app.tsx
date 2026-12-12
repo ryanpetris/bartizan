@@ -7,6 +7,7 @@ import { browserShortcut, shortcutKey, type State } from '../shared';
 import {
   api,
   groups,
+  updateNavigation,
   currentConnection,
   revisit,
   store,
@@ -78,7 +79,7 @@ function pressShortcut(shortcut: NonNullable<ReturnType<typeof browserShortcut>>
     if (!connectionId || !selection) return false;
     const items = itemRows(connectionId);
     if (!items.length || typeof shortcut === 'number' && repeat) return true;
-    const shown = selectedRow(store.state, selection);
+    const shown = selectedRow(selection);
     const current = shown ? items.findIndex(row => sameRow(row, shown)) : -1;
     const next = typeof shortcut === 'number' ? shortcut - 1 :
       shortcut === 'next-tab' ? (current + 1) % items.length :
@@ -105,9 +106,9 @@ function pressShortcut(shortcut: NonNullable<ReturnType<typeof browserShortcut>>
 function applyState(state: State) {
   const earlier = store.state;
   const selection = store.selection;
-  const shown = selection && selectedRow(earlier, selection);
+  const shown = selection && selectedRow(selection);
   // The earlier rows in navigation order, read before the new rows take closed items out of the order.
-  const before = shown ? rows(earlier) : [];
+  const before = rows();
   const connection = currentConnection();
   const connectionOrder = groups().map(group => group.connection.id);
   // A session whose active tab closed shows the tab beside it in navigation order: the one after it, or else the one before.
@@ -120,6 +121,7 @@ function applyState(state: State) {
     if (next) neighbours.set(workspace.id, next.id);
   }
   store.state = state;
+  updateNavigation();
   renumber();
   tabState.prune(state);
   recordVisits(state);
@@ -132,7 +134,7 @@ function applyState(state: State) {
     }
   }
   for (const [workspaceId, tabId] of neighbours) activateTab(workspaceId, tabId);
-  const after = rows(state);
+  const after = rows();
   const shownSession = shown?.kind === 'browser' && state.workspaces.find((w) => w.id === shown.id)?.tabs.length;
   if (connection && !state.connections.some(item => item.id === connection)) {
     const index = connectionOrder.indexOf(connection);

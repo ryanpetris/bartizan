@@ -35,7 +35,7 @@ test('application records precede commands and survive tab closure until remote 
   } as unknown as ConnectionController;
   const state: ApplicationState = ApplicationSession.initial('vscode');
   let rejectNavigation!: (error: Error) => void;
-  const navigation = new Promise<void>((resolve, reject) => { rejectNavigation = reject; });
+  const navigation = new Promise<void>((_resolve, reject) => { rejectNavigation = reject; });
   const browser = { info: { application: state, tabs: [{ id: 'tab' }] }, tabs: new Map([['tab', {}]]), closed: false, action: () => navigation } as unknown as BrowserSession;
   const application = new ApplicationSession(connection, browser, 'vscode');
   application.start();

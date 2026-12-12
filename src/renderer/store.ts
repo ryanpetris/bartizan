@@ -305,68 +305,67 @@ const orders: Record<string, string[]> = (() => {
     return {};
   }
 })();
-/** Keeps the order, and gives the main process the order of a connection's items for the links it opens. */
-function saveOrders(scope: string) {
-  try {
-    sessionStorage.setItem('navigation-order', JSON.stringify(orders));
-  } catch {
-    /* The order still applies until the page reloads. */
+let navigation: Group[] = [];
+let visibleRows: Row[] = [];
+const tabs = new Map<string, Workspace['tabs']>();
+export const groups = () => navigation;
+export const rows = () => visibleRows;
+export const sessionTabs = (workspace: Workspace) => tabs.get(workspace.id) ?? workspace.tabs;
+export const scopeKeys = (scope: string) => orders[scope] ?? [];
+
+/** Apply saved order once per state change. New items follow the surviving items in arrival order. */
+export function updateNavigation(moved?: string) {
+  const { connections, terminals, vncs, workspaces } = store.state;
+  let changed = false;
+  function ordered<T>(scope: string, items: T[], key: (item: T) => string): T[] {
+    const pending = new Map(items.map(item => [key(item), item]));
+    const known = scopeKeys(scope);
+    const result: T[] = [];
+    for (const id of known) {
+      const item = pending.get(id);
+      if (item !== undefined) result.push(item);
+      pending.delete(id);
+    }
+    if (pending.size || result.length !== known.length || moved === scope) {
+      for (const item of pending.values()) result.push(item);
+      orders[scope] = result.map(key);
+      changed = true;
+      if (scope.startsWith('items:')) api.orderItems(scope.slice(6), orders[scope]);
+    }
+    return result;
   }
-  const [kind, id] = scope.split(':');
-  if (kind === 'items') api.orderItems(id!, orders[scope]!);
-}
-/**
- * Sorts items by their order in the scope. An item the scope has not shown before joins the end, and the items gone by
- * then leave the order.
- */
-function ordered<T>(scope: string, items: T[], key: (item: T) => string): T[] {
-  const keys = items.map(key),
-    known = orders[scope] ?? [],
-    fresh = keys.filter((item) => !known.includes(item));
-  if (fresh.length) {
-    orders[scope] = [...known.filter((item) => keys.includes(item)), ...fresh];
-    saveOrders(scope);
+
+  const entries = new Map(connections.map(connection => [connection.id, [] as Entry[]]));
+  for (const terminal of terminals)
+    entries.get(terminal.connectionId)?.push({ key: `terminal:${terminal.id}`, terminal });
+  for (const vnc of vncs)
+    entries.get(vnc.connectionId)?.push({ key: `vnc:${vnc.id}`, vnc });
+  tabs.clear();
+  for (const workspace of workspaces) {
+    entries.get(workspace.connectionId)?.push({ key: `session:${workspace.id}`, workspace });
+    tabs.set(workspace.id, ordered(`tabs:${workspace.id}`, workspace.tabs, tab => tab.id));
   }
-  const order = orders[scope] ?? known;
-  return [...items].sort((a, b) => order.indexOf(key(a)) - order.indexOf(key(b)));
+  navigation = ordered('connections', connections, connection => connection.id).map(connection => ({
+    connection,
+    entries: ordered(`items:${connection.id}`, entries.get(connection.id)!, entry => entry.key),
+  }));
+  visibleRows = navigation.flatMap(groupRows);
+  if (changed) {
+    try {
+      sessionStorage.setItem('navigation-order', JSON.stringify(orders));
+    } catch {
+      /* The order still applies until the page reloads. */
+    }
+  }
 }
-/** The keys a scope currently shows, in navigation order. */
-export function scopeKeys(scope: string): string[] {
-  const [kind, id] = scope.split(':');
-  if (kind === 'connections') return groups().map((group) => group.connection.id);
-  if (kind === 'items') return groups().find((group) => group.connection.id === id)?.entries.map((entry) => entry.key) ?? [];
-  const workspace = store.state.workspaces.find((w) => w.id === id);
-  return workspace ? sessionTabs(workspace).map((tab) => tab.id) : [];
-}
+
 /** Moves a key before another one, or to the end, within its scope. */
 export function moveKey(scope: string, key: string, before?: string) {
   const keys = scopeKeys(scope).filter((item) => item !== key);
   keys.splice(before === undefined ? keys.length : keys.indexOf(before), 0, key);
   orders[scope] = keys;
-  saveOrders(scope);
+  updateNavigation(scope);
   render();
-}
-export const sessionTabs = (workspace: Workspace) => ordered(`tabs:${workspace.id}`, workspace.tabs, (tab) => tab.id);
-
-/** A connection's terminals, VNC tabs and browser sessions, in navigation order. */
-function entries(connection: Connection, state: State): Entry[] {
-  const found = new Map<string, Entry>();
-  for (const terminal of state.terminals)
-    if (terminal.connectionId === connection.id)
-      found.set(`terminal:${terminal.id}`, { key: `terminal:${terminal.id}`, terminal });
-  for (const vnc of state.vncs)
-    if (vnc.connectionId === connection.id) found.set(`vnc:${vnc.id}`, { key: `vnc:${vnc.id}`, vnc });
-  for (const workspace of state.workspaces)
-    if (workspace.connectionId === connection.id)
-      found.set(`session:${workspace.id}`, { key: `session:${workspace.id}`, workspace });
-  return ordered(`items:${connection.id}`, [...found.values()], (entry) => entry.key);
-}
-/** Each connection in navigation order with its entries. */
-export function groups(state = store.state): Group[] {
-  return ordered('connections', state.connections, (connection) => connection.id).map((connection) => ({
-      connection,
-      entries: entries(connection, state),
-    }));
 }
 /** A profile's connecting or connected connection, whether or not it has children. */
 export const activeConnection = (profileId?: string) =>
@@ -376,8 +375,8 @@ export const activeConnection = (profileId?: string) =>
 export type Row = { kind: 'connection' | 'terminal' | 'vnc' | 'browser' | 'remote' | 'details'; id: string; tab?: string; connectionId: string };
 export const sameRow = (a: Row, b: Row) => a.kind === b.kind && a.id === b.id && a.tab === b.tab;
 /** Visible rows in navigation order, each connection first; a browser session contributes its tabs in session order. */
-export function rows(state = store.state): Row[] {
-  return groups(state).flatMap(({ connection, entries }) => [
+function groupRows({ connection, entries }: Group): Row[] {
+  return [
     { kind: 'connection' as const, id: connection.id, connectionId: connection.id },
     ...entries.flatMap((entry): Row[] =>
       entry.terminal
@@ -393,7 +392,7 @@ export function rows(state = store.state): Row[] {
     ),
     ...(remoteVisible(connection) ? [{ kind: 'remote' as const, id: connection.id, connectionId: connection.id }] : []),
     { kind: 'details' as const, id: connection.id, connectionId: connection.id },
-  ]);
+  ];
 }
 export function itemRows(connectionId: string): Row[] {
   return rows().filter(row => row.connectionId === connectionId && (row.kind === 'terminal' || row.kind === 'vnc' || row.kind === 'browser'));
@@ -403,11 +402,11 @@ export function itemOrdinals(connectionId: string) {
   return new Map(itemRows(connectionId).slice(0, 9).map((row, index) => [row.tab ? `tab:${row.tab}` : `${row.kind}:${row.id}`, index + 1]));
 }
 /** The row a selection shows; a browser session shows its active tab. */
-export function selectedRow(state: State, selection: NonNullable<Selection>): Row | undefined {
+export function selectedRow(selection: NonNullable<Selection>): Row | undefined {
   if (selection.kind === 'connect') return undefined;
-  const workspace = selection.kind === 'browser' ? state.workspaces.find((w) => w.id === selection.id) : undefined;
+  const workspace = selection.kind === 'browser' ? store.state.workspaces.find((w) => w.id === selection.id) : undefined;
   const tab = workspace && activeTab(workspace)?.id;
-  return rows(state).find((row) => row.kind === selection.kind && row.id === selection.id && row.tab === tab);
+  return rows().find((row) => row.kind === selection.kind && row.id === selection.id && row.tab === tab);
 }
 
 /** Tabs the user chose whose selection the main process has not confirmed yet. */

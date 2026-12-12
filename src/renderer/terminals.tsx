@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Terminal, type ILinkProvider, type ITheme } from '@xterm/xterm';
+import { Terminal, type ILinkProvider } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';

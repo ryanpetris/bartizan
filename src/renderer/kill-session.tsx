@@ -1,8 +1,6 @@
-import { useLayoutEffect, useRef } from 'react';
+import { Confirmation } from './confirmation';
 import type { RemoteSession } from '../shared';
-import { api, run, store, render, connectionOf } from './store';
-import { Button, Icon } from './ui';
-import { openModal } from './dialogs';
+import { api, run, render, connectionOf } from './store';
 
 let asked: { connectionId: string; session: RemoteSession } | undefined;
 export function openKill(connectionId: string, session: RemoteSession) {
@@ -12,36 +10,12 @@ export function openKill(connectionId: string, session: RemoteSession) {
 }
 /** Asks before a session on the host is ended, which no client can undo. */
 export function KillSession() {
-  return asked ? <KillDialog asked={asked} /> : <dialog id="kill-dialog" className="prompt-dialog" />;
-}
-function KillDialog({ asked: { connectionId, session } }: { asked: NonNullable<typeof asked> }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  if (!asked) return null;
+  const { connectionId, session } = asked;
   const connection = connectionOf(connectionId);
-  useLayoutEffect(() => {
-    openModal(dialog.current!, dialog.current!.querySelector('button')!);
-  }, []);
-  // A session that goes away while the question stands leaves nothing to answer.
-  useLayoutEffect(() => {
-    if (!connection?.remoteSessions?.sessions.some(s => s.key === session.key)) dialog.current?.close();
-  });
-  const context = `${session.group} on ${connection?.label ?? ''}`.trim();
-  return <dialog ref={dialog} id="kill-dialog" className="prompt-dialog" aria-labelledby="kill-title"
-    onClose={() => { asked = undefined; render(); }}>
-    <div className="dialog-form">
-      <header className="dialog-header">
-        <span className="dialog-icon warning"><Icon name="alert" /></span>
-        <div className="dialog-titles">
-          <h2 id="kill-title">Kill session “{session.label}”?</h2>
-          <p className="dialog-context">{context}</p>
-        </div>
-      </header>
-      <footer className="dialog-actions">
-        <Button onClick={() => dialog.current!.close()}>Cancel</Button>
-        <Button className="danger" onClick={() => {
-          dialog.current!.close();
-          void run('session', api.killRemoteSession(connectionId, session.key), connectionId);
-        }}>Kill</Button>
-      </footer>
-    </div>
-  </dialog>;
+  return <Confirmation id="kill" action="Kill" title={`Kill session “${session.label}”?`}
+    context={`${session.group} on ${connection?.label ?? ''}`.trim()}
+    withdrawn={!connection?.remoteSessions?.sessions.some(s => s.key === session.key)}
+    onClose={() => { asked = undefined; render(); }}
+    onConfirm={() => void run('session', api.killRemoteSession(connectionId, session.key), connectionId)} />;
 }

@@ -1,5 +1,5 @@
 import type { HelperEnvelope, HelperMessage } from './helper-messages';
-import { terminalInputInterrupted, vncLimits, type API, type Event } from './shared';
+import { terminalInputInterrupted, vncLimits, type API } from './shared';
 import { maxTerminalInputChunk, type Transport } from './transport';
 export function createClient(transport: Transport, requestAttention: API['requestAttention'] = () => {}): API {
   let nextId = 0;

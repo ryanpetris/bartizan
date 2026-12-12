@@ -55,6 +55,7 @@ function DetailsPage({ connection }: { connection: Connection }) {
       finally { pending = false; }
     };
     void read();
+    if (connection.status !== 'connected') return;
     const timer = setInterval(() => void read(), 2000);
     return () => clearInterval(timer);
   }, [connection.id, connection.status]);
