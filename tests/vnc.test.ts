@@ -62,6 +62,9 @@ test('VNC validates destinations without DNS and brackets IPv6 only for SSH forw
     assert.equal(vncDestinationSchema.parse({ host }).host, host);
   }
   assert.equal(vncDestinationSchema.parse({ host: '[::1]' }).host, '::1');
+  const international = vncDestinationSchema.parse({ host: 'bücher.invalid' });
+  assert.equal(international.host, 'bücher.invalid');
+  assert.ok(vncArgs(transport, international).includes('xn--bcher-kva.invalid:5900'));
   for (const host of ['', '-option', 'host:5900', 'host/name', 'user@host', 'host\nname', 'host;command', '[::1', '[::1]:5900', '1.2.3.999']) {
     assert.throws(() => vncDestinationSchema.parse({ host }), host);
   }

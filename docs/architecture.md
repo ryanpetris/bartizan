@@ -76,7 +76,7 @@ Each terminal runs another `ssh` process in a `node-pty` pseudo-terminal and use
 
 [SSH argument generation](../src/core/ssh.ts) uses `-F none`, explicit authentication settings and Bartizan's own trust store. Authentication prompts go through an askpass helper to a private Unix socket. The broker supplies a configured credential once for each recognized password/passphrase kind and sends remaining prompts to the UI.
 
-Pinned connections use an OpenSSH `KnownHostsCommand` helper. Stock `ssh-keygen` fingerprints configured plain public keys into SHA-256 pins alongside any configured SHA-256 fingerprints. The helper rejects host certificates and matches OpenSSH's offered SHA-256 fingerprint against those pins.
+Pinned connections use an OpenSSH `KnownHostsCommand` helper. Stock `ssh-keygen` fingerprints configured plain public keys into SHA-256 pins alongside any configured SHA-256 fingerprints. The helper rejects host certificates and matches OpenSSH's offered SHA-256 fingerprint against those pins. The backend queries `ssh -Q key-plain` lazily once and uses that same list when matching.
 
 ## VNC transport
 
@@ -106,7 +106,7 @@ Closing a session cancels downloads and authentication prompts, closes its views
 
 ## Configuration Writes
 
-[Configuration parsing](../src/core/config.ts) uses `yaml` and strict Zod schemas. Successful settings saves, profile saves and configuration reloads publish a configuration event. Each connection controller subscribes and resolves built-ins, shared defaults, its profile and explicit connection overrides. Global terminal preferences fill unspecified terminal settings. Discovery changes are sent to the helper immediately; SSH transport settings apply on the next connection. Controllers remain subscribed while disconnected and unsubscribe on disposal. Relative file paths resolve against the configuration file.
+[Configuration parsing](../src/core/config.ts) uses `yaml` and Zod for per-item validation and recovery. Successful settings saves, profile saves and configuration reloads publish a configuration event. Each connection controller subscribes and resolves built-ins, shared defaults, its profile and explicit connection overrides. Global terminal preferences fill unspecified terminal settings. Discovery changes are sent to the helper immediately; SSH transport settings apply on the next connection. Controllers remain subscribed while disconnected and unsubscribe on disposal. Relative file paths resolve against the configuration file.
 
 [Profile persistence](../src/core/profiles.ts) edits the parsed YAML document rather than serializing only a new configuration object. A draft records the file contents and resolved target. Saving checks that both still match before atomically replacing the target, preserving symlinks and file permissions.
 

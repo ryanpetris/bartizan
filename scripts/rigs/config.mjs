@@ -114,4 +114,13 @@ await withDirectory('config', async (directory, cleanup) => {
   assert.deepEqual(restored.profiles.map(p => p.id), ['fixture']);
   assert.deepEqual(app.errors, []);
   console.log('An explicit --config path is created and used for that launch only; the default configuration is kept.');
+
+  await writeFile(file, 'version: 1\nsettings: dark\nprofiles: []\nfuture: true\n');
+  await app.api('reloadConfig');
+  await app.api('settings', { appearance: 'light' });
+  assert.deepEqual(parse(await readFile(file, 'utf8')), { version: 1, settings: { appearance: 'light' }, profiles: [], future: true });
+  await saveProfile('saved', file);
+  assert.deepEqual(parse(await readFile(file, 'utf8')), {
+    version: 1, settings: { appearance: 'light' }, profiles: { saved: { host: 'example.invalid' } }, future: true,
+  });
 });

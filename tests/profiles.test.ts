@@ -125,3 +125,21 @@ test('edits change only the edited profile when keys are numeric or nodes are sh
   result = edit(commented, 'a', { auth: { password: { source: 'file', path: 'secret' } } });
   assert.match(result.source, /password:\n *# production\n *source: file # source\n *path: secret\n/);
 });
+
+test('drafts and unrelated edits preserve ignored YAML without returning rejected values', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bartizan-profile-'));
+  try {
+    const file = join(dir, 'config.yaml');
+    const profile = { host: 'example.invalid', auth: { password: { source: 'unknown', value: 'private' } },
+      host_keys: { public_keys: ['ssh-unknown ignored'] }, tags: [true, 'kept'], extra: 'untouched' };
+    writeFileSync(file, yaml({ version: 1, profiles: { edit: profile, broken: false } }));
+    const catalog = loadCatalog(file), draft = profileDraft(catalog, 'edit');
+    assert.doesNotMatch(JSON.stringify(draft.profile), /ignored|private|untouched/);
+    assert.deepEqual(draft.profile?.tags, ['kept']);
+    assert.equal(resolveDraft(catalog, draft, changes).host, profile.host);
+    const prepared = prepareProfile(catalog, draft, { ...changes, values: { port: 2222 } });
+    saveProfile(draft, prepared);
+    assert.deepEqual(parse(readFileSync(file, 'utf8')).profiles, { edit: { ...profile, port: 2222 }, broken: false });
+    assert.equal(prepared.catalog.warning, catalog.warning);
+  } finally { rmSync(dir, { recursive: true }); }
+});

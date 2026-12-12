@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import { hostKeyPins } from '../core/host-keys';
+import { hostKeyPins, plainKeyTypes } from '../core/host-keys';
 import type { Spec } from '../core/config';
 import { masterArgs, preflight } from '../core/ssh';
 import { unusedPort } from '../core/relay';
@@ -16,6 +16,7 @@ function transportFailure(stderr: string, code: number, established: boolean) {
   const reason = /\b(?:Connection (?:refused|reset|closed|timed out)|Broken pipe|Host key verification failed|Permission denied|Could not resolve hostname|Network is unreachable|No route to host|Address already in use)\b/i;
   const preAuthReason = established ? undefined : lines.map(line =>
     line.match(/^Unable to negotiate with .+?: (no matching (?:host key type|key exchange method|cipher) found)\. Their offer: /)?.[1]
+    ?? (line.startsWith('Unable to negotiate with ') ? 'SSH negotiation failed' : undefined)
     ?? line.match(/^Received disconnect from .+ port \d+:\d+: (Too many authentication failures)\.?$/)?.[1]
     ?? line.match(/^(Bad owner or permissions) on /)?.[1]
     ?? line.match(/^Load key ".+": (bad permissions)$/)?.[1]
@@ -53,7 +54,7 @@ export class SshConnection {
       this.port = await unusedPort();
       const environment = this.askpass.register(this.id, this.spec, process.execPath, this.askpassHelper);
       const child = this.child = spawn('ssh', [...masterArgs(this.spec, trust, this.port, this.socket, helper)], {
-        env: { ...process.env, ...environment, BARTIZAN_HOST_KEY_JS: join(dirname(this.askpassHelper), 'host-key.cjs'), BARTIZAN_HOST_KEY_PINS: JSON.stringify(pins), LC_ALL: 'C' }, stdio: ['ignore', 'ignore', 'pipe'],
+        env: { ...process.env, ...environment, BARTIZAN_HOST_KEY_JS: join(dirname(this.askpassHelper), 'host-key.cjs'), BARTIZAN_HOST_KEY_PINS: helper ? JSON.stringify({ pins, types: plainKeyTypes() }) : undefined, LC_ALL: 'C' }, stdio: ['ignore', 'ignore', 'pipe'],
       });
       let stderr = '', exited: number | undefined;
       let established = false;

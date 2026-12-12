@@ -1,3 +1,4 @@
+import { parse, stringify } from 'yaml';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -62,7 +63,7 @@ await withDirectory('integration', async (directory, cleanup) => {
   const profile = (host, policy) => `    host: "${host}"\n    port: ${sshd.port}\n    auth:\n      method: key\n      identity_files: [${JSON.stringify(sshd.identity)}]\n      passphrase: {source: literal, value: rig-passphrase}\n    host_keys:\n      policy: ${policy}\n`;
   const config = join(directory, 'rig.yaml');
   // `ask` uses another host name, so its trust decisions stay apart from the other profiles'.
-  await writeFile(config, `version: 1\nprofiles:\n  rig:\n${profile('127.0.0.1', 'accept-new')}  other:\n${profile('127.0.0.1', 'accept-new')}  ask:\n${profile('localhost', 'ask')}  template:\n    host: "127.0.0.1"\n    port: ${sshd.port}\n    auth:\n      method: key\n  broken:\n    host: example.invalid\n    ssh:\n      Ciphers: not-a-cipher\n`);
+  await writeFile(config, `version: 1\nprofiles:\n  rig:\n${profile('127.0.0.1', 'accept-new')}  other:\n${profile('127.0.0.1', 'accept-new')}  ask:\n${profile('localhost', 'ask')}  template:\n    host: "127.0.0.1"\n    port: ${sshd.port}\n    auth:\n      method: key\n  broken: {}\n`);
   const trust = join(directory, 'state', 'ssh', 'known_hosts');
   let app = await launch(directory, config);
   cleanup(() => app.close());
@@ -96,7 +97,9 @@ await withDirectory('integration', async (directory, cleanup) => {
   await api('disconnect', retained);
   const terminalsBeforeFailure = (await state()).terminals.map(t => t.id);
   const validConfig = await readFile(config, 'utf8');
-  await writeFile(config, validConfig.replace('  other:\n', '  other:\n    ssh:\n      Ciphers: not-a-cipher\n'));
+  const incomplete = parse(validConfig);
+  incomplete.profiles.other.auth = { method: 'key' };
+  await writeFile(config, stringify(incomplete));
   await api('reloadConfig');
   for (let attempt = 0; attempt < 2; attempt++) {
     await assert.rejects(api('connect', { profileId: 'other' }));

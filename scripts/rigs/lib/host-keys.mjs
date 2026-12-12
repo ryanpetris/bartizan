@@ -34,6 +34,10 @@ export async function testHostKeyPins(app, config, publicKey, otherPublicKey) {
     });
   });
   try {
+    await pinned({ policy: 'strict', public_keys: ['ssh-unknown ignored'] });
+    const unpinned = await api('connect', { profileId: 'pinned' });
+    await wait(unpinned, 'connected');
+    await close(unpinned);
     for (const policy of ['ask', 'strict', 'accept-new', 'off']) for (const pins of [{ fingerprints: [wrong] }, { public_keys: [wrongKey] }]) {
       await page.evaluate(() => { window.rigPinOutput = ''; window.rigPinPrompts = []; });
       await pinned({ policy, ...pins }, { passphrase: { source: 'prompt' } });
@@ -43,7 +47,7 @@ export async function testHostKeyPins(app, config, publicKey, otherPublicKey) {
       assert.equal(await page.evaluate(() => window.rigPinPrompts.length), 0);
       await api('removeConnection', id);
     }
-    for (const pins of [{ fingerprints: [wrong, fingerprint] }, { public_keys: [key] }, { fingerprints: [wrong], public_keys: [key] }, { fingerprints: [fingerprint], public_keys: [wrongKey] }]) {
+    for (const pins of [{ fingerprints: [wrong, fingerprint] }, { public_keys: ['ssh-unknown ignored', key] }, { fingerprints: [wrong], public_keys: [key] }, { fingerprints: [fingerprint], public_keys: [wrongKey] }]) {
       await pinned({ policy: 'off', ...pins });
       const id = await api('connect', { profileId: 'pinned' });
       await wait(id, 'connected');

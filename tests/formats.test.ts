@@ -27,12 +27,11 @@ test('format errors are bounded and do not disclose source credentials', () => {
     for (const [name, source] of [
       ['broken.yaml', 'version: 1\nprofiles: [private-value'],
       ['duplicate.yaml', 'version: 1\nversion: 1'],
-      ['complex-key.yaml', 'version: 1\nprofiles: {[example]: {}}'],
       ['documents.yml', 'version: 1\n---\nversion: 1'],
-      ['cycle.yaml', 'version: 1\nprofiles: &cycle\n  cycle: *cycle'],
       ['custom.yaml', 'version: 1\nprofiles: !private-value {}'],
-      ['reserved.yaml', 'version: 1\nprofiles:\n  __proto__: {}'],
       ['scalar.yaml', 'version=1'],
+      ['unsupported.yaml', 'version: 2'],
+      ['missing.yaml', 'defaults: {}'],
       ['null.yaml', 'null'],
     ]) {
       const file = join(dir, name); writeFileSync(file, source);

@@ -59,6 +59,7 @@ test('initial SSH failures report recognized reasons without banners or connecti
       const reason = `no matching ${kind} found`;
       return [`Unable to negotiate with example.invalid port 22: ${reason}. Their offer: custom-algorithm`, reason];
     }),
+    ['Unable to negotiate with example.invalid port 22: no matching MAC found. Their offer: custom-algorithm', 'SSH negotiation failed'],
     ['Received disconnect from example.invalid port 22:2: Too many authentication failures\nDisconnected from example.invalid port 22', 'Too many authentication failures'],
     ['Bad owner or permissions on /private/config', 'Bad owner or permissions'],
     ['Load key "/private/identity": bad permissions\nuser@example.invalid: Permission denied (publickey).', 'bad permissions'],

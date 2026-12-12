@@ -11,12 +11,12 @@ export function parseConnectionInfo(output: string): Partial<ConnectionInfo> {
   const values: Partial<ConnectionInfo> = {};
   const fields = { tcp: 'endpoints', duration: 'duration', kexalgorithm: 'kex', hostkeyalgorithm: 'hostKey', cipher: 'cipher', mac: 'mac', compression: 'compression' } as const;
   for (const line of output.split(/\r?\n/)) {
-    const field = /^  (\w+) (.+)$/.exec(line);
+    const field = /^(\w+)\s+(.+)$/.exec(line.trim());
     if (!field) continue;
     const key = fields[field[1] as keyof typeof fields];
-    if (key) values[key] = field[2];
+    if (Object.hasOwn(fields, field[1])) values[key] = field[2];
     if (field[1] === 'traffic') {
-      const traffic = /^\d+ pkts \d+ blks (\S+) in, \d+ pkts \d+ blks (\S+) out$/.exec(field[2]);
+      const traffic = /(\S+)\s+in,\s+(?:.*\s)?(\S+)\s+out$/.exec(field[2]);
       if (traffic) { values.received = traffic[1]; values.sent = traffic[2]; }
     }
   }

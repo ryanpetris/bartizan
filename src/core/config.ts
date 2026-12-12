@@ -6,6 +6,7 @@ import { isScalar, parseDocument, type Document } from 'yaml';
 import { z } from 'zod';
 import { builtins, defaultSettings, normalizeHost, profileIdPattern, usernamePattern, type Settings } from '../shared';
 import { settingsSchema, fontSchema, fontSizeSchema } from './settings';
+import { rejectedOptions } from './ssh';
 import { fingerprintPattern, publicKeyFingerprint } from './host-keys';
 
 const text = z.string().max(4096).refine(s => !/[\x00-\x1f\x7f]/.test(s), 'Control characters are not allowed');
@@ -17,16 +18,15 @@ export const secretSchema = z.discriminatedUnion('source', [
   z.strictObject({ source: z.literal('literal'), value: secretValue }),
   z.strictObject({ source: z.literal('file'), path: pathValue }),
 ]);
-/** An OpenSSH algorithm list, optionally starting with `+`, `^` or `-`; an empty list uses OpenSSH's defaults. */
-const algorithms = z.string().regex(/^(?:[+^-]?[\w*?][\w@.+*?-]*(?:,[\w*?][\w@.+*?-]*)*)?$/, 'Expected an OpenSSH algorithm list');
+const algorithms = z.string().regex(/^[^\0\r\n]*$/, 'Expected a single line');
 const yesNo = z.boolean();
-const seconds = z.number().int().min(0).max(86400);
+const duration = z.union([z.int().nonnegative(), name]);
 export const sshSchema = z.strictObject({
-  ConnectTimeout: seconds.optional(), ServerAliveInterval: seconds.optional(),
-  ServerAliveCountMax: z.number().int().min(0).max(1000).optional(),
+  ConnectTimeout: duration.optional(), ServerAliveInterval: duration.optional(),
+  ServerAliveCountMax: z.int().nonnegative().optional(),
   ForwardAgent: yesNo.optional(), Compression: yesNo.optional(),
   TCPKeepAlive: yesNo.optional(), AddressFamily: z.enum(['any', 'inet', 'inet6']).optional(),
-  LogLevel: z.enum(['QUIET', 'FATAL', 'ERROR', 'INFO', 'VERBOSE']).optional(),
+  LogLevel: name.optional(),
   KexAlgorithms: algorithms.optional(), Ciphers: algorithms.optional(), MACs: algorithms.optional(),
   HostKeyAlgorithms: algorithms.optional(), PubkeyAcceptedAlgorithms: algorithms.optional(),
 });
@@ -45,7 +45,7 @@ export const specSchema = z.strictObject({
     agent: pathValue.optional(),
     password: secretSchema.optional(), passphrase: secretSchema.optional(),
   }).optional(),
-  host_keys: z.strictObject({ policy: z.enum(['ask', 'strict', 'accept-new', 'off']).optional(), fingerprints: z.array(z.string().regex(fingerprintPattern, 'Expected a SHA256 host key fingerprint')).optional(), public_keys: z.array(z.string().refine(value => { try { publicKeyFingerprint(value); return true; } catch { return false; } }, 'Expected an Ed25519, ECDSA or RSA public host key')).optional() }).optional(),
+  host_keys: z.strictObject({ policy: z.enum(['ask', 'strict', 'accept-new', 'off']).optional(), fingerprints: z.array(z.string().regex(fingerprintPattern, 'Expected a SHA256 host key fingerprint')).optional(), public_keys: z.array(z.string().refine(value => { try { publicKeyFingerprint(value); return true; } catch { return false; } }, 'Expected a supported plain OpenSSH public key')).optional() }).optional(),
   remote_sessions: z.boolean().optional(),
   terminal: z.strictObject({ webgl: z.boolean().optional(), ligatures: z.boolean().optional(), font: fontSchema.optional(), font_size: fontSizeSchema.optional(), scrollback: z.number().int().min(0).max(100000).optional() }).optional(),
   ssh: sshSchema.optional(),
@@ -56,7 +56,7 @@ export type PublicSecret = Exclude<Secret, { source: 'literal' }> | { source: 'l
 export type PublicSpec = Omit<Spec, 'auth'> & { auth?: Omit<NonNullable<Spec['auth']>, 'password' | 'passphrase'> & { password?: PublicSecret; passphrase?: PublicSecret } };
 export type Profile = { id: string; tags: string[]; spec: Spec };
 export type PublicProfile = Omit<Profile, 'spec'> & { spec: PublicSpec };
-export type Catalog = { settings: Settings; defaults: Spec; profiles: Profile[]; file: string };
+export type Catalog = { settings: Settings; defaults: Spec; profiles: Profile[]; file: string; warning?: string };
 export const tagsSchema = z.array(text.refine(value => !/[\u0080-\u009f]/.test(value), 'Control characters are not allowed').transform(value => value.trim()).pipe(z.string().min(1))).transform(values => {
   const seen = new Set<string>();
   return values.filter(value => {
@@ -109,23 +109,76 @@ export function parseConfiguration(file: string, source = readConfiguration(file
   return document;
 }
 
-export function loadCatalog(file: string, source?: string): Catalog {
+/** Only the file loader can discard invalid settings. Editors validate their changes against the strict schemas. */
+export function readCatalog(file: string, source?: string) {
   file = resolve(file);
-  try {
-    const parsed: unknown = parseConfiguration(file, source).toJS();
-    const rawProfiles = parsed && typeof parsed === 'object' && 'profiles' in parsed ? parsed.profiles : undefined;
-    if (rawProfiles && typeof rawProfiles === 'object' && Object.hasOwn(rawProfiles, '__proto__')) throw new Error(`${file}: Invalid profile ID`);
-    const config = fileSchema.parse(parsed);
-    const defaults = locate(config.defaults ?? {}, file);
-    const profiles = Object.entries(config.profiles ?? {}).map(([id, raw]) => {
-      const { tags = [], ...settings } = raw;
-      return { id, tags, spec: locate(settings, file) };
-    });
-    return { settings: { ...defaultSettings, ...config.settings }, defaults, profiles, file };
-  } catch (error) {
-    if (error instanceof z.ZodError) throw new Error(`${file}: ${error.issues.map(i => `${i.path.join('.')}: ${i.code}`).join('; ')}`);
-    throw error;
+  const input = parseConfiguration(file, source).toJS();
+  const ignored = new Set<string>();
+  // Zod skips this reserved record key.
+  if (input?.profiles && Object.hasOwn(input.profiles, '__proto__')) ignored.add('profiles.__proto__');
+  const result = fileSchema.safeParse(input);
+  if (!result.success) {
+    const lists = new Map<string, { path: PropertyKey[]; indices: Set<number> }>();
+    // Copy each edited mapping so that a YAML alias used elsewhere keeps its own settings.
+    const parent = (path: PropertyKey[]) => {
+      let node = input;
+      for (const part of path.slice(0, -1)) node = node[part] = { ...node[part] };
+      return node;
+    };
+    // Remove unknown fields before discarding a credential that contains them.
+    for (const issue of [...result.error.issues].reverse()) {
+      const path = [...issue.path];
+      if (issue.code === 'unrecognized_keys') {
+        for (const key of issue.keys) {
+          const field = [...path, key];
+          delete parent(field)[key];
+          ignored.add(field.join('.'));
+        }
+        continue;
+      }
+      if (!path.length || path[0] === 'version') throw new Error(`${file}: Invalid configuration or unsupported version`);
+      // A credential inherits as a unit when its source, path, or value is invalid.
+      if (path.at(-3) === 'auth' && (path.at(-2) === 'password' || path.at(-2) === 'passphrase')) path.pop();
+      ignored.add(path.join('.'));
+      const last = path.at(-1)!;
+      if (typeof last === 'number') {
+        path.pop();
+        const name = path.join('.');
+        if (!lists.has(name)) lists.set(name, { path, indices: new Set() });
+        lists.get(name)!.indices.add(last);
+      } else delete parent(path)[last];
+    }
+    for (const { path, indices } of lists.values()) {
+      const node = parent(path), key = path.at(-1)!;
+      const valid = node[key].filter((_: unknown, i: number) => !indices.has(i));
+      // An explicit empty list clears inherited values. An entirely invalid list inherits them.
+      if (valid.length) node[key] = valid;
+      else delete node[key];
+    }
   }
+  const config = result.success ? result.data : fileSchema.parse(input);
+  const checkOptions = (path: string, spec?: Spec) => {
+    if (!spec?.ssh) return;
+    for (const key of rejectedOptions(spec.ssh)) {
+      ignored.add(path + '.ssh.' + key);
+      delete spec.ssh[key];
+    }
+  };
+  checkOptions('defaults', config.defaults);
+  for (const [id, profile] of Object.entries(config.profiles ?? {})) checkOptions('profiles.' + id, profile);
+  const warning = ignored.size ? `Ignored configuration entries: ${[...ignored].join(', ')}` : undefined;
+
+  const defaults = locate(config.defaults ?? {}, file);
+  const profiles = Object.entries(config.profiles ?? {}).map(([id, raw]) => {
+    const { tags = [], ...settings } = raw;
+    return { id, tags, spec: locate(settings, file) };
+  });
+  const catalog: Catalog = { settings: { ...defaultSettings, ...config.settings }, defaults, profiles, file, warning };
+  return { catalog, profiles: config.profiles };
+}
+
+export function loadCatalog(file: string, source?: string): Catalog {
+  return readCatalog(file, source).catalog;
 }
 export function resolveSpec(catalog: Catalog, profileId: string | undefined, overrides: unknown): Spec {
   const patch = locate(specSchema.parse(overrides), resolve(process.cwd(), 'overrides.yaml'));

@@ -71,9 +71,8 @@ export const zoomLevels = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 
 /** The zoom level one step in or out from a page's current zoom. */
 export const stepZoom = (zoom: number, direction: 'in' | 'out') =>
   direction === 'in' ? zoomLevels.find(level => level > zoom + 0.5) ?? zoom : [...zoomLevels].reverse().find(level => level < zoom - 0.5) ?? zoom;
-const ipv4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
-/** An SSH username that OpenSSH cannot read as an option or a destination. */
-export const usernamePattern = /^(?!-)[^\s@]*$/;
+// OpenSSH receives the username separately through -l.
+export const usernamePattern = /^(?!-)[^\x00-\x1f\x7f-\x9f]*$/;
 /** Letters, digits, `_` and `-`, except the reserved `__proto__`. */
 export const profileIdPattern = /^(?!__proto__$)[A-Za-z0-9_-]+$/;
 /** Returns an SSH hostname, with brackets removed from IPv6 literals. */
@@ -86,10 +85,12 @@ export function normalizeHost(input: string): string | undefined {
     if (extra.length || (scope !== undefined && !/^[A-Za-z0-9_.-]+$/.test(scope)) || !/^[0-9A-Fa-f:.]+$/.test(address!)) return;
     try { new URL(`http://[${address}]`); return host; } catch { return; }
   }
-  if (bracketed) return;
-  if (ipv4.test(host)) return host;
-  if (/^[0-9.]+$/.test(host) && host.includes('.')) return;
-  const name = host.endsWith('.') ? host.slice(0, -1) : host;
+  if (bracketed || /[\s\x00-\x1f\x7f-\x9f/\\?#@%\[\]]/.test(host)) return;
+  let ascii: string;
+  try { ascii = new URL('http://' + host).hostname; } catch { return; }
+  // URL accepts shortened and octal IPv4 addresses. Keep literals unambiguous.
+  if (/^[0-9.]+$/.test(ascii) && ascii !== host) return;
+  const name = ascii.endsWith('.') ? ascii.slice(0, -1) : ascii;
   if (name.length > 253 || !name.split('.').every(label => /^[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?$/.test(label))) return;
   return host;
 }
@@ -97,7 +98,7 @@ export function normalizeHost(input: string): string | undefined {
 export function parseDestination(input: string): { host: string; username?: string; port?: number } | undefined {
   if (input.length > 8193 || /[\x00-\x1f\x7f-\x9f]/.test(input)) return;
   const value = input.trim();
-  const at = value.indexOf('@');
+  const at = value.lastIndexOf('@');
   const endpoint = value.slice(at + 1);
   const withPort = /^(\[[^\]]+\]|[^:]+):([0-9]+)$/.exec(endpoint);
   const port = withPort ? Number(withPort[2]) : undefined;

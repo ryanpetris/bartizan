@@ -35,6 +35,7 @@ type Definition = {
   boolean?: boolean;
   methods?: Method[];
   number?: [number, number];
+  numeric?: boolean;
   /** Whether a number field has buttons that step it. */
   steps?: boolean;
   unit?: string;
@@ -64,14 +65,14 @@ const definitions: Record<string, Definition> = {
   'terminal.ligatures': { kind: 'choice', boolean: true },
   'terminal.webgl': { kind: 'choice', boolean: true },
   'terminal.scrollback': { number: [0, 100000], unit: 'lines' },
-  'ssh.ConnectTimeout': { number: [0, 86400], unit: 'seconds', steps: false },
-  'ssh.ServerAliveInterval': { number: [0, 86400], unit: 'seconds', steps: false },
-  'ssh.ServerAliveCountMax': { number: [0, 1000], steps: false },
+  'ssh.ConnectTimeout': { numeric: true },
+  'ssh.ServerAliveInterval': { numeric: true },
+  'ssh.ServerAliveCountMax': { numeric: true },
   'ssh.ForwardAgent': { kind: 'choice', boolean: true },
   'ssh.Compression': { kind: 'choice', boolean: true },
   'ssh.TCPKeepAlive': { kind: 'choice', boolean: true },
   'ssh.AddressFamily': { kind: 'choice', choices: ['any', 'inet', 'inet6'] },
-  'ssh.LogLevel': { kind: 'choice', choices: ['QUIET', 'FATAL', 'ERROR', 'INFO', 'VERBOSE'] },
+  'ssh.LogLevel': { mono: true },
   ...Object.fromEntries(algorithmKeys.map((key) => [`ssh.${key}`, { mono: true, empty: 'OpenSSH Default' }])),
 };
 const same = (a: unknown, b: unknown): boolean =>
@@ -110,6 +111,7 @@ function read(path: string, value: FieldValue, baseline: unknown): unknown {
   const def = definitions[path];
   if (def.kind === 'font') return value.defined ? value.text.trim() : undefined;
   if (!def.kind) {
+    if (def.numeric && /^\d+$/.test(value.text.trim())) return Number(value.text);
     if (def.number) {
       if (notNumber(value.text)) throw new Error('Enter a number');
       if (!value.text.trim()) return undefined;
@@ -377,7 +379,7 @@ function Control({
   );
   if (!def.kind) {
     // A number shows what it takes without a value of its own: the default's, or the built-in one.
-    const fallback = inherited ?? (def.number ? get(builtins, path) : undefined);
+    const fallback = inherited ?? (def.number || def.numeric ? get(builtins, path) : undefined);
     const placeholder = def.empty !== undefined && value.defined ? def.empty : format(path, fallback) || def.empty;
     const input = def.number ? (
       <NumberField

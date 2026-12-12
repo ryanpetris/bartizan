@@ -8,7 +8,7 @@ A second launch focuses the existing instance. Quit the running instance before 
 
 ## File Structure
 
-The file has four top-level fields: `version`, `settings`, `defaults` and `profiles`. Only `version` is required. Unknown fields are rejected.
+The top-level fields are `version`, `settings`, `defaults`, and `profiles`. Only `version` is required, and it must be `1`. Bartizan skips invalid settings, unknown fields, invalid list entries, and malformed profiles. It names skipped items in Errors. Invalid YAML or an unsupported version prevents reload and keeps the previous configuration active. UI editors validate changes, while unrelated edits preserve ignored YAML.
 
 ```yaml
 version: 1
@@ -62,8 +62,8 @@ The fields below work in `defaults` or an individual profile, except `tags`.
 | Field | Behavior |
 | --- | --- |
 | `label` | Display name; otherwise the profile ID or direct connection's host |
-| `host` | Required when connecting; hostname, IPv4 or IPv6 address |
-| `username` | Remote account; omitted or empty lets OpenSSH use the local account name |
+| `host` | Required when connecting. Accepts an ASCII or internationalized hostname, an IPv4 address, or an IPv6 address |
+| `username` | Remote account, which may contain spaces or `@`. When omitted or empty, OpenSSH uses the local account name |
 | `port` | Integer from 1 to 65535; default 22 |
 | `tags` | List of search tags, only in profiles |
 | `terminal.font` | Override the global terminal font |
@@ -124,7 +124,7 @@ Bartizan supplies a configured password or passphrase once per connection for it
 
 Bartizan keeps accepted keys in `ssh/known_hosts` inside its application data directory. It does not use your user or system known-hosts files.
 
-Set `host_keys.fingerprints` to a list of `SHA256:` fingerprints or `host_keys.public_keys` to a list of single-line OpenSSH public keys. Public keys support Ed25519, ECDSA (NIST P-256, P-384 and P-521), and RSA, with optional comments. Comments are preserved but ignored for matching. Private keys, certificates and known-hosts entries are not accepted as public keys.
+Set `host_keys.fingerprints` to a list of `SHA256:` fingerprints or `host_keys.public_keys` to a list of single-line plain public keys supported by your installed OpenSSH, with an optional comment. Bartizan preserves comments without using them for matching. It excludes certificates, known-hosts entries, and private keys. An entirely invalid pin list inherits defaults, while an explicit `[]` clears that list. With no effective pins, normal host key policy applies.
 
 Either nonempty list enables pinning, takes precedence over the policy and bypasses the trust store. A match in either list is sufficient. Each list inherits independently and replaces its inherited list when specified. Set both lists to `[]` to clear all inherited pins.
 
@@ -151,13 +151,13 @@ Bartizan starts OpenSSH with `-F none`, so neither user nor system SSH configura
 
 | Option | Accepted values | Bartizan default |
 | --- | --- | --- |
-| `ConnectTimeout` | Integer seconds, 0 to 86400 | `15` |
-| `ServerAliveInterval` | Integer seconds, 0 to 86400 | `30` |
-| `ServerAliveCountMax` | Integer, 0 to 1000 | `3` |
+| `ConnectTimeout` | Nonnegative integer seconds or OpenSSH duration, such as `5m` | `15` |
+| `ServerAliveInterval` | Nonnegative integer seconds or OpenSSH duration, such as `5m` | `30` |
+| `ServerAliveCountMax` | Nonnegative integer | `3` |
 | `ForwardAgent` | Boolean | `false` |
 | `Compression`, `TCPKeepAlive` | Boolean | OpenSSH default |
 | `AddressFamily` | `any`, `inet`, `inet6` | OpenSSH default |
-| `LogLevel` | `QUIET`, `FATAL`, `ERROR`, `INFO`, `VERBOSE` | OpenSSH default |
-| `KexAlgorithms`, `Ciphers`, `MACs`, `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms` | OpenSSH algorithm list | OpenSSH default |
+| `LogLevel` | Value accepted by your installed OpenSSH | OpenSSH default |
+| `KexAlgorithms`, `Ciphers`, `MACs`, `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms` | Single-line OpenSSH algorithm list | OpenSSH default |
 
-Algorithm lists accept comma-separated names and the `+`, `-` and `^` prefixes. An empty string leaves OpenSSH's default unchanged. Algorithm availability depends on your installed OpenSSH.
+Your installed OpenSSH checks these options on load and save. Algorithm lists accept a single-line OpenSSH value, and an empty string retains the OpenSSH default.

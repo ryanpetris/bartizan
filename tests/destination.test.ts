@@ -14,7 +14,7 @@ test('destinations share hostname and IP validation with profiles and SSH argume
     assert.deepEqual(parseDestination(` user@${host} `), { host, username: 'user' });
     assert.equal(specSchema.parse({ host }).host, host);
   }
-  for (const input of ['', ' ', '@host', 'user@', 'a@@host', '-host', '-user@host', 'a b', 'ssh://host', 'host/path', 'host?x', 'host#x', 'bad..host', 'bad.-host', 'host-.local', '[localhost]', '[192.0.2.1]', '[::1', '::1]', '[[::1]]', '999.1.1.1', '127.00.0.1', '1.2.3', '1:2:3', 'fe80::1%', 'fe80::1%bad%scope', 'fe80::1%bad/scope', '\nlocalhost', 'localhost\u0085', 'a'.repeat(64) + '.local']) {
+  for (const input of ['', ' ', '@host', 'user@', '-host', '-user@host', 'a b', 'ssh://host', 'host/path', 'host?x', 'host#x', 'bad..host', 'bad.-host', 'host-.local', '[localhost]', '[192.0.2.1]', '[::1', '::1]', '[[::1]]', '999.1.1.1', '127.00.0.1', '1.2.3', '1:2:3', 'fe80::1%', 'fe80::1%bad%scope', 'fe80::1%bad/scope', '\nlocalhost', 'localhost\u0085', 'a'.repeat(64) + '.local']) {
     assert.equal(parseDestination(input), undefined, input);
   }
   assert.deepEqual(parseDestination('user@[fe80::1%eth0]'), { host: 'fe80::1%eth0', username: 'user' });
@@ -38,6 +38,16 @@ test('destinations share hostname and IP validation with profiles and SSH argume
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
+
+test('international destinations and usernames reach OpenSSH in separate arguments', () => {
+  const destination = { host: 'bücher.invalid', username: 'team member@realm', port: 222 };
+  assert.deepEqual(parseDestination('team member@realm@bücher.invalid:222'), destination);
+  const spec = specSchema.parse(destination);
+  assert.deepEqual(spec, destination);
+  const effective = execFileSync('ssh', ['-G', ...sshArgs(spec, '/dev/null')], { encoding: 'utf8' });
+  assert.match(effective, /^user team member@realm$/m);
+  assert.match(effective, /^hostname xn--bcher-kva.invalid$/m);
+});
 
 test('destination ports require brackets for IPv6 and integers from 1 to 65535', () => {
   for (const [input, host] of [['192.0.2.1', '192.0.2.1'], ['example.com', 'example.com'], ['[2001:db8::1]', '2001:db8::1'], ['[fe80::1%eth0]', 'fe80::1%eth0']]) {

@@ -32,7 +32,6 @@ export const labels: Record<string, Record<string, string>> = {
   'terminal.ligatures': { true: 'Enabled', false: 'Disabled' },
   'terminal.webgl': { true: 'Enabled', false: 'Disabled' },
   'ssh.AddressFamily': { any: 'Any', inet: 'IPv4', inet6: 'IPv6' },
-  'ssh.LogLevel': { QUIET: 'Quiet', FATAL: 'Fatal', ERROR: 'Error', INFO: 'Info', VERBOSE: 'Verbose' },
   secret: { prompt: 'Ask Each Time', literal: 'Saved', file: 'From File' },
   boolean: { true: 'Yes', false: 'No' },
 };

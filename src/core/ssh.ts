@@ -1,6 +1,10 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { domainToASCII } from 'node:url';
 import { hostKeyPins } from './host-keys';
 import type { Spec } from './config';
+
+// Preserve literal addresses and the spelling of ASCII hosts.
+export const sshHost = (host: string) => /[^\x00-\x7f]/.test(host) ? domainToASCII(host) : host;
 
 const quoteArgument = (value: string) => '"' + value.replaceAll('\\', '\\\\').replaceAll('"', '\\"') + '"';
 const quoteOption = (value: string) => quoteArgument(value.replaceAll('%', '%%'));
@@ -43,7 +47,7 @@ export function sshArgs(spec: Spec, knownHosts: string, socksPort?: number, host
   if (socksPort !== undefined) { args.push('-D', `127.0.0.1:${socksPort}`); option('ExitOnForwardFailure', true); }
   args.push('-p', String(spec.port ?? 22));
   if (spec.username) args.push('-l', spec.username);
-  args.push('--', spec.host!);
+  args.push('--', sshHost(spec.host!));
   return args;
 }
 export function masterArgs(spec: Spec, knownHosts: string, socksPort: number, socket: string, hostKeyHelper?: string): string[] {
@@ -53,4 +57,25 @@ export function masterArgs(spec: Spec, knownHosts: string, socksPort: number, so
 }
 export function preflight(spec: Spec, knownHosts: string, hostKeyHelper?: string): void {
   execFileSync('ssh', ['-G', ...sshArgs(spec, knownHosts, undefined, hostKeyHelper)], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, maxBuffer: 1024 * 1024 });
+}
+
+type Options = NonNullable<Spec['ssh']>;
+const optionChecks = new Map<string, boolean>();
+/** Ask the installed client once for a valid group, isolating individual errors only on failure. */
+export function rejectedOptions(options: Options) {
+  const keys = (Object.keys(options) as (keyof Options)[]).filter(key =>
+    key !== 'AddressFamily' && typeof options[key] !== 'boolean' && options[key] !== '');
+  const rejects = (group: typeof keys) => {
+    const args = group.flatMap(key => ['-o', key + '=' + options[key]]);
+    const id = JSON.stringify(args);
+    const known = optionChecks.get(id);
+    if (known !== undefined) return known;
+    const result = spawnSync('ssh', ['-G', '-F', 'none', ...args, '--', 'example.invalid'], { stdio: 'ignore' });
+    if (result.error) throw result.error;
+    const rejected = result.status !== 0;
+    optionChecks.set(id, rejected);
+    return rejected;
+  };
+  if (!keys.length || !rejects(keys)) return [];
+  return keys.length === 1 ? keys : keys.filter(key => rejects([key]));
 }

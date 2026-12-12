@@ -46,8 +46,8 @@ export async function createBackend(options: BackendOptions) {
   const errors = new Errors(log => send({ type: 'errors', log }));
   const reportError = (source: string, message: string, connectionId?: string, label?: string) => errors.report({ source, message, connectionId, label: connectionId ? label ?? sessions.entries.get(connectionId)?.info.label : 'App' });
   const state = (): State => {
-    errors.sync(configError);
-    return { ...catalog, settings, capabilities, configError, defaults: redactSpec(catalog.defaults), profiles: catalog.profiles.map(p => ({ ...p, spec: redactSpec(p.spec) })), connections: [...sessions.entries.values()].map(e => e.info), terminals: [...sessions.entries.values()].flatMap(connection => [...connection.terminals.values()].map(terminal => terminal.info)), vncs: [...sessions.entries.values()].flatMap(connection => [...connection.vncs.values()].map(vnc => vnc.info)), workspaces: extension?.state().workspaces ?? [], challenges: [...askpass.challenges, ...(extension?.state().challenges ?? [])] };
+    errors.sync(configError ?? catalog.warning);
+    return { file: catalog.file, settings, capabilities, configError, defaults: redactSpec(catalog.defaults), profiles: catalog.profiles.map(p => ({ ...p, spec: redactSpec(p.spec) })), connections: [...sessions.entries.values()].map(e => e.info), terminals: [...sessions.entries.values()].flatMap(connection => [...connection.terminals.values()].map(terminal => terminal.info)), vncs: [...sessions.entries.values()].flatMap(connection => [...connection.vncs.values()].map(vnc => vnc.info)), workspaces: extension?.state().workspaces ?? [], challenges: [...askpass.challenges, ...(extension?.state().challenges ?? [])] };
   };
   const changed = () => {
     if (closed) return;

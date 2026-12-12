@@ -8,3 +8,9 @@ test('connection information reads negotiated fields and traffic', () => {
   });
   assert.deepEqual(parseConnectionInfo('Invalid multiplex command.'), {});
 });
+
+test('connection information accepts varied spacing and opaque algorithm names', () => {
+  assert.deepEqual(parseConnectionInfo('\t kexalgorithm\tnew/kex@vendor  \r\nhostkeyalgorithm  future+key\n  traffic 12KB  in,  2KB\tout\nother value\n'), {
+    kex: 'new/kex@vendor', hostKey: 'future+key', received: '12KB', sent: '2KB',
+  });
+});

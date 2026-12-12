@@ -44,6 +44,16 @@ await withDirectory('errors', async (directory, cleanup) => {
   await expect(current()).toContainText('Invalid YAML');
   await expect(page.locator('#error-count')).toHaveText('1');
   await dialogs.keyboard.press('Escape');
+  const partial = 'version: 1\nprofiles:\n  bad.id: {}\n  other.id: {}\n  kept:\n    host: example.invalid\n    host_keys: {public_keys: ["ssh-unknown ignored"]}\n';
+  await writeFile(config, partial);
+  await api('reloadConfig');
+  await expect(page.locator('.profile-row[data-id="kept"]')).toBeVisible();
+  await button().click();
+  await expect(current()).toContainText('profiles.kept.host_keys.public_keys.0');
+  await expect(current()).toContainText('profiles.bad.id');
+  await expect(current()).toContainText('profiles.other.id');
+  await clearHistory().click();
+  await dialogs.keyboard.press('Escape');
   await writeFile(config, 'version: 1\n');
   await api('reloadConfig');
   await expect(page.locator('#error-count')).toBeHidden();

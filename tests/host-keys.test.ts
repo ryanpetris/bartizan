@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pinnedHostKey, publicKeyFingerprint, hostKeyPins } from '../src/core/host-keys';
+import { pinnedHostKey, publicKeyFingerprint, hostKeyPins, plainKeyTypes } from '../src/core/host-keys';
 import { loadCatalog, resolveSpec, specSchema } from '../src/core/config';
 import { sshArgs } from '../src/core/ssh';
 
@@ -31,7 +31,7 @@ test('pinned helper trusts only configured public keys and fails closed', () => 
     assert.throws(() => pinnedHostKey([fingerprint], ['HOSTNAME', otherType!, otherKey!, otherFingerprint!]), /does not match/);
     assert.throws(() => pinnedHostKey([fingerprint], ['HOSTNAME', certType!, certKey!, certFingerprint!]));
     for (const args of [['HOSTNAME', type!, key!], ['HOSTNAME', type!, 'b*d!', fingerprint!], ['OTHER', type!, key!, fingerprint!]]) assert.throws(() => pinnedHostKey([fingerprint], args));
-    const failed = spawnSync(process.execPath, ['--import', 'tsx', resolve('src/main/host-key-helper.ts'), 'HOSTNAME', type!, key!, fingerprint!], { env: { ...process.env, BARTIZAN_HOST_KEY_PINS: JSON.stringify([wrong]) }, encoding: 'utf8' });
+    const failed = spawnSync(process.execPath, ['--import', 'tsx', resolve('src/main/host-key-helper.ts'), 'HOSTNAME', type!, key!, fingerprint!], { env: { ...process.env, BARTIZAN_HOST_KEY_PINS: JSON.stringify({ pins: [wrong], types: plainKeyTypes() }) }, encoding: 'utf8' });
     assert.equal(failed.status, 1); assert.equal(failed.stdout, ''); assert.match(failed.stderr, /does not match/);
   } finally { rmSync(directory, { recursive: true }); }
 });
@@ -61,9 +61,10 @@ test('pins merge from defaults and override every permissive host trust policy',
 test('public key pins preserve SSH fingerprints across key types and reject malformed keys', () => {
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-public-pins-'));
   try {
-    for (const [algorithm, bits] of [['ed25519', undefined], ['ecdsa', '256'], ['ecdsa', '384'], ['ecdsa', '521'], ['rsa', '2048']]) {
-      const file = join(directory, `${algorithm}-${bits}`);
-      execFileSync('ssh-keygen', ['-q', '-t', algorithm!, ...(bits ? ['-b', bits] : []), '-N', '', '-f', file]);
+    // Security key generation needs a hardware authenticator.
+    for (const algorithm of plainKeyTypes().filter(type => !type.startsWith('sk-'))) {
+      const file = join(directory, algorithm);
+      execFileSync('ssh-keygen', ['-q', '-t', algorithm, '-N', '', '-f', file]);
       const publicKey = readFileSync(`${file}.pub`, 'utf8').trim();
       const [type, encoded] = publicKey.split(' ');
       const fingerprint = execFileSync('ssh-keygen', ['-lf', `${file}.pub`, '-E', 'sha256'], { encoding: 'utf8' }).split(' ')[1]!;
@@ -144,4 +145,15 @@ assert.equal(count(), 68);`;
     });
     assert.equal(run.status, 0, run.stderr);
   } finally { rmSync(directory, { recursive: true }); }
+});
+
+test('the pin helper accepts the installed plain key types and excludes certificates', () => {
+  for (const group of ['key-plain', 'key-cert']) {
+    const types = execFileSync('ssh', ['-Q', group], { encoding: 'utf8' }).trim().split(/\s+/);
+    for (const type of types) {
+      const lookup = () => pinnedHostKey([wrong], ['HOSTNAME', type, 'AAAA', wrong]);
+      if (group === 'key-plain') assert.equal(lookup(), `* ${type} AAAA\n`);
+      else assert.throws(lookup, /plain public key/);
+    }
+  }
 });

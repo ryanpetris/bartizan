@@ -27,7 +27,7 @@ profiles:
   # Edited through the form
   alpha:
     label: Alpha
-    host: alpha.example.invalid
+    host: bücher.example.invalid
     username: ""
     tags: [database]
     auth:
@@ -105,7 +105,7 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await expect(rows.nth(cut)).toHaveAttribute('data-chosen');
   assert.equal(await scrollBox.evaluate(node => node.scrollTop), scrolled, 'Pointing at a result leaves the results where they are');
   await page.mouse.move(0, 0);
-  for (const [query, id] of [['ALPHA', 'alpha'], ['database', 'alpha'], ['template-user', 'incomplete'], ['127.0.0.1', 'beta'], ['item-149', 'item-149']]) {
+  for (const [query, id] of [['ALPHA', 'alpha'], ['database', 'alpha'], ['bücher', 'alpha'], ['template-user', 'incomplete'], ['127.0.0.1', 'beta'], ['item-149', 'item-149']]) {
     await search.fill(query);
     await expect(rows).toHaveCount(1);
     await expect(connect.locator('.profile-row')).toHaveAttribute('data-id', id);
@@ -244,7 +244,7 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await form.locator('[name="port"]').press('Enter');
   await expect(form).toBeHidden();
   assert.deepEqual((await profiles()).alpha, {
-    label: 'Alpha edited', host: 'alpha.example.invalid', tags: ['database'], port: 2222,
+    label: 'Alpha edited', host: 'bücher.example.invalid', tags: ['database'], port: 2222,
     auth: { method: 'auto', agent: ' /tmp/agent socket ', password: { source: 'literal', value: 'saved-secret' }, passphrase: { source: 'file', path: 'keys/passphrase ' } },
     ssh: { Ciphers: 'aes256-ctr' },
   });
@@ -362,7 +362,7 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await form.locator('[name="host"]').press('Tab');
   await expect(fieldError('host')).toHaveText('Host is required');
   // Focus that moves to a field's own Reset button stays in the field.
-  await form.locator('[name="username"]').fill('bad user');
+  await form.locator('[name="username"]').fill('-invalid');
   await form.locator('[name="username"]').press('Tab');
   await expect(button('Reset Username')).toBeFocused();
   await expect(fieldError('username')).toBeHidden();
@@ -404,29 +404,30 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await form.locator('[name="host"]').fill('127.0.0.1');
   // Enter saves and connects. An error shows its section and takes focus there, and Enter then tries again.
   await section('SSH Options');
-  await form.locator('[name="ssh.ConnectTimeout"]').fill('100000');
+  await form.locator('[name="ssh.ConnectTimeout"]').fill('bad-time');
   await section('Connection');
   await form.locator('[name="host"]').press('Enter');
   await expect(form.getByRole('tab', { name: /^SSH Options/ })).toHaveAttribute('aria-selected', 'true');
   await expect(form.locator('[name="ssh.ConnectTimeout"]')).toBeFocused();
-  await expect(fieldError('ssh.ConnectTimeout')).toHaveText('Enter a whole number from 0 to 86400');
-  await form.locator('[name="ssh.ConnectTimeout"]').fill('');
+  await expect(fieldError('ssh.ConnectTimeout')).toHaveText('OpenSSH rejected ConnectTimeout');
+  await form.locator('[name="ssh.ConnectTimeout"]').fill('5m');
+  await form.locator('[name="ssh.ServerAliveCountMax"]').fill('1001');
+  await form.locator('[name="ssh.LogLevel"]').fill('DEBUG1');
   await form.locator('[name="ssh.ConnectTimeout"]').press('Enter');
   await expect(form).toBeHidden();
   await waitState(s => s.connections.some(c => c.profileId === 'gamma-server' && c.status === 'connected'), 'gamma connected');
-  assert.deepEqual((await profiles())['gamma-server'], { label: 'Gamma Server', host: '127.0.0.1' });
+  assert.deepEqual((await profiles())['gamma-server'], { label: 'Gamma Server', host: '127.0.0.1', ssh: { ConnectTimeout: '5m', ServerAliveCountMax: 1001, LogLevel: 'DEBUG1' } });
   await newProfile();
   await form.locator('#field-profile-id').fill('broken');
   await form.locator('[name="host"]').fill('127.0.0.1');
   await section('Algorithms');
   await form.locator('[name="ssh.Ciphers"]').fill('not-a-supported-cipher');
   await button('Save and Connect').click();
-  await expect(form.locator('.dialog-context')).toHaveText('broken');
-  await expect(form.locator('.form-error')).toContainText(/cipher/i);
-  assert.deepEqual((await profiles()).broken, { host: '127.0.0.1', ssh: { Ciphers: 'not-a-supported-cipher' } });
+  await expect(fieldError('ssh.Ciphers')).toHaveText('OpenSSH rejected Ciphers');
+  assert.equal((await profiles()).broken, undefined);
   await button('Cancel').click();
   assert.equal((await state()).connections.length, 2);
-  console.log('New profiles put Host first, check changed fields as focus leaves them and save to the configuration file, incomplete ones included; Enter saves and connects after showing an error in its section, or reopens the saved profile with the connection error.');
+  console.log('New profiles put Host first, check changed fields as focus leaves them and save to the configuration file, incomplete ones included; Enter saves and connects after showing an error in its section.');
 
   const saved = await readFile(config, 'utf8');
   await application.evaluate(({ ipcMain }) => {

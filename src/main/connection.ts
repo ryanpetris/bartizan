@@ -5,6 +5,7 @@ import type { HelperMessage, HelperRequest, RemoteSession } from '../helper-mess
 import { RemoteHelper } from './remote-helper';
 import { RemoteIntegration } from './remote-integration';
 import { resolveSpec, merge, type Spec, type Catalog } from '../core/config';
+import { sshHost } from '../core/ssh';
 import type { Configuration } from '../core/configuration';
 import type { Browsers } from './browser';
 import { ApplicationSession } from './application-session';
@@ -21,7 +22,7 @@ import { VncController } from './vnc';
  */
 export function destination(spec: Spec) {
   const [address, scope] = spec.host!.split('%');
-  const host = address!.includes(':') ? new URL(`http://[${address}]`).hostname.slice(1, -1) : address!.toLowerCase();
+  const host = address!.includes(':') ? new URL(`http://[${address}]`).hostname.slice(1, -1) : sshHost(address!).toLowerCase();
   return JSON.stringify([scope === undefined ? host : `${host}%${scope}`, spec.username || userInfo().username, spec.port ?? 22]);
 }
 export class ConnectionController {
@@ -114,7 +115,7 @@ export class ConnectionController {
     const initial = initialTerminal && !this.terminals.size ? this.allocateTerminal() : undefined;
     if (initial) initial.reconnectOnConnect = true;
     let diagnosticTerminal = initial;
-    const transport = this.transport = new SshConnection(spec, this.info.id, this.directory, this.askpass, this.askpassHelper,
+    const transport = this.transport = new SshConnection({ ...spec, host: sshHost(spec.host!) }, this.info.id, this.directory, this.askpass, this.askpassHelper,
       () => {
         diagnosticTerminal = undefined;
         this.info.status = 'connected'; this.integration.sync(this.spec.remote_sessions ?? this.configuration.catalog.settings.remoteSessionIntegration); this.browsers?.sync();
