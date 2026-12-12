@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { HelperMessages } from '../helper-messages';
 import type { Configuration } from '../core/configuration';
-import { resolvePrepared, specSchema, type Spec } from '../core/config';
+import { resolveSpec, specSchema, type Spec } from '../core/config';
 import { ConnectionController, destination } from './connection';
 import type { Askpass } from './askpass';
 import type { TerminalController } from './terminal';
@@ -66,7 +66,7 @@ export class Sessions {
    */
   async create(overrides: Spec, profileId?: string, { initialTerminal = true, destination: chosen = false, resolved }: { initialTerminal?: boolean; destination?: boolean; resolved?: Spec } = {}): Promise<string> {
     if (chosen) overrides = await specSchema.parseAsync(overrides);
-    const direct = chosen && !profileId ? resolvePrepared(this.configuration.catalog, undefined, overrides) : undefined;
+    const direct = chosen && !profileId ? resolveSpec(this.configuration.catalog, undefined, overrides) : undefined;
     const target = direct && destination(direct);
     const same = profileId || target ? [...this.entries.values()].filter(connection => profileId ? connection.info.profileId === profileId : connection.destination === target) : [];
     const existing = same.find(connection => connection.info.status !== 'closed');

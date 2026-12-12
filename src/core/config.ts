@@ -198,12 +198,8 @@ export function connectionSettings(catalog: Catalog, profileId: string | undefin
   const profile = profileId ? catalog.profiles.find(p => p.id === profileId) : undefined;
   return merge(merge(merge(builtins, catalog.defaults), profile?.spec ?? {}), patch);
 }
-export async function resolveSpec(catalog: Catalog, profileId: string | undefined, overrides: unknown): Promise<Spec> {
-  const patch = locate(await specSchema.parseAsync(overrides), resolve(process.cwd(), 'overrides.yaml'));
-  return resolvePrepared(catalog, profileId, patch);
-}
 /** Drafts and live connections already have validated overrides with absolute paths. */
-export function resolvePrepared(catalog: Catalog, profileId: string | undefined, patch: Spec): Spec {
+export function resolveSpec(catalog: Catalog, profileId: string | undefined, patch: Spec): Spec {
   return validateConnection(catalog, profileId, connectionSettings(catalog, profileId, patch));
 }
 export function validateConnection(catalog: Catalog, profileId: string | undefined, spec: Spec): Spec {

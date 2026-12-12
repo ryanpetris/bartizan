@@ -2,7 +2,7 @@ import { accessSync, constants, lstatSync, realpathSync, statSync } from 'node:f
 import { basename, dirname, resolve } from 'node:path';
 import { Document, isMap, isNode, isScalar, visit } from 'yaml';
 import { z } from 'zod';
-import { readCatalog, readProfile, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolvePrepared, specSchema, tagsSchema, type Catalog, type Spec } from './config';
+import { readCatalog, readProfile, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolveSpec, specSchema, tagsSchema, type Catalog, type Spec } from './config';
 import { rejectedOptions } from './ssh';
 import { writeAtomic } from './files';
 import { settings } from '../profile-fields';
@@ -136,15 +136,15 @@ export function saveProfile(draft: Draft, prepared: Awaited<ReturnType<typeof pr
 }
 
 /** Resolves an unsaved draft as a connection without a profile. */
-export async function draftSpec(draft: Draft, changes: Changes): Promise<Spec> {
+export function draftSpec(draft: Draft, changes: Changes): Spec {
   const document = new Document({ profiles: { draft: draft.profile ?? {} } });
   applyChanges(document, 'draft', changes);
-  const { tags: _tags, ...spec } = await profileSchema.parseAsync(document.toJS().profiles.draft);
+  const { tags: _tags, ...spec }: RawProfile = document.toJS().profiles.draft;
   return locate(spec, draft.file);
 }
 
-export async function resolveDraft(catalog: Catalog, draft: Draft, changes: Changes): Promise<Spec> {
-  return resolvePrepared(catalog, undefined, await draftSpec(draft, changes));
+export function resolveDraft(catalog: Catalog, draft: Draft, changes: Changes): Spec {
+  return resolveSpec(catalog, undefined, draftSpec(draft, changes));
 }
 
 /** Saves application preferences, leaving the rest of the document in place. */

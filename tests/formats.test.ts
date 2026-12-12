@@ -40,11 +40,11 @@ test('format errors are bounded and do not disclose source credentials', async (
   } finally { rmSync(dir, { recursive: true }); }
 });
 
-test('omitted and blank usernames defer to OpenSSH, including cleared inherited users', async () => {
+test('omitted and blank usernames defer to OpenSSH, including cleared inherited users', () => {
   const catalog = { defaults: {}, profiles: [], file: '', settings: { appearance: 'dark' as const, theme: 'rail' as const, interfaceFont: 'Inter', terminalLigatures: true, terminalWebgl: true, remoteSessionIntegration: true, terminalFont: '', terminalFontSize: 13 } };
   const host = 'example.invalid';
   for (const overrides of [{ host }, { host, username: '' }]) {
-    const spec = await resolveSpec(catalog, undefined, overrides);
+    const spec = resolveSpec(catalog, undefined, overrides);
     assert.equal(Boolean(spec.username), false);
     assert.equal(sshArgs(spec, '/tmp/known_hosts').includes('-l'), false);
     assert.equal(masterArgs(spec, '/tmp/known_hosts', 12000, '/tmp/socket').includes('-l'), false);
@@ -53,6 +53,6 @@ test('omitted and blank usernames defer to OpenSSH, including cleared inherited 
     assert.equal(options.match(/^user .*$/m)?.[0], baseline.match(/^user .*$/m)?.[0]);
   }
   const inherited = { ...catalog, defaults: { username: 'configured' } };
-  assert.equal((await resolveSpec(inherited, undefined, { host })).username, 'configured');
-  assert.equal((await resolveSpec(inherited, undefined, { host, username: '' })).username, '');
+  assert.equal(resolveSpec(inherited, undefined, { host }).username, 'configured');
+  assert.equal(resolveSpec(inherited, undefined, { host, username: '' }).username, '');
 });

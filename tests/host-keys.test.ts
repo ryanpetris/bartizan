@@ -43,8 +43,8 @@ test('pins merge from defaults and override every permissive host trust policy',
     const file = join(directory, 'config.yaml');
     writeFileSync(file, `version: 1\ndefaults:\n  host_keys:\n    fingerprints: ["${wrong}"]\nprofiles:\n  example:\n    host: example.invalid\n`);
     const catalog = await loadCatalog(file);
-    assert.deepEqual((await resolveSpec(catalog, 'example', {})).host_keys?.fingerprints, [wrong]);
-    assert.deepEqual((await resolveSpec(catalog, 'example', { host_keys: { fingerprints: [] } })).host_keys?.fingerprints, []);
+    assert.deepEqual(resolveSpec(catalog, 'example', {}).host_keys?.fingerprints, [wrong]);
+    assert.deepEqual(resolveSpec(catalog, 'example', { host_keys: { fingerprints: [] } }).host_keys?.fingerprints, []);
     for (const policy of ['ask', 'strict', 'accept-new', 'off'] as const) {
       const args = sshArgs({ host: 'example.invalid', host_keys: { policy, fingerprints: [wrong] } }, '/tmp/trust', undefined, '/tmp/a space%/helper');
       const effective = execFileSync('ssh', ['-G', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -88,10 +88,10 @@ test('public key pins preserve SSH fingerprints across key types and reject malf
       const config = join(directory, 'config.yaml');
       writeFileSync(config, `version: 1\ndefaults:\n  host_keys:\n    fingerprints: ["${wrong}"]\n    public_keys: ["${publicKey}"]\nprofiles:\n  example:\n    host: example.invalid\n`);
       const catalog = await loadCatalog(config);
-      assert.deepEqual(await hostKeyPins((await resolveSpec(catalog, 'example', {})).host_keys), [wrong, fingerprint]);
-      assert.deepEqual(await hostKeyPins((await resolveSpec(catalog, 'example', { host_keys: { fingerprints: [] } })).host_keys), [fingerprint]);
-      assert.deepEqual(await hostKeyPins((await resolveSpec(catalog, 'example', { host_keys: { public_keys: [] } })).host_keys), [wrong]);
-      const cleared = await resolveSpec(catalog, 'example', { host_keys: { fingerprints: [], public_keys: [] } });
+      assert.deepEqual(await hostKeyPins(resolveSpec(catalog, 'example', {}).host_keys), [wrong, fingerprint]);
+      assert.deepEqual(await hostKeyPins(resolveSpec(catalog, 'example', { host_keys: { fingerprints: [] } }).host_keys), [fingerprint]);
+      assert.deepEqual(await hostKeyPins(resolveSpec(catalog, 'example', { host_keys: { public_keys: [] } }).host_keys), [wrong]);
+      const cleared = resolveSpec(catalog, 'example', { host_keys: { fingerprints: [], public_keys: [] } });
       assert.deepEqual(await hostKeyPins(cleared.host_keys), []);
       assert.equal(sshArgs(cleared, '/tmp/trust').some(arg => arg.startsWith('KnownHostsCommand=')), false);
     }
@@ -123,7 +123,7 @@ const exercise = async () => {
   writeFileSync(config, JSON.stringify({ version: 1, defaults: { host_keys: { public_keys: [...keys.slice(0, 65), keys[0] + ' duplicate'] } }, profiles: { example: { host: 'example.invalid' } } }));
   const catalog = await loadCatalog(config);
   for (let i = 0; i < 3; i++) {
-    const spec = await resolveSpec(catalog, 'example', {});
+    const spec = resolveSpec(catalog, 'example', {});
     sshArgs(spec, '/tmp/trust');
     await specSchema.parseAsync({ host_keys: { public_keys: keys.slice(0, 65) } });
   }

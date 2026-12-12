@@ -4,7 +4,7 @@ import { remoteCommand, loginCommand } from './remote-sessions';
 import type { HelperMessage, HelperRequest, RemoteSession } from '../helper-messages';
 import { RemoteHelper } from './remote-helper';
 import { RemoteIntegration } from './remote-integration';
-import { connectionSettings, resolvePrepared, validateConnection, type Spec, type Catalog } from '../core/config';
+import { connectionSettings, resolveSpec, validateConnection, type Spec, type Catalog } from '../core/config';
 import { sshHost } from '../core/ssh';
 import type { Configuration } from '../core/configuration';
 import type { Browsers } from './browser';
@@ -46,7 +46,7 @@ export class ConnectionController {
     private directory: string, private askpass: Askpass, private askpassHelper: string, private publish: () => void,
     private data: (id: string, chunk: string) => void, private sshFailure: (message: string | undefined, connectionId: string, label: string) => void,
     private receive: (message: HelperMessage) => void, private terminalIndex: Map<string, TerminalController>,
-    public spec = resolvePrepared(configuration.catalog, profileId, overrides)) {
+    public spec = resolveSpec(configuration.catalog, profileId, overrides)) {
     this.info = { id, profileId, label: this.spec.label ?? profileId ?? this.spec.host!, host: this.spec.host!, username: this.spec.username, port: this.spec.port, status: 'closed', terminal: {}, processes: [] };
     this.configure(configuration.catalog);
     configuration.on('changed', this.reload);
