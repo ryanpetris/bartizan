@@ -11,7 +11,9 @@ const display = process.env.BARTIZAN_RIG_DISPLAY || 'x11';
 await withDirectory('graphics', async (directory, cleanup) => {
   const sshd = await startSshd(directory); cleanup(sshd.stop);
   const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nprofiles:\n  fixture:\n${sshProfile(sshd)}  enabled:\n${sshProfile(sshd, '    terminal:\n      webgl: true\n')}  disabled:\n${sshProfile(sshd, '    terminal:\n      webgl: false\n')}`);
+  const profiles = Array.from({ length: 9 }, (_, i) => `rapid-${i}`);
+  const rapid = profiles.map(id => `  ${id}:\n${sshProfile(sshd)}`).join('');
+  await writeFile(config, `version: 1\nprofiles:\n${rapid}  fixture:\n${sshProfile(sshd)}  enabled:\n${sshProfile(sshd, '    terminal:\n      webgl: true\n')}  disabled:\n${sshProfile(sshd, '    terminal:\n      webgl: false\n')}`);
   const app = await launch(directory, config, { args: [`--ozone-platform=${display}`] }); cleanup(app.close);
   const { application, page, api, state, waitState, errors } = app;
   let logs = '';
@@ -77,14 +79,19 @@ await withDirectory('graphics', async (directory, cleanup) => {
   await page.evaluate(() => {
     window.widthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
     window.measurements = 0;
+    window.hiddenMeasurements = 0;
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
       ...window.widthDescriptor,
       get() {
-        if (this.classList.contains('xterm-char-measure-element') && this.closest('.terminal-surface')) window.measurements++;
+        if (this.classList.contains('xterm-char-measure-element') && this.closest('.terminal-surface')) {
+          window.measurements++;
+          if (this.closest('.terminal-surface[hidden]')) window.hiddenMeasurements++;
+        }
         return window.widthDescriptor.get.call(this);
       },
     });
   });
+  const connections = [];
   try {
     for (const programmatic of [false, true]) for (const target of [
       page.locator(`[data-kind="terminal"][data-id="${second}"]`),
@@ -94,62 +101,58 @@ await withDirectory('graphics', async (directory, cleanup) => {
       await app.chooseConnection(connection);
       await select(first);
       await page.locator('.terminal-surface:not([hidden]) textarea').focus();
+      assert.ok(await canvas.evaluate(node => node.getContext('webgl2') === window.fullContext));
       if (programmatic) await target.evaluate(node => node.click());
       else await target.click();
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       assert.equal(await page.evaluate(() => window.measurements), 0, 'Switching away from a WebGL terminal measures characters');
-      assert.equal(await page.evaluate(() => window.fullContext.canvas.isConnected && !window.fullContext.isContextLost()), true);
+      assert.equal(await page.evaluate(() => !window.fullContext.isContextLost()), true);
     }
+    await app.chooseConnection(connection);
+    await select(first);
+    await api('input', first, '\u0003');
+    await expect(page.locator('#error-count')).toBeHidden();
+    console.log('Full terminals switch to terminals, browser sessions, and Home without measuring characters or losing WebGL.');
+
+    for (const profileId of profiles) {
+      const id = await api('connect', { profileId });
+      connections.push(id);
+      await page.locator(`.connection-chip[data-id="${id}"] .connection-titles`).evaluate(node => node.click());
+      await expect(canvas).toHaveCount(1);
+      assert.ok(await canvas.evaluate(node => node.getContext('webgl2') === window.fullContext));
+    }
+    await waitState(s => connections.every(id => s.terminals.some(t => t.connectionId === id && t.status === 'connected')));
+    await expect(page.locator('.terminal-surface[hidden] .xterm-screen > canvas')).toHaveCount(0);
+    await app.recordOutput();
+    await api('input', first, "printf '%6500s' '' | tr ' ' X; echo HIDDEN_$((6*7))\n");
+    await waitFor(async () => (await app.output(first)).includes('HIDDEN_42'), 'output while hidden');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await page.evaluate(() => window.hiddenMeasurements), 0);
   } finally {
     await page.evaluate(() => {
       Object.defineProperty(HTMLElement.prototype, 'offsetWidth', window.widthDescriptor);
       delete window.widthDescriptor;
     });
   }
+  for (const id of connections.reverse()) {
+    await api('disconnect', id);
+    await api('removeConnection', id);
+  }
   await app.chooseConnection(connection);
   await select(first);
-  await api('input', first, '\u0003');
-  await expect(page.locator('#error-count')).toBeHidden();
-  console.log('Full terminals switch to terminals, browser sessions and Home without measuring characters and keep their WebGL contexts.');
-  const cycled = [first, second];
-  while (cycled.length < 10) cycled.push(await api('newTerminal', connection));
-  // Holding these references makes teardown observable independently of garbage collection.
-  await page.evaluate(() => { window.contexts = []; });
-  for (let round = 0; round < 3; round++) for (const id of cycled) {
-    await select(id);
-    await expect(canvas).toHaveCount(1);
-    await canvas.evaluate(node => window.contexts.push(node.getContext('webgl2')));
-  }
-  // Each terminal is shown after more than eight others, so only the eight most recently shown keep a context.
-  await expect.poll(() => page.evaluate(() => new Set(window.contexts.filter(context => !context.isContextLost())).size)).toBe(8);
-  await expect(page.locator('.terminal-surface .xterm-screen > canvas:not(.xterm-link-layer)')).toHaveCount(8);
-  // Revisiting the oldest pooled terminal moves it ahead of the next oldest, so a ninth terminal evicts the next oldest.
-  await page.evaluate(() => {
-    window.revisited = window.contexts.at(-8);
-    window.evicted = window.contexts.at(-7);
-  });
-  await select(cycled[2]);
-  await expect(canvas).toHaveCount(1);
-  await select(cycled[0]);
-  await expect(canvas).toHaveCount(1);
-  await expect.poll(() => page.evaluate(() => ({
-    revisitedLost: window.revisited.isContextLost(),
-    evictedLost: window.evicted.isContextLost(),
-  }))).toEqual({ revisitedLost: false, evictedLost: true });
-  await expect(page.locator('.terminal-surface .xterm-screen > canvas:not(.xterm-link-layer)')).toHaveCount(8);
+  assert.ok(await canvas.evaluate(node => node.getContext('webgl2') === window.fullContext));
   assert.deepEqual(warnings, []);
-  for (const id of cycled.slice(2)) await api('closeTerminal', id);
-  await expect.poll(() => page.evaluate(() => window.contexts.every(context => context.isContextLost()))).toBe(true);
   await expect(page.locator('#error-count')).toBeHidden();
-  console.log('Live WebGL contexts stay bounded across terminals, and closing terminals frees theirs.');
+  console.log('Rapid connection switches share one WebGL context, and hidden output needs no character measurements.');
 
-  // A pooled terminal that loses WebGL while hidden measures its DOM letter spacing once shown.
   await select(second);
   await expect(canvas).toHaveCount(1);
   await select(first);
   await expect(canvas).toHaveCount(1);
   await api('settings', { terminalWebgl: false });
   await expect(page.locator('.terminal-surface .xterm-screen > canvas:not(.xterm-link-layer)')).toHaveCount(0);
+  assert.ok(await page.evaluate(() => window.fullContext.isContextLost()));
+  await expect(page.locator('.terminal-surface:not([hidden]) .xterm-rows')).toContainText('HIDDEN_42');
   await select(second);
   await api('input', second, "echo DOM_SPACING_OK\n");
   const rows = page.locator('.terminal-surface:not([hidden]) .xterm-rows');

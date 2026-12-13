@@ -60,9 +60,15 @@ await withDirectory('flow', async (directory, cleanup) => {
   // A terminal that is not on show processes and acknowledges its output, so it runs to the end.
   const hidden = await api('newTerminal', connection);
   await waitState(s => s.terminals.find(t => t.id === hidden)?.status === 'connected');
+  await select(hidden);
+  await expect(rows).toBeVisible();
   await select(first);
+  await expect(page.locator('.terminal-surface[hidden] .xterm-rows')).toHaveCount(0);
   await api('input', hidden, 'seq 1 400000; echo HIDDEN_$((6*7))\n');
   await expect.poll(() => tail(hidden), { timeout: 30000 }).toContain('HIDDEN_42');
+  await select(hidden);
+  await expect(rows).toContainText('HIDDEN_42');
+  await select(first);
   console.log('A terminal that is not shown keeps receiving output beyond the paused backlog.');
 
   // A page that loads again while a terminal is paused starts afresh, so the terminal flows to it.

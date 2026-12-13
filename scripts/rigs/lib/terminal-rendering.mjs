@@ -7,10 +7,8 @@ export async function testTerminalRendering(app, first, second) {
   const { application, page, state } = app;
   const settings = async () => (await state()).settings;
   await page.emulateMedia({ colorScheme: null });
-  // Hidden terminals keep their WebGL canvases, so the shown terminal's renderer is found among the visible surfaces.
   const renderers = '.terminal-surface .xterm-screen > canvas:not(.xterm-link-layer)';
   const renderer = '.terminal-surface:not([hidden]) .xterm-screen > canvas:not(.xterm-link-layer)';
-  const hiddenRenderers = '.terminal-surface[hidden] .xterm-screen > canvas:not(.xterm-link-layer)';
   const select = id => page.locator(`[data-kind="terminal"][data-id="${id}"]`).click();
   const background = () => page.locator('.terminal-host').evaluate(e => getComputedStyle(e).backgroundColor);
   const waitBackground = value => page.waitForFunction(value => getComputedStyle(document.querySelector('.terminal-host')).backgroundColor === value, value);
@@ -71,6 +69,15 @@ export async function testTerminalRendering(app, first, second) {
     assert.equal(pixels.horizontal, pixels.horizontalSpan, 'Horizontal box borders have no empty pixel columns');
   };
   await draw();
+  // An empty terminal with a hidden cursor has no changed cells to trigger a background redraw.
+  await app.api('input', second, "printf '\\033[?25l\\033[0m\\033[2J\\033[H\\033]2;BLANK_SCREEN\\007'; sleep 600\n");
+  await expect(page.locator(`[data-kind="terminal"][data-id="${second}"]`)).toContainText('BLANK_SCREEN');
+  await select(second);
+  await expect.poll(async () => (await capture()).rgb).toBe(0);
+  await select(first);
+  await expect.poll(async () => (await capture()).rgb).toBeGreaterThan(100);
+  await app.api('input', second, '\x03');
+  await app.api('input', second, "printf '\\033[?25h'\n");
   const terminalSize = async () => {
     await page.evaluate(id => { window.rigOutput = ''; window.bartizan.input(id, "printf 'TERMINAL_SIZE_%s_END\\n' \"$(stty size | tr ' ' x)\"\n"); }, first);
     await page.waitForFunction(() => /TERMINAL_SIZE_\d+x\d+_END/.test(window.rigOutput));
@@ -144,23 +151,25 @@ export async function testTerminalRendering(app, first, second) {
   await page.waitForFunction(selector => document.querySelectorAll(selector).length === 1, renderer);
   await draw();
   await page.evaluate(id => window.bartizan.input(id, "printf '\\033[?25h'\n"), first);
-  // A hidden terminal that loses its context gives it up without an error, and showing it starts a new renderer.
-  await expect(page.locator(hiddenRenderers)).toHaveCount(1);
-  await page.evaluate(selector => {
-    for (const node of document.querySelectorAll(selector)) node.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext();
-  }, hiddenRenderers);
-  await page.waitForFunction(selector => !document.querySelector(selector), hiddenRenderers);
-  await expect(page.locator('#error-count')).toBeHidden();
+  // The renderer stays idle on Home. Losing its context there affects no terminal.
+  const loseIdle = async () => {
+    await page.locator(renderer).evaluate(node => { window.rigContext = node.getContext('webgl2'); });
+    await page.locator('.home-button').click();
+    await expect(page.locator(renderers)).toHaveCount(0);
+    await page.evaluate(() => new Promise(resolve => {
+      window.rigContext.canvas.addEventListener('webglcontextlost', () => resolve(), { once: true });
+      window.rigContext.getExtension('WEBGL_lose_context').loseContext();
+    }));
+    await expect(page.locator('#error-count')).toBeHidden();
+  };
+  const connection = (await state()).terminals.find(t => t.id === first).connectionId;
+  await loseIdle();
+  await app.chooseConnection(connection);
   await select(second);
-  await page.waitForFunction(selector => document.querySelectorAll(selector).length === 1, renderer);
   await expect.poll(() => page.locator(renderer).evaluate(node => !node.getContext('webgl2').isContextLost())).toBe(true);
   await expect(page.locator('#error-count')).toBeHidden();
   await select(first);
-  await expect(page.locator(hiddenRenderers)).toHaveCount(1);
-  await page.evaluate(selector => {
-    for (const node of document.querySelectorAll(selector)) node.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext();
-  }, hiddenRenderers);
-  await page.waitForFunction(selector => !document.querySelector(selector), hiddenRenderers);
+  await loseIdle();
   await page.evaluate(() => {
     const original = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (...args) {
@@ -173,6 +182,7 @@ export async function testTerminalRendering(app, first, second) {
       return context;
     };
   });
+  await app.chooseConnection(connection);
   await select(second);
   await page.waitForFunction(() => window.rigRendererFailed);
   await page.waitForFunction(() => document.querySelector('.terminal-surface:not([hidden]) .xterm-rows'));

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { Terminal, type ILinkProvider } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import { WebglAddon } from '@xterm/addon-webgl';
+import { createWebgl, drawWithDom, pauseRendering } from './webgl';
 import { SearchAddon, type ISearchOptions } from '@xterm/addon-search';
 import { shortcutKey, terminalInputInterrupted, type TerminalSession } from '../shared';
 import { api, store, run, render, connectionOf, dialogOpen, onFocusRequest, setTerminalTitle, terminalName } from './store';
@@ -35,13 +35,6 @@ type Entry = {
   element: HTMLElement;
   opened: boolean;
   session: TerminalSession;
-  graphics?: Graphics;
-  rendererAttempted?: boolean;
-  /**
-   * The DOM renderer took over while the terminal was hidden, so its letter spacing comes from a measurement that saw no
-   * width; it is measured again when the terminal is next shown.
-   */
-  domSpacingStale?: boolean;
   link?: string;
   recentLinks: string[];
   font?: string;
@@ -205,32 +198,6 @@ function reportGraphicsLoss(entry: Entry) {
   });
 }
 
-/**
- * A terminal's WebGL renderer with the canvas and context the renderer itself created, kept so that disposing it can
- * free that context: a disposed renderer's context stays alive until it is lost, and the browser drops the oldest
- * context once too many are live. `detach` removes the loss reporting for a renderer being taken down deliberately.
- */
-type Graphics = {
-  addon: WebglAddon;
-  canvas?: HTMLCanvasElement;
-  context?: WebGL2RenderingContext;
-  detach?: () => void;
-};
-/** The canvases a terminal's renderers draw on, which excludes the overview ruler outside the screen. */
-const screenCanvases = (element: HTMLElement) =>
-  element.querySelectorAll<HTMLCanvasElement>('.xterm-screen canvas');
-/**
- * The canvas and context a renderer added to a terminal's screen. The renderer's own canvas carries no class, unlike
- * the layer canvases it draws on in 2D, so no canvas the renderer did not add is inspected.
- */
-function ownedGraphics(addon: WebglAddon, element: HTMLElement, before: Set<Element>): Graphics {
-  for (const canvas of screenCanvases(element)) {
-    if (before.has(canvas) || canvas.className.includes('-layer')) continue;
-    const context = canvas.getContext('webgl2');
-    if (context) return { addon, canvas, context };
-  }
-  return { addon };
-}
 /** The graphics backend drawing a context, as the driver names it. */
 function backendOf(context: WebGL2RenderingContext | undefined): string | undefined {
   try {
@@ -241,85 +208,77 @@ function backendOf(context: WebGL2RenderingContext | undefined): string | undefi
     return undefined;
   }
 }
-/** Disposes a renderer and frees the context it owns. Its own loss follows from this teardown, so it is not reported. */
-function releaseGraphics(graphics: Graphics) {
-  graphics.detach?.();
-  graphics.addon.dispose();
-  graphics.context?.getExtension('WEBGL_lose_context')?.loseContext();
+let graphics: ReturnType<typeof createWebgl> | undefined;
+let drawing: { entry: Entry; mode: 'webgl' | 'dom' | 'fallback' } | undefined;
+
+function releaseGraphics() {
+  graphics?.dispose();
+  graphics = undefined;
 }
-/**
- * Terminals holding a live WebGL renderer, least recently shown first. Hidden terminals keep theirs, since taking a
- * renderer down while its terminal is in view redraws every row through the DOM renderer; the oldest hidden ones give
- * theirs up so the number stays well below the contexts the browser keeps live.
- */
-const liveGraphics = new Set<Entry>();
-const maxWebglContexts = 8;
-function stopGraphics(entry: Entry) {
-  if (!entry.graphics) return;
-  releaseGraphics(entry.graphics);
-  entry.graphics = undefined;
-  entry.domSpacingStale = Boolean(entry.element.hidden);
-  liveGraphics.delete(entry);
+
+function detachGraphics() {
+  graphics!.detach();
+  if (graphics!.context.isContextLost()) releaseGraphics();
 }
-/** A hidden terminal whose context is lost gives up its renderer and starts a new one when next shown. */
-function dropHiddenGraphics(entry: Entry) {
-  stopGraphics(entry);
-  entry.rendererAttempted = false;
-  localErrors.setCurrent(graphicsErrorKey(entry));
+
+function pauseDrawing() {
+  if (!drawing) return;
+  if (drawing.mode === 'webgl') detachGraphics();
+  pauseRendering(drawing.entry.terminal);
+  drawing = undefined;
 }
-/**
- * Draws a terminal with the WebGL renderer, reporting what the renderer does so the main process can record it. A
- * renderer that cannot load, or whose context is lost for good, leaves the terminal drawing through the DOM renderer.
- */
+
 function startGraphics(entry: Entry) {
-  entry.rendererAttempted = true;
-  const before = new Set<Element>(screenCanvases(entry.element));
-  let addon: WebglAddon | undefined;
   try {
-    addon = new WebglAddon();
-    entry.terminal.loadAddon(addon);
+    graphics = createWebgl(entry.terminal);
   } catch {
-    // ponytail: bound retained addon listeners to one failed constructor; full cleanup needs an upstream fix.
     webglFailed = true;
     for (const terminal of entries.values()) localErrors.setCurrent(graphicsErrorKey(terminal));
     localErrors.setCurrent('webgl', { source: 'webgl', label: 'App', message: 'WebGL rendering is disabled.' });
-    if (addon) releaseGraphics(ownedGraphics(addon, entry.element, before));
-    for (const canvas of screenCanvases(entry.element)) if (!before.has(canvas)) canvas.remove();
-    for (const other of liveGraphics) stopGraphics(other);
     api.graphics({ event: 'fallback' });
     return;
   }
-  const graphics = ownedGraphics(addon, entry.element, before);
-  entry.graphics = graphics;
-  liveGraphics.add(entry);
-  const { canvas } = graphics;
-  // A context the browser takes away, such as when too many are live, is lost without the terminal asking for it.
-  const lost = () => {
+  const { canvas, context } = graphics;
+  canvas.addEventListener('webglcontextlost', () => {
+    if (graphics?.canvas !== canvas) return;
     api.graphics({ event: 'lost' });
-    if (entry.element.hidden) dropHiddenGraphics(entry);
-    else reportGraphicsLoss(entry);
-  };
-  const restored = () => {
-    localErrors.setCurrent(graphicsErrorKey(entry));
+    if (drawing?.mode === 'webgl') reportGraphicsLoss(drawing.entry);
+    else releaseGraphics();
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    if (graphics?.canvas !== canvas) return;
+    if (drawing?.mode === 'webgl') localErrors.setCurrent(graphicsErrorKey(drawing.entry));
     api.graphics({ event: 'restored' });
-  };
-  canvas?.addEventListener('webglcontextlost', lost);
-  canvas?.addEventListener('webglcontextrestored', restored);
-  graphics.detach = () => {
-    canvas?.removeEventListener('webglcontextlost', lost);
-    canvas?.removeEventListener('webglcontextrestored', restored);
-  };
-  // The renderer reports a loss it could not restore; the terminal then draws through the DOM renderer.
-  addon.onContextLoss(() => {
-    if (entry.graphics !== graphics) return;
-    if (entry.element.hidden) return dropHiddenGraphics(entry);
-    stopGraphics(entry);
+  });
+  // The addon gives the browser a chance to restore the context before reporting a permanent loss.
+  graphics.onContextLoss(() => {
+    if (drawing?.mode !== 'webgl') return;
+    const { entry } = drawing;
+    detachGraphics();
+    drawWithDom(entry.terminal);
+    drawing = { entry, mode: 'fallback' };
     reportGraphicsLoss(entry);
     api.graphics({ event: 'fallback' });
     fitVisible();
   });
-  localErrors.setCurrent(graphicsErrorKey(entry));
-  api.graphics({ event: 'started', backend: backendOf(graphics.context) });
+  api.graphics({ event: 'started', backend: backendOf(context) });
+}
+
+function draw(entry: Entry) {
+  if (effectiveWebgl(entry.session) && !webglFailed) {
+    if (drawing?.mode === 'webgl' || drawing?.mode === 'fallback') return;
+    if (!graphics) startGraphics(entry);
+    if (graphics) {
+      graphics.attach(entry.terminal);
+      localErrors.setCurrent(graphicsErrorKey(entry));
+      drawing = { entry, mode: 'webgl' };
+      return;
+    }
+  }
+  if (drawing?.mode === 'dom') return;
+  if (drawing?.mode === 'webgl') detachGraphics();
+  if (drawing?.mode !== 'fallback') drawWithDom(entry.terminal);
+  drawing = { entry, mode: 'dom' };
 }
 
 const dark = matchMedia('(prefers-color-scheme: dark)');
@@ -622,36 +581,18 @@ const effectiveWebgl = (session: TerminalSession) =>
 function fitVisible() {
   const entry = visibleEntry();
   // Cell metrics come from the font, so a terminal opens only once its font has loaded.
-  if (!entry || !entry.fontReady || host.clientWidth === 0 || host.clientHeight === 0) return;
+  if (!entry || entry.element.hidden || !entry.fontReady || host.clientWidth === 0 || host.clientHeight === 0) return;
   if (!entry.opened) {
     entry.terminal.open(entry.element);
     entry.opened = true;
+    drawing = { entry, mode: 'dom' };
     syncLigatures(entry);
     if (entry.focusPending && entry.focusPending.from === document.activeElement && !dialogOpen())
       entry.terminal.focus();
     entry.focusPending = undefined;
   }
   const before = [entry.terminal.cols, entry.terminal.rows];
-  if (entry.graphics) {
-    liveGraphics.delete(entry);
-    liveGraphics.add(entry);
-  } else if (effectiveWebgl(entry.session) && !entry.rendererAttempted && !webglFailed) {
-    for (const oldest of liveGraphics) {
-      if (liveGraphics.size < maxWebglContexts) break;
-      stopGraphics(oldest);
-      oldest.rendererAttempted = false;
-    }
-    startGraphics(entry);
-  }
-  if (entry.domSpacingStale) {
-    entry.domSpacingStale = false;
-    // Any option change makes the DOM renderer measure its letter spacing again, now that the terminal is in view.
-    if (!entry.graphics) {
-      const cursorWidth = entry.terminal.options.cursorWidth ?? 1;
-      entry.terminal.options.cursorWidth = cursorWidth + 1;
-      entry.terminal.options.cursorWidth = cursorWidth;
-    }
-  }
+  draw(entry);
   entry.fit.fit();
   if (!entry.element.dataset.sized || before[0] !== entry.terminal.cols || before[1] !== entry.terminal.rows) {
     entry.element.dataset.sized = 'true';
@@ -836,13 +777,13 @@ window.addEventListener('mouseup', (event) => {
 });
 
 function update() {
+  const session = current();
+  if (drawing && drawing.entry.session.id !== session?.id) pauseDrawing();
   const live = new Set(store.state.terminals.map((t) => t.id));
   for (const [id, entry] of entries)
     if (!live.has(id)) {
-      // Disposing the terminal takes the renderer down with it; the context it owns is freed after that.
       localErrors.setCurrent(graphicsErrorKey(entry));
       entry.terminal.dispose();
-      stopGraphics(entry);
       entry.element.remove();
       entries.delete(id);
       retired.add(id);
@@ -861,21 +802,18 @@ function update() {
     }
     syncFont(entry);
     syncLigatures(entry);
-    if (!effectiveWebgl(session)) {
-      stopGraphics(entry);
-      entry.rendererAttempted = false;
-      localErrors.setCurrent(graphicsErrorKey(entry));
-    }
+    if (!effectiveWebgl(session)) localErrors.setCurrent(graphicsErrorKey(entry));
   }
-  if (webglFailed) localErrors.setCurrent('webgl', [...entries.values()].some(entry => effectiveWebgl(entry.session))
+  const enabled = [...entries.values()].some(entry => effectiveWebgl(entry.session));
+  if (!enabled && graphics) {
+    if (drawing?.mode === 'webgl') pauseDrawing();
+    releaseGraphics();
+  }
+  if (webglFailed) localErrors.setCurrent('webgl', enabled
     ? { source: 'webgl', label: 'App', message: 'WebGL rendering is disabled.' } : undefined);
-  const session = current();
   for (const [id, entry] of entries) {
     const shown = id === session?.id;
     if (!shown) {
-      // A hidden terminal keeps a healthy renderer; a lost one is dropped so the terminal tries again when next shown.
-      if (entry.graphics?.context?.isContextLost()) stopGraphics(entry);
-      if (!entry.graphics) entry.rendererAttempted = false;
       entry.link = undefined;
       entry.focusPending = undefined;
     }
