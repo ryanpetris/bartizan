@@ -12,5 +12,6 @@ export const settingsSchema = z.strictObject({
   terminalFontSize: fontSizeSchema,
   terminalLigatures: z.boolean(),
   terminalWebgl: z.boolean(),
+  alwaysShowFocusOutlines: z.boolean(),
   remoteSessionIntegration: z.boolean(),
 });

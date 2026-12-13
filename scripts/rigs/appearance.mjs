@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import { withDirectory, launch, chooseOption, selectList } from './lib/harness.mjs';
 import { openSettings, closeSettings, chooseAppearance, colorMode, listBackground, showSection } from './lib/settings.mjs';
 
-const defaults = { appearance: 'system', theme: 'rail', interfaceFont: 'Inter', terminalFont: 'JetBrains Mono', terminalFontSize: 13, terminalLigatures: true, terminalWebgl: true, remoteSessionIntegration: true };
+const defaults = { appearance: 'system', theme: 'rail', interfaceFont: 'Inter', terminalFont: 'JetBrains Mono', terminalFontSize: 13, terminalLigatures: true, terminalWebgl: true, alwaysShowFocusOutlines: false, remoteSessionIntegration: true };
 const dialogBackground = { dark: 'rgb(33, 35, 45)', light: 'rgb(255, 255, 255)' };
 const menuBackground = { dark: 'rgb(39, 42, 53)', light: 'rgb(255, 255, 255)' };
 const railBackground = { dark: 'rgb(15, 16, 21)', light: 'rgb(228, 229, 238)' };
@@ -41,6 +41,23 @@ await withDirectory('appearance', async (directory, cleanup) => {
   let dialog = await openSettings(page);
   await expect(mode('system')).toBeFocused();
   await expect(mode('system')).toBeChecked();
+  await expect(mode('system')).toHaveCSS('outline-style', 'none');
+  await dialog.page().keyboard.press('Tab');
+  await dialog.page().keyboard.press('Shift+Tab');
+  await expect(mode('system')).toBeFocused();
+  await expect(mode('system')).toHaveCSS('outline-style', 'solid');
+  await mode('system').click();
+  await expect(mode('system')).toHaveCSS('outline-style', 'none');
+  const outlines = dialog.getByRole('switch', { name: 'Always Show Focus Outlines' });
+  await section('Advanced');
+  await outlines.click();
+  await expect(outlines).toBeChecked();
+  await closeSettings(page);
+  dialog = await openSettings(page);
+  await expect(mode('system')).toHaveCSS('outline-style', 'solid');
+  await section('Advanced');
+  await outlines.click();
+  await expect(outlines).not.toBeChecked();
   await closeSettings(page);
   await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
   for (const appearance of ['dark', 'light']) {
@@ -138,6 +155,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await expect(option(list, '')).toBeFocused();
   await listKeys.press('ArrowDown');
   await listKeys.press('Tab');
+  await expect(policy()).not.toHaveCSS('box-shadow', 'none');
   await expect(list).toHaveCount(0);
   await expect(policy()).toBeFocused();
   await expect(policy()).toHaveAttribute('value', '');

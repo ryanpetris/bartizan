@@ -51,6 +51,7 @@ After editing the file, choose **Reload Configuration** in Connect. Connection s
 | `terminalFontSize` | `13` | Integer from 8 to 32 |
 | `terminalLigatures` | `true` | Boolean |
 | `terminalWebgl` | `true` | Boolean |
+| `alwaysShowFocusOutlines` | `false` | Boolean |
 | `remoteSessionIntegration` | `true` | Discover tmux, screen and Herdr sessions on the host |
 
 Console uses `terminalFont` for its interface as well; `interfaceFont` applies to the other themes.

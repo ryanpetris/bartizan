@@ -214,6 +214,9 @@ function SettingsDialog() {
         <Field label="WebGL Rendering" id="settings-webgl">
           <Switch id="settings-webgl" checked={settings.terminalWebgl} onChange={(on) => save({ terminalWebgl: on })} />
         </Field>
+        <Field label="Always Show Focus Outlines" id="settings-focus-outlines">
+          <Switch id="settings-focus-outlines" checked={settings.alwaysShowFocusOutlines} onChange={(on) => save({ alwaysShowFocusOutlines: on })} />
+        </Field>
         <Field label="Remote Sessions" id="settings-remote-sessions">
           <Switch
             id="settings-remote-sessions"

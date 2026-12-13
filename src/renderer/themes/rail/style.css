@@ -187,8 +187,8 @@
 :root[data-theme="rail"] .home-button:hover { --rail-badge: color-mix(in srgb, var(--accent) 16%, var(--badge-hover)); color: var(--text-strong); }
 :root[data-theme="rail"] .home-button[aria-current="page"] { --rail-badge: var(--accent); box-shadow: none; color: var(--on-accent); }
 :root[data-theme="rail"] .home-button .brand-mark { --brand-plate: transparent; --brand-tower: currentColor; --brand-glyph: var(--rail-badge); width: 32px; height: 32px; }
-:root[data-theme="rail"] .home-button:focus-visible { outline: none; }
-:root[data-theme="rail"] .home-button:focus-visible::after { content: ""; position: absolute; inset: -5px; border: 2px solid var(--focus); border-radius: 19px; pointer-events: none; }
+:root[data-theme="rail"] .home-button:focus { outline: none; }
+:root[data-theme="rail"][data-focus-outlines] .home-button:focus::after { content: ""; position: absolute; inset: -5px; border: 2px solid var(--focus); border-radius: 19px; pointer-events: none; }
 /* The pill on the rail's edge, as a connection's. */
 :root[data-theme="rail"] .home-button::before { content: ""; position: absolute; top: 50%; left: calc((40px - var(--rail-width)) / 2); width: 4px; height: 0; border-radius: 0 4px 4px 0; background: var(--accent); opacity: 0; transform: translateY(-50%); transition: height 0.16s ease, opacity 0.16s ease; }
 :root[data-theme="rail"] .home-button:hover::before { height: 14px; opacity: 0.7; }
@@ -219,8 +219,8 @@
 :root[data-theme="rail"] .connection-chip > .connection-titles:hover { background: color-mix(in srgb, var(--accent) 16%, var(--badge-hover)); color: var(--text-strong); }
 :root[data-theme="rail"] .connection-chip > .connection-titles[aria-current="true"] { background: var(--accent); box-shadow: none; color: var(--on-accent); }
 /* The focus ring is drawn over the status and problem markers, whose cut-outs would break an outline. */
-:root[data-theme="rail"] .connection-chip > .connection-titles:focus-visible { outline: none; }
-:root[data-theme="rail"] .connection-chip > .connection-titles:focus-visible::after { content: ""; position: absolute; inset: -5px; border: 2px solid var(--focus); border-radius: 19px; pointer-events: none; }
+:root[data-theme="rail"] .connection-chip > .connection-titles:focus { outline: none; }
+:root[data-theme="rail"][data-focus-outlines] .connection-chip > .connection-titles:focus::after { content: ""; position: absolute; inset: -5px; border: 2px solid var(--focus); border-radius: 19px; pointer-events: none; }
 :root[data-theme="rail"] .connection-chip[data-status="closed"] > .connection-titles:not([aria-current]) { color: var(--text-faint); }
 /* An open connection's badge draws its icon in the connection's own hue, at a lightness the badge reads in for the
    appearance; the current badge and a closed one keep their colours. */
@@ -243,7 +243,7 @@
 :root[data-theme="rail"] .rail-new { display: grid; place-items: center; flex: none; padding: 4px 0 8px; }
 :root[data-theme="rail"] .rail-new .icon-button { position: relative; width: 40px; height: 40px; border: 1.5px dashed color-mix(in srgb, var(--text-faint) 60%, transparent); border-radius: 14px; color: var(--text-muted); transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease; }
 :root[data-theme="rail"] .rail-new .icon-button:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
-:root[data-theme="rail"] .rail-new .icon-button:focus-visible { outline-offset: 2px; }
+:root[data-theme="rail"] .rail-new .icon-button:focus { outline-offset: 2px; }
 /* Its page in view, New Connection fills like a current badge and takes the same pill on the rail's edge. */
 :root[data-theme="rail"] .rail-new .icon-button[aria-current="page"] { border-style: solid; border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 :root[data-theme="rail"] .rail-new .icon-button::before { content: ""; position: absolute; top: 50%; left: calc((40px - var(--rail-width)) / 2); width: 4px; height: 0; border-radius: 0 4px 4px 0; background: var(--accent); opacity: 0; transform: translateY(-50%); transition: height 0.16s ease, opacity 0.16s ease; }
@@ -305,8 +305,8 @@
 :root[data-theme="rail"] .session-row > .nav-item[aria-current="true"] { color: var(--text-strong); }
 :root[data-theme="rail"] .input.session-name { height: 32px; padding: 0 8px 0 33px; }
 /* The list clips at its rows' right edge, so a row's focus ring and the rename field's are drawn inside them. */
-:root[data-theme="rail"] .rail-panel-scroll .nav-item:focus-visible { outline-offset: -2px; }
-:root[data-theme="rail"] .rail-panel-scroll .input:focus { box-shadow: inset 0 0 0 1px var(--focus); }
+:root[data-theme="rail"] .rail-panel-scroll .nav-item:focus { outline-offset: -2px; }
+:root[data-theme="rail"][data-focus-outlines] .rail-panel-scroll .input:focus { box-shadow: inset 0 0 0 1px var(--focus); }
 /* A session's tabs hang from a line in its colour that runs down from its icon. */
 :root[data-theme="rail"] .tab-items { gap: 2px; margin: 2px 0 0 17px; padding-left: 9px; }
 :root[data-theme="rail"] .tab-items:empty { margin-top: 0; }
@@ -318,7 +318,7 @@
 
 @supports (corner-shape: squircle) {
   :root[data-theme="rail"] :is(.connection-chip > .connection-titles, .rail-new .icon-button, .home-button) { border-radius: 20px; corner-shape: squircle; }
-  :root[data-theme="rail"] :is(.connection-chip > .connection-titles, .home-button):focus-visible::after { border-radius: 26px; corner-shape: squircle; }
+  :root[data-theme="rail"][data-focus-outlines] :is(.connection-chip > .connection-titles, .home-button):focus::after { border-radius: 26px; corner-shape: squircle; }
   :root[data-theme="rail"] .empty-mark { border-radius: 28px; corner-shape: squircle; }
   :root[data-theme="rail"] .tile { corner-shape: squircle; }
 }

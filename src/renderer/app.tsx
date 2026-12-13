@@ -46,7 +46,7 @@ import { activeTheme } from './themes';
 import { windowTitle, FullscreenHint } from './chrome';
 import { Challenges } from './challenges';
 import { Settings, openSettings } from './settings';
-import { ModalLayer, Modal } from './overlay';
+import { ModalLayer, Modal, watchOverlays } from './overlay';
 import { Connect } from './connect';
 import { Details } from './details';
 import { Quit, openQuit } from './quit';
@@ -262,8 +262,33 @@ function NothingOpen() {
     </section>
   );
 }
+let tabNavigation = false;
+function updateFocusOutlines() {
+  const root = document.documentElement;
+  if (store.state.settings.alwaysShowFocusOutlines) root.dataset.focusOutlines = 'always';
+  else if (tabNavigation) root.dataset.focusOutlines = 'tab';
+  else delete root.dataset.focusOutlines;
+}
+function watchNavigation(target: Document) {
+  // A terminal or remote desktop stops Tab before it bubbles here when it takes the key itself.
+  target.addEventListener('keydown', (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const groupKey = event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End';
+    if (event.key !== 'Tab' && !(groupKey && event.target !== target.activeElement)) return;
+    tabNavigation = true;
+    updateFocusOutlines();
+  });
+  target.addEventListener('pointerdown', () => {
+    tabNavigation = false;
+    updateFocusOutlines();
+  }, true);
+}
+watchNavigation(document);
+watchOverlays(watchNavigation);
+
 function App() {
   useStore();
+  useInsertionEffect(updateFocusOutlines, [store.state.settings.alwaysShowFocusOutlines]);
   useInsertionEffect(() => {
     const system = matchMedia('(prefers-color-scheme: dark)');
     const update = () => { document.documentElement.dataset.appearance = store.state.settings.appearance === 'system' ? (system.matches ? 'dark' : 'light') : store.state.settings.appearance; };

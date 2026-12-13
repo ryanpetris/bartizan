@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { loadCatalog, resolveSpec } from '../src/core/config';
 import { sshArgs, masterArgs } from '../src/core/ssh';
+import { defaultSettings } from '../src/shared';
 
 test('format errors are bounded and do not disclose source credentials', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-formats-'));
@@ -27,7 +28,7 @@ test('format errors are bounded and do not disclose source credentials', async (
 });
 
 test('omitted and blank usernames defer to OpenSSH, including cleared inherited users', () => {
-  const catalog = { defaults: {}, profiles: [], file: '', settings: { appearance: 'dark' as const, theme: 'rail' as const, interfaceFont: 'Inter', terminalLigatures: true, terminalWebgl: true, remoteSessionIntegration: true, terminalFont: '', terminalFontSize: 13 } };
+  const catalog = { defaults: {}, profiles: [], file: '', settings: defaultSettings };
   const host = 'example.invalid';
   for (const overrides of [{ host }, { host, username: '' }]) {
     const spec = resolveSpec(catalog, undefined, overrides);

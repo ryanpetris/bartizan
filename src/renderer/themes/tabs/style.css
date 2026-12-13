@@ -168,7 +168,7 @@
 :root[data-theme="tabs"] .home-button:has(> .tabs-wordmark[hidden]) { padding-right: 3px; }
 :root[data-theme="tabs"] .home-button:hover { background: var(--hover); }
 :root[data-theme="tabs"] .home-button[aria-current="page"] { border-color: var(--border-strong); background: var(--control); box-shadow: var(--raised-shadow); }
-:root[data-theme="tabs"] .home-button:focus-visible { outline-offset: -1px; }
+:root[data-theme="tabs"] .home-button:focus { outline-offset: -1px; }
 :root[data-theme="tabs"] .tabs-wordmark { font-size: 14px; font-weight: 650; letter-spacing: -0.015em; }
 :root[data-theme="tabs"] .tabs-title .icon-button { width: 28px; height: 28px; border: 1px solid transparent; border-radius: 50%; }
 /* Its page in view, New Connection is raised like the current pill beside it. */
@@ -185,7 +185,7 @@
 :root[data-theme="tabs"] .connection-chip .connection-titles { flex-direction: row; align-items: center; width: 100%; height: 28px; padding: 0 12px 0 10px; border: 1px solid transparent; border-radius: 14px; }
 :root[data-theme="tabs"] .connection-chip .connection-titles:hover { background: var(--hover); }
 :root[data-theme="tabs"] .connection-chip .connection-titles[aria-current="true"] { border-color: var(--border-strong); background: var(--control); box-shadow: var(--raised-shadow); }
-:root[data-theme="tabs"] .connection-chip .connection-titles:focus-visible { outline-offset: -1px; }
+:root[data-theme="tabs"] .connection-chip .connection-titles:focus { outline-offset: -1px; }
 :root[data-theme="tabs"] .connection-chip .identicon { display: none; }
 :root[data-theme="tabs"] .connection-chip .connection-name { gap: 7px; }
 :root[data-theme="tabs"] .connection-chip .connection-label { color: var(--text-muted); font-size: 12.5px; font-weight: 500; }
@@ -216,7 +216,7 @@
 /* The button's transparent border insets its hover fill from the tab's edges. */
 :root[data-theme="tabs"] .tabs-strip :is(.row-entry, .tab-items) > .row > .nav-item { gap: 7px; height: 100%; padding: 0 6px 0 7px; border: solid transparent; border-width: 3px 2px 4px; border-radius: 10px; background-clip: padding-box; color: var(--text-muted); font-size: 12.5px; }
 :root[data-theme="tabs"] .tabs-strip :is(.row-entry, .tab-items) > .row:hover > .nav-item { background-color: var(--hover); color: var(--text); }
-:root[data-theme="tabs"] .tabs-strip :is(.row-entry, .tab-items) > .row > .nav-item:focus-visible { outline-offset: -3px; }
+:root[data-theme="tabs"] .tabs-strip :is(.row-entry, .tab-items) > .row > .nav-item:focus { outline-offset: -3px; }
 /* The tab in view and a sounding tab keep room for their buttons, so a mute control never moves. Any other tab shows Close over the end of its name, which fades beneath it, so pointing at a tab never moves its name. */
 :root[data-theme="tabs"] .tabs-strip :is(.row-entry, .tab-items) > .row.has-actions:is(.current, .has-persistent) > .nav-item { padding-right: calc(var(--actions) * 20px + 6px); }
 :root[data-theme="tabs"] .tabs-strip :is(.row-entry, .tab-items) > .row.has-actions:is(:hover, :focus-within):not(.current, .has-persistent) .nav-label:has(+ .nav-meta:empty) { mask-image: linear-gradient(to right, #000 calc(100% - 31px), transparent calc(100% - 19px)); }
@@ -297,7 +297,7 @@
 :root[data-theme="tabs"] .tabs-trail .connection-pages { display: flex; gap: 1px; }
 :root[data-theme="tabs"] .tabs-trail .connection-pages .nav-item { justify-content: center; width: 26px; height: 26px; padding: 0; border: 1px solid transparent; border-radius: var(--radius); color: var(--text-muted); }
 :root[data-theme="tabs"] .tabs-trail .connection-pages .row:hover > .nav-item { background: var(--hover); color: var(--text); }
-:root[data-theme="tabs"] .tabs-trail .connection-pages .nav-item:focus-visible { outline-offset: -1px; }
+:root[data-theme="tabs"] .tabs-trail .connection-pages .nav-item:focus { outline-offset: -1px; }
 :root[data-theme="tabs"] .tabs-trail .connection-pages .nav-item[aria-current="page"] { border-color: var(--border-strong); background: var(--control); box-shadow: var(--raised-shadow); color: var(--text-strong); }
 :root[data-theme="tabs"] .tabs-trail .connection-pages .nav-item[aria-current="page"]::before { content: none; }
 :root[data-theme="tabs"] .tabs-trail .connection-pages .nav-item[aria-current="page"] .nav-icon { color: var(--accent); }

@@ -101,8 +101,8 @@ export function Select({
     else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
   };
   const listKeys = (event: KeyboardEvent<HTMLDivElement>) => {
-    // The list is drawn elsewhere in the document tree; its keys are its own.
-    event.stopPropagation();
+    // Tab returns to the trigger and lets the document show the focus outline.
+    if (event.key !== 'Tab') event.stopPropagation();
     if (event.nativeEvent.isComposing) return;
     const all = items(),
       at = all.indexOf(event.target as HTMLElement),

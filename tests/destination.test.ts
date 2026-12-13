@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadCatalog, resolveSpec, specSchema } from '../src/core/config';
-import { parseDestination } from '../src/shared';
+import { defaultSettings, parseDestination } from '../src/shared';
 import { sshArgs } from '../src/core/ssh';
 
 test('destinations share hostname and IP validation with profiles and SSH arguments', async () => {
@@ -23,7 +23,7 @@ test('destinations share hostname and IP validation with profiles and SSH argume
     const file = join(directory, 'profiles.yaml');
     writeFileSync(file, 'version: 1\nprofiles:\n  example:\n    host: "[::1]"\n');
     assert.equal(resolveSpec(await loadCatalog(file), 'example', {}).host, '::1');
-    const catalog = { defaults: {}, profiles: [], file: '', settings: { appearance: 'dark' as const, theme: 'rail' as const, interfaceFont: 'Inter', terminalLigatures: true, terminalWebgl: true, remoteSessionIntegration: true, terminalFont: '', terminalFontSize: 13 } };
+    const catalog = { defaults: {}, profiles: [], file: '', settings: defaultSettings };
     const spec = resolveSpec(catalog, undefined, parseDestination('user@[fe80::1%eth0]:222')!);
     const args = sshArgs(spec, join(directory, 'trust'));
     assert.deepEqual(args.slice(-2), ['--', 'fe80::1%eth0']);

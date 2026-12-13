@@ -102,7 +102,7 @@ export async function testTerminalRendering(app, first, second) {
   await chooseOption(dialog.getByRole('button', { name: 'Terminal Font', exact: true }), 'JetBrains Mono');
   await dialog.getByRole('spinbutton', { name: 'Terminal Font Size', exact: true }).fill('13');
   await closeSettings(page);
-  await expect.poll(settings).toEqual({ appearance: 'dark', theme: 'rail', interfaceFont: 'Inter', terminalLigatures: true, terminalWebgl: true, terminalFont: 'JetBrains Mono', terminalFontSize: 13, remoteSessionIntegration: true });
+  await expect.poll(settings).toEqual({ appearance: 'dark', theme: 'rail', interfaceFont: 'Inter', terminalLigatures: true, terminalWebgl: true, alwaysShowFocusOutlines: false, terminalFont: 'JetBrains Mono', terminalFontSize: 13, remoteSessionIntegration: true });
   await expect.poll(async () => (await terminalSize()).join('x')).toBe(initialSize.join('x'));
   await draw();
   console.log('Terminal font family and size apply live, keep the session, fall back for a missing family and restore the terminal size.');

@@ -152,7 +152,7 @@ button { cursor: default; }
 ul, ol { margin: 0; padding: 0; list-style: none; }
 [hidden] { display: none !important; }
 :focus { outline: none; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+:where([data-focus-outlines]) :focus { outline: 2px solid var(--focus); outline-offset: 1px; }
 .hidden-text { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Addresses, endpoints and fingerprints show each character as it is, without the font's ligatures. */
 .mono { font-family: var(--font-mono); font-size: 12px; font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; }
@@ -215,7 +215,7 @@ progress:indeterminate { background: linear-gradient(90deg, var(--border-strong)
   background: var(--field); color: var(--text);
 }
 .input::placeholder { color: var(--text-faint); opacity: 1; }
-.input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
+:where([data-focus-outlines]) .input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
 .input:disabled { opacity: 0.6; }
 /* A password field ends in the button that shows what is typed. */
 .secret-field { position: relative; display: block; }
@@ -359,7 +359,7 @@ input[type="checkbox"].switch:checked::before { background: var(--on-accent); tr
 /* The current result shows while the search has focus, the keyboard's focus is in the results or the pointer is over
    them; the pointer hides the focus ring until a key is pressed. */
 .picker:has(.picker-search .input:focus, .picker-list :focus-visible, .picker-list:hover) [data-chosen] { background: var(--selected); color: var(--text-strong); }
-.picker-list[data-pointing] :focus-visible { outline: none; }
+[data-focus-outlines="tab"] .picker-list[data-pointing] :focus { outline: none; }
 /* A direct connection closes the list below a rule. */
 .profile-row + .destination-row { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border-subtle); }
 .destination-item .tile { border: 1px dashed var(--border-strong); background: transparent; }
@@ -409,7 +409,8 @@ input[type="checkbox"].switch:checked::before { background: var(--on-accent); tr
 .address-field { position: relative; flex: 1; min-width: 0; margin: 0 4px 0 6px; }
 .address-icon { position: absolute; top: 8px; left: 11px; color: var(--text-faint); pointer-events: none; }
 .address { width: 100%; height: 32px; padding: 0 12px 0 34px; border: 1px solid var(--border); border-radius: 16px; background: var(--field-muted); color: var(--text); }
-.address:focus { border-color: var(--focus); background: var(--field); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
+.address:focus { background: var(--field); }
+:where([data-focus-outlines]) .address:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); outline: none; }
 .address-field.zoomed .address { padding-right: 62px; }
 .zoom-level { position: absolute; top: 5px; right: 5px; height: 22px; padding: 0 9px; border: 0; border-radius: 11px; background: var(--accent-soft); color: var(--accent-text); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .zoom-level:hover { background: var(--selected); }
@@ -506,8 +507,8 @@ input[type="checkbox"].switch:checked::before { background: var(--on-accent); tr
 .home-card-head { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; padding: 10px 4px 10px 12px; border: 0; background: transparent; color: inherit; text-align: left; }
 /* The surface and its buttons have separate hover targets. The primary button's focus ring outlines the card. */
 .home-card:hover:not(:has(.button:hover, .home-item:hover)) { border-color: var(--border-strong); background-image: linear-gradient(var(--hover), var(--hover)); }
-.home-card-head:focus-visible { outline: none; }
-.home-card-head:focus-visible::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-lg); outline: 2px solid var(--focus); outline-offset: -2px; pointer-events: none; }
+.home-card-head:focus { outline: none; }
+:where([data-focus-outlines]) .home-card-head:focus::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-lg); outline: 2px solid var(--focus); outline-offset: -2px; pointer-events: none; }
 .home-card .identicon { width: 26px; }
 .home-card[data-status="closed"] .tile { color: var(--text-faint); }
 .home-card-titles { display: grid; gap: 1px; min-width: 0; }
@@ -609,7 +610,7 @@ html.overlay [data-compact] .error-toaster [data-sonner-toast] [data-description
 dialog { top: var(--chrome-top); max-height: calc(100vh - var(--chrome-top) - 2em - 6px); padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg-dialog); color: var(--text); box-shadow: var(--shadow); }
 dialog::backdrop { top: var(--chrome-top); background: rgba(8, 10, 14, 0.42); }
 /* A dialog that takes focus itself, rather than one of its controls, shows no ring. */
-dialog:focus-visible { outline: none; }
+dialog:focus, .connection-details:focus { outline: none; }
 .dialog-header { display: flex; align-items: flex-start; gap: 12px; }
 .dialog-icon { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 8px; background: var(--accent-soft); color: var(--accent-text); }
 .dialog-icon.warning { background: var(--warn-soft); color: var(--warn-text); }
@@ -690,7 +691,7 @@ dialog:focus-visible { outline: none; }
 .item-add { display: flex; gap: 6px; }
 /* Tags are chips in the field, before the text of the next one. */
 .tag-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; height: auto; min-height: 30px; padding: 3px; cursor: text; }
-.tag-editor:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); }
+:where([data-focus-outlines]) .tag-editor:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); }
 .tag-editor > input { flex: 1 0 8ch; min-width: 0; height: 22px; padding: 0 5px; border: 0; background: transparent; color: inherit; outline: none; }
 .tag-editor > input::placeholder { color: var(--text-faint); opacity: 1; }
 .tag-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; height: 22px; padding: 0 2px 0 7px; border-radius: var(--radius-sm); background: var(--chip-bg); color: var(--text); cursor: default; }

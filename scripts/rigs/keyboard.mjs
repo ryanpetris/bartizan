@@ -62,6 +62,10 @@ await withDirectory('keyboard', async (directory, cleanup) => {
   const second = (await waitState(s => s.terminals.some(t => t.id !== first && t.status === 'connected'))).terminals.find(t => t.id !== first).id;
   await select(page, 'terminal', second);
   await expect(terminalInput(page)).toBeFocused();
+  await row(page, 'terminal', first).focus();
+  await press(page, 'ArrowDown');
+  await expect(row(page, 'vnc', vnc)).toBeFocused();
+  await expect(row(page, 'vnc', vnc)).toHaveCSS('outline-style', 'solid');
   const nativeKey = (keyCode, modifiers) => application.evaluate(({ webContents }, { keyCode, modifiers }) => {
     const contents = webContents.getFocusedWebContents();
     if (!contents?.getTitle().startsWith('Fixture /')) throw new Error('The keyboard is not in an embedded page');
@@ -80,6 +84,14 @@ await withDirectory('keyboard', async (directory, cleanup) => {
     await press(page, 'Control+PageDown');
     await select(page, 'vnc', vnc);
     await expect(page.locator('.vnc-surface:not([hidden]) canvas')).toBeFocused();
+    await press(page, 'Tab');
+    await expect(page.locator('html')).not.toHaveAttribute('data-focus-outlines');
+    const viewOnly = page.getByRole('button', { name: 'View Only' });
+    await viewOnly.click();
+    await page.locator('.vnc-surface:not([hidden]) canvas').click();
+    await press(page, 'Shift+Tab');
+    await expect(page.locator('.vnc-toolbar :focus')).toHaveCSS('outline-style', 'solid');
+    await viewOnly.click();
     await press(page, 'Control+Tab');
     await select(page, 'tab', b);
     await pageFocused('/b');
@@ -103,8 +115,10 @@ await withDirectory('keyboard', async (directory, cleanup) => {
   console.log('Desktop keyboard navigation follows reordered terminal, VNC, and browser rows in all themes.');
 
   await expect(terminalInput(page)).toBeFocused();
+  await press(page, 'Tab');
   await press(page, 'Control+,');
   const settings = (await app.modal()).locator('#settings-dialog');
+  await expect(settings.getByRole('radiogroup', { name: 'Color Mode' }).getByRole('radio', { checked: true })).toHaveCSS('outline-style', 'none');
   await expect(settings).toBeVisible();
   await press(settings.page(), 'Control+Shift+w');
   await expect(settings).toBeVisible();
