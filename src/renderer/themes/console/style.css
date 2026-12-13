@@ -308,6 +308,7 @@
   .console-windows:not(:has(.console-strip[data-overflows])) .items-menu { display: none; }
   .console-windows .items-menu { border-left: 1px solid var(--border); }
   .console-windows .connection-pages { display: flex; align-items: stretch; gap: 0; padding: 0 2px; border-left: 1px solid var(--border); }
+  .console-windows .connection-pages .row { height: 100%; }
   .console-windows .connection-pages .nav-item { justify-content: center; width: 26px; min-width: 0; padding: 0; }
   .console-windows .connection-pages :is(.nav-icon, .nav-icon .icon) { width: 14px; height: 14px; }
   .console-windows .connection-pages :is(.nav-label, .nav-meta) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -601,11 +601,19 @@ await withDirectory('themes', async (directory, cleanup) => {
       console.log('Notifications fit at 800×500 and survive Settings for longer than their timeout.');
     }
     if (id === 'console') {
+      const checkPageAlignment = async () => {
+        const disconnect = await box(page.locator('.console-windows .connection-disconnect'));
+        for (const name of ['Remote Sessions', 'Connection Details']) {
+          const button = await box(page.getByRole('button', { name, exact: true }));
+          assert.deepEqual([button.y, button.height], [disconnect.y, disconnect.height], `${name} lines up with Disconnect`);
+        }
+      };
       // A wide window shows New Connection and, wider still, the connection's tools as words in place of their icons.
       await chip.click();
       await page.locator(`[data-kind="terminal"][data-id="${terminal}"]`).click();
       await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1450, 820));
       await page.waitForFunction(() => innerWidth === 1450);
+      await checkPageAlignment();
       for (const [name, word] of [['New Connection', 'New Connection'], ['Add Fixture', 'Add'], ['Disconnect Fixture', 'Disconnect']]) {
         const control = page.getByRole('button', { name, exact: true });
         await expect(control.getByText(word, { exact: true })).toBeVisible();
@@ -618,6 +626,7 @@ await withDirectory('themes', async (directory, cleanup) => {
       }
       await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1250, 820));
       await page.waitForFunction(() => innerWidth === 1250 && innerHeight === 820);
+      await checkPageAlignment();
       await page.getByRole('button', { name: 'Add Fixture', exact: true }).hover();
       await expect(tip).toHaveText('Add');
       // Below 1400px the windows line keeps its commands as icons, however far the window widens to fit the windows.
