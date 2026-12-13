@@ -649,6 +649,7 @@ dialog:focus, .connection-details:focus { outline: none; }
 .dialog-close { margin: 0 -6px 0 auto; }
 /* Settings holds a few rows a section, so it is smaller than the connection form, and the same size for every section. */
 #settings-dialog { width: min(680px, calc(100vw - 40px)); height: min(480px, calc(100vh - var(--chrome-top) - var(--console-bottom, 0px) - 40px)); }
+#settings-dialog .field:has(.switch) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 @media (max-width: 680px) {
   #settings-dialog .form-layout { grid-template-columns: max-content minmax(0, 1fr); }
   #settings-dialog .field { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }

@@ -139,7 +139,7 @@
 }
 
 :root[data-theme="console"] {
-  /* Everything is monospace text. Outside a terminal each character shows as it is; a terminal and the font sample follow Terminal Ligatures. */
+  /* Everything is monospace text. Outside a terminal each character shows as it is; the Ligatures setting applies to terminals and the font sample. */
   body { font: 12px/1.5 var(--font-mono); }
   #app > :not(.main), .main > :not(.terminal-view), .drag-preview, .overlay-surface, &.overlay-modal body { font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; }
   .font-sample:not(.no-ligatures) { font-variant-ligatures: normal; font-feature-settings: normal; }

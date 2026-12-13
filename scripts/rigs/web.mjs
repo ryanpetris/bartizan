@@ -241,7 +241,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await expect(colorMode).toBeVisible();
   assert.equal(await page.locator('#settings-dialog').evaluate(node => getComputedStyle(node, '::backdrop').top), '0px');
   const panels = page.locator('#settings-dialog .section-panels');
-  for (const section of ['Appearance', 'Terminal']) {
+  for (const section of ['Appearance', 'Terminal', 'General']) {
     await page.locator('#settings-dialog').getByRole('tab', { name: section }).click();
     assert.ok(await panels.evaluate(node => node.scrollWidth <= node.clientWidth), 'Settings fits without horizontal scrolling');
     for (const option of await colorMode.getByRole('radio').all()) {

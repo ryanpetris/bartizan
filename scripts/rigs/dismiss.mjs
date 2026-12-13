@@ -25,7 +25,7 @@ await withDirectory('dismiss', async (directory, cleanup) => {
   // A click on the backdrop dismisses a dialog, and focus returns to where it was; a press inside that is released outside does not.
   await settingsButton.click();
   await expect(settings).toBeVisible();
-  const interfaceFont = settings.getByRole('button', { name: 'Interface Font', exact: true });
+  const interfaceFont = settings.getByRole('button', { name: 'Font', exact: true });
   const box = await settings.locator('#settings-title').boundingBox();
   await dialogs.mouse.move(box.x + 10, box.y + box.height / 2);
   await dialogs.mouse.down();

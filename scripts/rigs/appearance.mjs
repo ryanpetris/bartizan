@@ -28,9 +28,9 @@ await withDirectory('appearance', async (directory, cleanup) => {
   const colorScheme = mode => app.page.waitForFunction(mode => getComputedStyle(document.documentElement).colorScheme === mode, mode);
   const settingsDialog = () => dialog;
   const mode = name => colorMode(settingsDialog(), name);
-  const fontChoice = () => settingsDialog().getByRole('button', { name: 'Terminal Font', exact: true });
-  const family = () => settingsDialog().getByRole('textbox', { name: 'Terminal Font Family', exact: true });
-  const size = () => settingsDialog().getByRole('spinbutton', { name: 'Terminal Font Size', exact: true });
+  const fontChoice = () => settingsDialog().getByRole('button', { name: 'Font', exact: true });
+  const family = () => settingsDialog().getByRole('textbox', { name: 'Font Family', exact: true });
+  const size = () => settingsDialog().getByRole('spinbutton', { name: 'Font Size', exact: true });
   const failure = `Could not save settings ${config}`;
   const section = name => showSection(settingsDialog(), name);
 
@@ -49,13 +49,14 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await mode('system').click();
   await expect(mode('system')).toHaveCSS('outline-style', 'none');
   const outlines = dialog.getByRole('switch', { name: 'Always Show Focus Outlines' });
-  await section('Advanced');
+  await section('General');
+  await expect(dialog.getByRole('switch', { name: 'Remote Sessions', exact: true })).toBeVisible();
   await outlines.click();
   await expect(outlines).toBeChecked();
   await closeSettings(page);
   dialog = await openSettings(page);
   await expect(mode('system')).toHaveCSS('outline-style', 'solid');
-  await section('Advanced');
+  await section('General');
   await outlines.click();
   await expect(outlines).not.toBeChecked();
   await closeSettings(page);
@@ -208,6 +209,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await expect.poll(async () => (await saved())?.appearance).toBe('light');
   await section('Terminal');
   await expect(mode('match')).toBeChecked();
+  await expect(dialog.getByRole('switch', { name: 'Ligatures', exact: true })).toBeChecked();
   assert.ok(await mode('match').evaluate(button => button.scrollWidth <= button.clientWidth), 'Match App fits in the color mode control');
   await expect(dialog.locator('.font-sample')).toHaveCSS('background-color', pageBackground.light);
   await mode('match').press('End');

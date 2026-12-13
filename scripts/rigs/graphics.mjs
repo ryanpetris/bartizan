@@ -33,7 +33,7 @@ await withDirectory('graphics', async (directory, cleanup) => {
   await expect(canvas, 'WebGL is required; set BARTIZAN_RIG_SOFTWARE_GL=1 without a graphics driver').toHaveCount(1);
   await select(second);
   await expect(canvas).toHaveCount(1);
-  const settingsDialog = await showSection(await openSettings(page), 'Advanced');
+  const settingsDialog = await showSection(await openSettings(page), 'Terminal');
   const webgl = settingsDialog.getByRole('switch', { name: 'WebGL Rendering', exact: true });
   await expect(webgl).toBeChecked();
   await webgl.uncheck();

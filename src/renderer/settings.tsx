@@ -27,11 +27,11 @@ export function Settings() {
   }, [current.interfaceFont]);
   return opened ? <SettingsDialog /> : <ClosedDialog name="settings" />;
 }
-type SectionId = 'appearance' | 'terminal' | 'advanced';
+type SectionId = 'appearance' | 'terminal' | 'general';
 const sections: readonly (readonly [SectionId, string])[] = [
   ['appearance', 'Appearance'],
   ['terminal', 'Terminal'],
-  ['advanced', 'Advanced'],
+  ['general', 'General'],
 ];
 /** Text typed into a field that is saved once confirmed. */
 type Drafts = { interfaceFont?: string; terminalFont?: string; terminalFontSize?: string };
@@ -103,10 +103,10 @@ function SettingsDialog() {
     input.addEventListener('change', confirm);
     return () => input.removeEventListener('change', confirm);
   }, []);
-  const picker = (key: 'interfaceFont' | 'terminalFont', id: string, label: string, bundled: string) => (
+  const picker = (key: 'interfaceFont' | 'terminalFont', id: string, bundled: string) => (
     <FontPicker
       id={id}
-      label={label}
+      label="Font"
       bundled={bundled}
       terminal={key === 'terminalFont'}
       value={drafts[key] ?? settings[key]}
@@ -168,8 +168,8 @@ function SettingsDialog() {
             </div>
           </Field>
           {themes[settings.theme].interfaceFont !== false && (
-            <Field label="Interface Font" id="settings-interface-font">
-              {picker('interfaceFont', 'settings-interface-font', 'Interface Font', bundledInterfaceFont)}
+            <Field label="Font" id="settings-interface-font">
+              {picker('interfaceFont', 'settings-interface-font', bundledInterfaceFont)}
             </Field>
           )}
         </>
@@ -178,10 +178,10 @@ function SettingsDialog() {
       return (
         <>
           {colorMode('terminalAppearance', 'settings-terminal-appearance')}
-          <Field label="Terminal Font" id="settings-font">
-            {picker('terminalFont', 'settings-font', 'Terminal Font', bundledTerminalFont)}
+          <Field label="Font" id="settings-font">
+            {picker('terminalFont', 'settings-font', bundledTerminalFont)}
           </Field>
-          <Field label="Terminal Font Size" id="settings-font-size" className={invalid ? 'invalid' : ''}>
+          <Field label="Font Size" id="settings-font-size" className={invalid ? 'invalid' : ''}>
             <div className="with-unit">
               <NumberField
                 inputRef={sizeInput}
@@ -199,8 +199,11 @@ function SettingsDialog() {
               <span className="unit">px</span>
             </div>
           </Field>
-          <Field label="Terminal Ligatures" id="settings-ligatures">
+          <Field label="Ligatures" id="settings-ligatures">
             <Switch id="settings-ligatures" checked={settings.terminalLigatures} onChange={(on) => save({ terminalLigatures: on })} />
+          </Field>
+          <Field label="WebGL Rendering" id="settings-webgl">
+            <Switch id="settings-webgl" checked={settings.terminalWebgl} onChange={(on) => save({ terminalWebgl: on })} />
           </Field>
           <pre
             className={`font-sample${settings.terminalLigatures ? '' : ' no-ligatures'}`}
@@ -213,9 +216,6 @@ function SettingsDialog() {
       );
     return (
       <>
-        <Field label="WebGL Rendering" id="settings-webgl">
-          <Switch id="settings-webgl" checked={settings.terminalWebgl} onChange={(on) => save({ terminalWebgl: on })} />
-        </Field>
         <Field label="Always Show Focus Outlines" id="settings-focus-outlines">
           <Switch id="settings-focus-outlines" checked={settings.alwaysShowFocusOutlines} onChange={(on) => save({ alwaysShowFocusOutlines: on })} />
         </Field>

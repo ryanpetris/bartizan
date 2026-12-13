@@ -88,18 +88,17 @@ await withDirectory('fonts', async (directory, cleanup) => {
     await expect(list).toHaveCount(0);
     return faces;
   };
-  const terminalFont = settings.getByRole('button', { name: 'Terminal Font', exact: true }),
-    interfaceFont = settings.getByRole('button', { name: 'Interface Font', exact: true });
-  const terminalFaces = await typefaces(terminalFont);
+  const font = settings.getByRole('button', { name: 'Font', exact: true });
+  const terminalFaces = await typefaces(font);
   assert.equal(terminalFaces['JetBrains Mono'], '"Bartizan JetBrains Mono", monospace');
   assert.equal(terminalFaces['System Default'], 'monospace');
   assert.equal(terminalFaces.Custom, '');
-  await chooseOption(terminalFont, { label: 'System Default' });
+  await chooseOption(font, { label: 'System Default' });
   await showSection(settings, 'Appearance');
-  const interfaceFaces = await typefaces(interfaceFont);
+  const interfaceFaces = await typefaces(font);
   assert.equal(interfaceFaces.Inter, '"Bartizan Inter", system-ui, sans-serif');
   assert.equal(interfaceFaces['System Default'], 'system-ui, sans-serif');
-  await chooseOption(interfaceFont, { label: 'Inter' });
+  await chooseOption(font, { label: 'Inter' });
   await waitState(s => s.settings.terminalFont === '' && s.settings.interfaceFont === 'Inter', 'saved fonts');
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await expect.poll(() => page.locator('body').evaluate(e => getComputedStyle(e).fontFamily)).toMatch(/Bartizan Inter/);

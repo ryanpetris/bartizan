@@ -33,7 +33,7 @@ export async function checkFontLoading(page, dialogs) {
   await expect(ui).toBeDisabled();
   await showSection(dialog, 'Terminal');
   await expect(font).toBeDisabled();
-  await expect(dialog.getByRole('textbox', { name: 'Terminal Font Family', exact: true, includeHidden: true })).toBeDisabled();
+  await expect(dialog.getByRole('tabpanel', { name: 'Terminal' }).getByRole('textbox', { name: 'Font Family', exact: true, includeHidden: true })).toBeDisabled();
   await showSection(dialog, 'Appearance');
   await colorMode(dialog, 'light').click();
   await expect(page.locator('html')).toHaveAttribute('data-appearance', 'light');

@@ -413,11 +413,13 @@ await withDirectory('browsing', async (directory, cleanup) => {
   // A custom font family left empty keeps its field while its menu pastes into it.
   const settings = await openSettings(page);
   await showSection(settings, 'Terminal');
-  await settings.getByRole('button', { name: 'Terminal Font', exact: true }).focus();
+  const font = settings.getByRole('button', { name: 'Font', exact: true });
+  await expect(font).toBeEnabled();
+  await font.focus();
   await underStillPointer(() => press('Return'), '.select-list', 'listbox', 'option');
-  await expect(settings.getByRole('button', { name: 'Terminal Font', exact: true })).toBeFocused();
-  await chooseOption(settings.getByRole('button', { name: 'Terminal Font', exact: true }), { label: 'Custom' });
-  const family = settings.getByRole('textbox', { name: 'Terminal Font Family', exact: true });
+  await expect(font).toBeFocused();
+  await chooseOption(font, { label: 'Custom' });
+  const family = settings.getByRole('textbox', { name: 'Font Family', exact: true });
   await expect(family).toBeFocused();
   await family.fill('');
   await application.evaluate(({ clipboard }) => clipboard.writeText('Bartizan Pasted Mono'));

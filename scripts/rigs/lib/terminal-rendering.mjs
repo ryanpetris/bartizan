@@ -103,12 +103,12 @@ export async function testTerminalRendering(app, first, second) {
   };
   const initialSize = await terminalSize();
   let dialog = await showSection(await openSettings(page), 'Terminal');
-  await dialog.getByRole('spinbutton', { name: 'Terminal Font Size', exact: true }).fill('18');
-  await dialog.getByRole('spinbutton', { name: 'Terminal Font Size', exact: true }).press('Enter');
+  await dialog.getByRole('spinbutton', { name: 'Font Size', exact: true }).fill('18');
+  await dialog.getByRole('spinbutton', { name: 'Font Size', exact: true }).press('Enter');
   await expect.poll(async () => (await settings()).terminalFontSize).toBe(18);
-  await chooseOption(dialog.getByRole('button', { name: 'Terminal Font', exact: true }), { label: 'Custom' });
-  await dialog.getByRole('textbox', { name: 'Terminal Font Family', exact: true }).fill('Bartizan Missing Font');
-  await dialog.getByRole('textbox', { name: 'Terminal Font Family', exact: true }).press('Enter');
+  await chooseOption(dialog.getByRole('button', { name: 'Font', exact: true }), { label: 'Custom' });
+  await dialog.getByRole('textbox', { name: 'Font Family', exact: true }).fill('Bartizan Missing Font');
+  await dialog.getByRole('textbox', { name: 'Font Family', exact: true }).press('Enter');
   await expect.poll(async () => (await settings()).terminalFont).toBe('Bartizan Missing Font');
   await closeSettings(page);
   await expect.poll(async () => { const [rows, columns] = await terminalSize(); return rows < initialSize[0] && columns < initialSize[1]; }).toBe(true);
@@ -117,8 +117,8 @@ export async function testTerminalRendering(app, first, second) {
   await page.evaluate(id => window.bartizan.input(id, "printf 'FONT_%s\\n' KEPT\n"), first);
   await page.waitForFunction(() => window.rigOutput.includes('FONT_KEPT'));
   dialog = await showSection(await openSettings(page), 'Terminal');
-  await chooseOption(dialog.getByRole('button', { name: 'Terminal Font', exact: true }), 'JetBrains Mono');
-  await dialog.getByRole('spinbutton', { name: 'Terminal Font Size', exact: true }).fill('13');
+  await chooseOption(dialog.getByRole('button', { name: 'Font', exact: true }), 'JetBrains Mono');
+  await dialog.getByRole('spinbutton', { name: 'Font Size', exact: true }).fill('13');
   await closeSettings(page);
   await expect.poll(settings).toEqual({ appearance: 'dark', terminalAppearance: 'match', theme: 'rail', interfaceFont: 'Inter', terminalLigatures: true, terminalWebgl: true, alwaysShowFocusOutlines: false, terminalFont: 'JetBrains Mono', terminalFontSize: 13, remoteSessionIntegration: true });
   await expect.poll(async () => (await terminalSize()).join('x')).toBe(initialSize.join('x'));
