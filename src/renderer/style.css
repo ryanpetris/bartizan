@@ -284,9 +284,19 @@ input[type="checkbox"].switch:checked::before { background: var(--on-accent); tr
 
 /* Navigation */
 .dragging { opacity: 0.55; }
-[data-order-key].dragging { cursor: grabbing; }
-.drop-before { box-shadow: 0 -2px var(--accent); }
-.drop-after { box-shadow: 0 2px var(--accent); }
+[data-order-key].dragging { cursor: grabbing; opacity: 0.25; }
+[data-order-key].dragging button { cursor: grabbing; }
+.drag-layer { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+.drag-preview { position: absolute; z-index: 1; opacity: 0.94; list-style: none; filter: drop-shadow(0 4px 6px rgb(0 0 0 / 24%)); }
+.drag-preview, .drag-preview * { app-region: no-drag !important; }
+.drag-context { display: contents !important; }
+.drag-context::before, .drag-context::after { content: none !important; }
+.drag-copy { width: 100%; height: 100%; margin: 0 !important; border-radius: var(--radius); background: var(--bg-panel); }
+/* The line passes behind the lifted item, with its ends visible above it. */
+.drop-marker { position: absolute; display: flex; align-items: center; justify-content: space-between; background: var(--accent); }
+.drop-marker::before, .drop-marker::after {
+  content: ""; z-index: 2; flex: none; width: 7px; height: 7px; border-radius: 50%; background: inherit; box-shadow: 0 0 0 1px var(--bg-panel);
+}
 
 .connection-items, .connection-pages, .tab-items { grid-template-columns: minmax(0, 1fr); }
 .connection-titles { display: flex; flex: 1; flex-direction: column; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }

@@ -91,6 +91,17 @@ function relayout(layer: Layer) {
   return true;
 }
 
+/** The tooltip layer keeps the drag above embedded pages without taking focus. It stays still as the copy moves. */
+export function showDragPreview(preview: HTMLElement, signal: AbortSignal) {
+  (tooltips.host ?? document.body).append(preview);
+  tooltips.placed.set(preview, { x: 0, y: 0, width: innerWidth, height: innerHeight, interactive: false });
+  relayout(tooltips);
+  signal.addEventListener('abort', () => {
+    tooltips.placed.delete(preview);
+    relayout(tooltips);
+  });
+}
+
 /** Where an element is in this window, whether it is in this page, an overlay or a popup. */
 export function windowRect(element: Element): Rect {
   const box = element.getBoundingClientRect();

@@ -232,6 +232,25 @@ await withDirectory('themes', async (directory, cleanup) => {
     await expect(item).not.toHaveCSS('background-color', itemFill);
     await item.click();
     await expect(tabRow(tab)).toHaveAttribute('aria-current', 'page');
+    if (theme.axis === 'horizontal') {
+      const active = await box(tabRow(tab));
+      const source = await box(tabRow(blank.id));
+      await page.mouse.move(source.x + 12, source.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(active.x + 6, active.y + active.height / 2);
+      const overlay = await app.tooltip();
+      const marker = await box(overlay.locator('.drop-marker'));
+      assert.ok(Math.abs(marker.x - active.x) <= 2);
+      assert.ok(marker.height >= active.height);
+      const copy = await box(overlay.locator('.drag-preview .nav-item'));
+      assert.equal(copy.width, source.width);
+      assert.equal(copy.height, source.height);
+      assert.ok(Math.abs(copy.x - (active.x + 6 - 12)) <= 1);
+      assert.ok(Math.abs(copy.y - (active.y + active.height / 2 - 8)) <= 1);
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      await expect(overlay.locator('.drag-layer')).toHaveCount(0);
+    }
     await home.click();
     await homeView.getByRole('button', { name: blank.title, exact: true }).press('Enter');
     await expect(tabRow(blank.id)).toHaveAttribute('aria-current', 'page');

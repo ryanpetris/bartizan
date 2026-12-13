@@ -589,7 +589,7 @@ export function hoveredLink() {
   return tab && pageVisible() ? targetOf(tab.id) : '';
 }
 /** Whether the selected tab's page can be shown: its view is on show, and the tab has a page to show rather than a certificate warning. */
-function pageVisible() {
+export function pageVisible() {
   const { workspace, tab } = current();
   return Boolean(
     slot &&

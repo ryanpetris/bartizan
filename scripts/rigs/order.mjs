@@ -24,7 +24,7 @@ await withDirectory('order', async (directory, cleanup) => {
   const drag = (from, to) => from.dragTo(to, { targetPosition: { x: 10, y: 2 } });
   const savedOrder = () => page.evaluate(() => sessionStorage.getItem('navigation-order'));
 
-  const group = id => page.locator(`.connection-chip[data-id="${id}"]`);
+  const group = id => page.locator(`#app .connection-chip[data-id="${id}"]`);
   const titles = id => group(id).locator('.connection-titles');
   const item = key => page.locator(`.connection-items > [data-order-key="${key}"] .nav-item`).first();
   const tab = id => page.locator(`.tab-items > [data-order-key="${id}"] .nav-item`);
@@ -36,20 +36,41 @@ await withDirectory('order', async (directory, cleanup) => {
   const two = await api('connect', { profileId: 'two' });
   await waitState(s => s.terminals.length === 2 && s.terminals.every(t => t.status === 'connected'), 'both connections');
   await expect.poll(connectionOrder).toEqual([one, two]);
-  // A single pointer move sets the line. Escape cancels it, and releasing there moves the connection without opening it.
-  await titles(one).click();
+  await titles(two).click();
+  const preview = page.locator('.drag-preview'), marker = page.locator('.drop-marker');
   const target = await titles(one).boundingBox();
+  // A press that shifts within the button selects the connection unless Escape cancels the pickup.
   for (const cancel of [true, false]) {
-    await titles(two).hover();
+    await page.mouse.move(target.x + 10, target.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(target.x + 14, target.y + 12);
+    await expect(preview).toBeVisible();
+    await expect(titles(one)).toHaveCSS('cursor', 'grabbing');
+    if (cancel) await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(titles(cancel ? two : one)).toHaveAttribute('aria-current', 'true');
+    await expect(preview).toHaveCount(0);
+  }
+  // A single pointer move sets the line. Escape cancels it, and releasing there moves the connection without opening it.
+  for (const cancel of [true, false]) {
+    const badge = await titles(two).boundingBox();
+    await titles(two).hover({ position: { x: 10, y: 12 } });
     await page.mouse.down();
     await page.mouse.move(target.x + 10, target.y + 2);
     if (cancel) {
-      await expect(group(one)).toHaveClass(/drop-before/);
+      assert.ok((await marker.boundingBox()).y < target.y);
       await expect(group(two)).toHaveCSS('cursor', 'grabbing');
+      await expect(group(two)).toHaveCSS('opacity', '0.25');
+      assert.deepEqual(await titles(two).boundingBox(), badge);
+      await expect(preview).toHaveText('Two');
+      await expect(preview.locator('.identicon')).toBeVisible();
+      await expect(preview.locator('.status-dot')).toBeVisible();
+      assert.deepEqual(await preview.locator('.connection-titles').boundingBox(), { ...badge, x: target.x, y: target.y - 10 });
+      await expect(preview).toHaveCSS('pointer-events', 'none');
       await page.keyboard.press('Escape');
     }
     await page.mouse.up();
-    await expect(page.locator('.dragging, .drop-before, .drop-after')).toHaveCount(0);
+    await expect(page.locator('.dragging, .drag-layer')).toHaveCount(0);
     if (cancel) assert.deepEqual(await connectionOrder(), [one, two]);
     await expect(titles(one)).toHaveAttribute('aria-current', 'true');
   }
@@ -192,21 +213,27 @@ await withDirectory('order', async (directory, cleanup) => {
     await from.hover({ position: { x: 10, y: 5 } });
     await page.mouse.down();
     await over.hover({ position: edge });
-    await expect(page.locator('.drop-after')).toHaveCount(1);
+    await expect(marker).toBeVisible();
+    const positionBefore = await marker.boundingBox();
     await target.hover({ position, force: true });
+    assert.deepEqual(await marker.boundingBox(), positionBefore);
   };
-  const scroll = page.locator('.rail-panel-scroll');
+  const scroll = page.locator('#app .rail-panel-scroll');
   const { height } = await scroll.boundingBox();
+  const sessionBox = await page.locator('.connection-items > .session').boundingBox();
   await dragPast(item(session), item(t2), scroll, { x: 20, y: height - 10 });
-  await expect(page.locator('.drop-after')).toHaveCount(1);
+  await expect(preview.locator('.tab-items > li')).toHaveCount(3);
+  const box = await preview.boundingBox();
+  assert.equal(box.width, sessionBox.width);
+  assert.equal(box.height, sessionBox.height);
   await page.mouse.up();
-  await expect(page.locator('.drop-before, .drop-after')).toHaveCount(0);
+  await expect(marker).toHaveCount(0);
   await expect.poll(() => itemOrder(one)).toEqual([t1, t2, session]);
   // The marked move remains accepted even when the platform would otherwise prefer a copy.
   await page.keyboard.down('Control');
   await dragPast(item(t1), item(t2), page.locator('.rail-topbar'), { x: 100, y: 20 });
   await page.mouse.up();
-  await expect(page.locator('.drop-before, .drop-after')).toHaveCount(0);
+  await expect(marker).toHaveCount(0);
   await page.keyboard.up('Control');
   await expect.poll(() => itemOrder(one)).toEqual([t2, t1, session]);
   // New terminals and tabs join the end of their lists.
@@ -268,7 +295,7 @@ await withDirectory('order', async (directory, cleanup) => {
   assert.equal(await dialogs.evaluate(() => window.heldUntilClose), true, 'the modal overlay keeps input until the close event');
   await waitState(s => s.connections.find(connection => connection.id === one).status === 'closed', 'disconnected after confirming');
   // The question goes once the connection it asks about disconnects some other way.
-  await page.locator(`.connection-chip[data-id="${two}"] .connection-titles`).click();
+  await titles(two).click();
   await page.locator('.rail-panel .connection-disconnect').click();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading')).toHaveText('Disconnect from Two?');

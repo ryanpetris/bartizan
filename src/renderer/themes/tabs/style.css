@@ -191,9 +191,9 @@
 :root[data-theme="tabs"] .connection-chip .connection-label { color: var(--text-muted); font-size: 12.5px; font-weight: 500; }
 :root[data-theme="tabs"] .connection-chip .connection-titles:is(:hover, [aria-current="true"]) .connection-label { color: var(--text-strong); }
 :root[data-theme="tabs"] .connection-chip[data-status="closed"] .connection-titles .connection-label { color: var(--text-faint); }
-:root[data-theme="tabs"] .connection-chip:is(.drop-before, .drop-after) { box-shadow: none; }
-:root[data-theme="tabs"] .connection-chip:is(.drop-before, .drop-after)::before { content: ""; position: absolute; top: 6px; bottom: 6px; left: -2px; width: 2px; border-radius: 1px; background: var(--accent); }
-:root[data-theme="tabs"] .connection-chip.drop-after::before { right: -2px; left: auto; }
+
+:root[data-theme="tabs"] .drag-copy.connection-chip { border-radius: 14px; background: var(--control); }
+:root[data-theme="tabs"] .drop-marker { flex-direction: column; width: 2px; margin-left: -1px; }
 
 /* Tab tier: the rule along its bottom runs under the strip, and the tab in view covers it to join the view below. */
 :root[data-theme="tabs"] .tabs-tier { position: relative; display: flex; align-items: stretch; min-width: 0; background: var(--bg-header); user-select: none; }
@@ -261,8 +261,6 @@
   :root[data-theme="tabs"] .tabs-strip .row.has-persistent:not(.current) > .row-actions > * { pointer-events: auto; }
   :root[data-theme="tabs"] .tabs-strip .row.has-persistent:is(:hover, :focus-within):not(.current) .nav-label { mask-image: linear-gradient(to right, #000 calc(100% - 31px), transparent calc(100% - 19px)); }
 }
-:root[data-theme="tabs"] .tabs-strip :is(.drop-before, .drop-after) { box-shadow: -2px 0 0 var(--accent); }
-:root[data-theme="tabs"] .tabs-strip .drop-after { box-shadow: 2px 0 0 var(--accent); }
 
 /* A browser session is a group: a chip of its colour holding its name, New Tab and the button that closes it, in the order the Tab key visits them; then its tabs over a rule of that colour. */
 :root[data-theme="tabs"] .tabs-strip .session { --chip-ink: color-mix(in srgb, var(--session-color) 70%, var(--text-strong)); position: relative; display: flex; align-items: center; margin: 0 0 0 8px; }

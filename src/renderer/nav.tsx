@@ -39,6 +39,8 @@ import {
   type Group,
 } from './store';
 import { closeVnc, openNewVnc, reconnectVnc, vncStatus } from './vnc';
+import { pageVisible } from './browser';
+import { showDragPreview } from './popup';
 import { openMenu, connectionChanges, type MenuItem } from './menu';
 import { faviconOf, dropFavicon } from './tab-state';
 import { hasOtherError } from './errors';
@@ -71,51 +73,102 @@ export const menuGroups = (...groups: MenuItem[][]): MenuItem[] =>
  */
 type UnitMenu = { actions?: MenuItem[]; closing?: MenuItem[]; connectionId?: string };
 
-/** The row captures the pointer once it leaves the button, so releasing it moves the row without clicking the button. */
-function startDrag(source: HTMLElement, handle: HTMLElement, pointerId: number, scope: string, key: string) {
+/** Copy the item's theme context outside the scrolling list so the preview keeps its layout without affecting the list. */
+function dragPreview(source: HTMLElement, box: DOMRect, signal: AbortSignal) {
+  const layer = document.createElement('div');
+  layer.className = 'drag-layer';
+  layer.inert = true;
+  const marker = document.createElement('div');
+  marker.className = 'drop-marker';
+  marker.hidden = true;
+  const preview = document.createElement('div');
+  preview.className = 'drag-preview';
+  Object.assign(preview.style, { left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` });
+  const copy = source.cloneNode(true) as HTMLElement;
+  copy.classList.add('drag-copy');
+  if (source.previousElementSibling) copy.classList.add('has-previous');
+  let content = copy;
+  for (let parent = source.parentElement; parent && parent.id !== 'app'; parent = parent.parentElement) {
+    const context = document.createElement('div');
+    context.className = `drag-context ${parent.className}`;
+    context.style.cssText = parent.style.cssText;
+    context.append(content);
+    content = context;
+  }
+  preview.append(content);
+  layer.append(marker, preview);
+  if (pageVisible()) showDragPreview(layer, signal);
+  else document.body.append(layer);
+  signal.addEventListener('abort', () => layer.remove());
+  return { preview, marker };
+}
+
+/** Keep a click within the button intact. Once the pointer leaves it, capture on the row so a drop cannot click it. */
+function startDrag(source: HTMLElement, handle: HTMLElement, { pointerId, clientX, clientY }: React.PointerEvent, scope: string, key: string) {
+  const origin = source.getBoundingClientRect();
   const listeners = new AbortController();
   const options = { capture: true, signal: listeners.signal };
   const selector = `[data-order-scope="${CSS.escape(scope)}"]`;
-  let marked: HTMLElement | undefined, before: string | undefined;
-  const clear = () => {
-    marked?.classList.remove('drop-before', 'drop-after');
-    marked = undefined;
-  };
+  const across = horizontal();
+  let drag: ReturnType<typeof dragPreview> | undefined, before: string | undefined;
   const cancel = () => {
     listeners.abort();
     source.classList.remove('dragging');
-    clear();
   };
-  const move = (event: PointerEvent) => {
-    if (event.pointerId !== pointerId) return;
-    const target = document.elementFromPoint(event.clientX, event.clientY);
-    if (!source.hasPointerCapture(pointerId)) {
-      if (handle.contains(target) || !source.isConnected) return;
-      source.setPointerCapture(pointerId);
-      source.classList.add('dragging');
-    }
+  let x = clientX, y = clientY;
+  const mark = (target: Element | null, reveal: boolean) => {
     // Gaps and the rest of the window keep the last marked position.
     const row = target?.closest<HTMLElement>(selector);
-    if (!row) return;
-    target?.closest('.row, .connection-chip')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (!row || !drag) return;
+    if (reveal) target?.closest('.row, .connection-chip')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const { marker } = drag;
     const keys = scopeKeys(scope), box = row.getBoundingClientRect();
-    const after = horizontal() ? event.clientX > box.left + box.width / 2 : event.clientY > box.top + box.height / 2;
+    const after = across ? x > box.left + box.width / 2 : y > box.top + box.height / 2;
     const id = row.dataset.orderKey!;
     before = after ? keys[keys.indexOf(id) + 1] : id;
-    clear();
-    if (before === key || keys[keys.indexOf(key) + 1] === before) return;
-    marked = row;
-    row.classList.add(after ? 'drop-after' : 'drop-before');
+    marker.hidden = before === key || keys[keys.indexOf(key) + 1] === before;
+    if (marker.hidden) return;
+    if (across) {
+      marker.style.left = `${after ? box.right : box.left}px`;
+      marker.style.top = `${box.top}px`;
+      marker.style.height = `${box.height}px`;
+    } else {
+      const gap = scope === 'connections' ? 5 : 1;
+      marker.style.left = `${box.left}px`;
+      marker.style.top = `${after ? box.bottom + gap : box.top - gap}px`;
+      marker.style.width = `${box.width}px`;
+    }
   };
-  document.addEventListener('pointermove', move, options);
+  document.addEventListener('pointermove', event => {
+    if (event.pointerId !== pointerId || !source.isConnected) return;
+    x = event.clientX;
+    y = event.clientY;
+    const dx = x - clientX, dy = y - clientY;
+    const target = document.elementFromPoint(x, y);
+    const inside = handle.contains(target);
+    if (!inside && !source.hasPointerCapture(pointerId)) source.setPointerCapture(pointerId);
+    if (!drag) {
+      if (inside && Math.hypot(dx, dy) < 3) return;
+      drag = dragPreview(source, origin, listeners.signal);
+      source.classList.add('dragging');
+      document.addEventListener('scroll', () => mark(document.elementFromPoint(x, y), false), options);
+    }
+    drag.preview.style.translate = `${dx}px ${dy}px`;
+    mark(target, true);
+  }, options);
   document.addEventListener('pointerup', event => {
     if (event.pointerId !== pointerId) return;
-    if (marked && source.isConnected && document.elementFromPoint(event.clientX, event.clientY)) moveKey(scope, key, before);
+    if (drag && !drag.marker.hidden && source.isConnected && document.elementFromPoint(event.clientX, event.clientY)) moveKey(scope, key, before);
     cancel();
   }, options);
   document.addEventListener('pointercancel', event => { if (event.pointerId === pointerId) cancel(); }, options);
   document.addEventListener('lostpointercapture', event => { if (event.target === source && event.pointerId === pointerId) cancel(); }, options);
-  document.addEventListener('keydown', event => { if (event.key === 'Escape') cancel(); }, options);
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    // A cancelled pickup must not click the button even if the pointer never left it.
+    if (drag && source.isConnected) source.setPointerCapture(pointerId);
+    cancel();
+  }, options);
   window.addEventListener('blur', cancel, { signal: listeners.signal });
 }
 
@@ -131,7 +184,7 @@ export function orderable(scope: string, key: string, { actions = [], closing = 
     'data-order-scope': scope,
     onPointerDown: (event) => {
       const handle = handleOf(event);
-      if (handle && event.isPrimary && event.button === 0) startDrag(event.currentTarget, handle, event.pointerId, scope, key);
+      if (handle && event.isPrimary && event.button === 0) startDrag(event.currentTarget, handle, event, scope, key);
     },
     onContextMenu: (event: SyntheticEvent<HTMLElement>) => {
       const handle = handleOf(event);

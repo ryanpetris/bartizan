@@ -236,11 +236,9 @@
 :root[data-theme="rail"] .connection-chip .connection-alert { position: absolute; top: -4px; right: -4px; place-items: center; width: 18px; height: 18px; border: 2px solid var(--bg-rail); border-radius: 50%; background: var(--danger); color: var(--on-danger); }
 :root[data-theme="rail"] .connection-chip .connection-alert .icon { display: none; }
 :root[data-theme="rail"] .connection-chip .connection-alert::after { content: "!" / ""; font-size: 10px; font-weight: 800; line-height: 1; }
-/* A dragged badge lands on a line in the gap between two others. */
-:root[data-theme="rail"] .connection-chip:is(.drop-before, .drop-after) { box-shadow: none; }
-:root[data-theme="rail"] .connection-chip:is(.drop-before, .drop-after)::after { content: ""; position: absolute; right: 14px; left: 14px; height: 2px; border-radius: 1px; background: var(--accent); }
-:root[data-theme="rail"] .connection-chip.drop-before::after { top: -6px; }
-:root[data-theme="rail"] .connection-chip.drop-after::after { bottom: -6px; }
+:root[data-theme="rail"] .drag-copy.connection-chip { background: transparent; }
+:root[data-theme="rail"] .drag-copy.connection-chip::before { content: none; }
+:root[data-theme="rail"] .drop-marker { height: 2px; margin-top: -1px; }
 @keyframes rail-ping { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn) 70%, transparent); } 75%, to { box-shadow: 0 0 0 5px transparent; } }
 :root[data-theme="rail"] .rail-new { display: grid; place-items: center; flex: none; padding: 4px 0 8px; }
 :root[data-theme="rail"] .rail-new .icon-button { position: relative; width: 40px; height: 40px; border: 1.5px dashed color-mix(in srgb, var(--text-faint) 60%, transparent); border-radius: 14px; color: var(--text-muted); transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease; }
