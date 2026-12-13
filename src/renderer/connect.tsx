@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PublicProfile as Profile } from '../core/config';
 import { parseDestination } from '../shared';
 import { Button, IconButton, Tags } from './ui';
-import { Notice, Picker, type PickerRow } from './picker';
+import { Notice, Picker, type PickerPosition, type PickerRow } from './picker';
 import {
   api,
   store,
@@ -86,16 +86,16 @@ function DestinationSummary({ destination }: { destination: NonNullable<ReturnTy
  * terminal to open over SSH, which is what the page can be waiting on once the connection itself is there.
  */
 const hold = 1500;
-/** The page stands while it is in view, so each visit to it starts from the whole list. */
 export function Connect() {
-  return store.selection?.kind === 'connect' ? <ConnectPage /> : null;
+  const [position] = useState<PickerPosition>({ query: '', top: 0 });
+  return store.selection?.kind === 'connect' ? <ConnectPage position={position} /> : null;
 }
 /**
  * The page the New Connection button shows: the profiles that match the search, each with Edit, then a direct
  * connection when the search names a destination. Choosing a row connects to it.
  */
-function ConnectPage() {
-  const [query, setQuery] = useState(''),
+function ConnectPage({ position }: { position: PickerPosition }) {
+  const [query, setQuery] = useState(position.query),
     [connecting, setConnecting] = useState(false),
     [failure, setFailure] = useState<unknown>();
   // The page takes one choice at a time, held by a ref because a second press can land before the first has rendered.
@@ -165,6 +165,7 @@ function ConnectPage() {
       title={pageName.connect}
       searchLabel="Profile or Host"
       placeholder="Search or enter user@host"
+      position={position}
       query={query}
       onQuery={setQuery}
       rows={rows}

@@ -75,6 +75,7 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   };
   const edit = async id => {
     await add.click();
+    await search.fill('');
     await connect.locator(`.profile-row[data-id="${id}"] .profile-edit`).click();
     await expect(form).toBeVisible();
   };
@@ -93,8 +94,33 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await connect.locator('.picker-body').evaluate(node => { node.scrollTop = node.scrollHeight; });
   await search.fill('item');
   await expect(connect.locator('[data-chosen]')).toBeInViewport();
-  // The pointer chooses a result where it is, without scrolling the results.
   const scrollBox = connect.locator('.picker-body');
+  await search.press('ArrowDown');
+  const position = await scrollBox.evaluate(node => node.scrollTop = 1500);
+  await api('reloadConfig');
+  await expect(search).toHaveValue('item');
+  assert.equal(await scrollBox.evaluate(node => node.scrollTop), position);
+  await page.locator('.home-button').click();
+  await openConnect();
+  await expect(search).toHaveValue('item');
+  assert.equal(await scrollBox.evaluate(node => node.scrollTop), position);
+  await expect(search).toHaveAttribute('aria-activedescendant', 'connect-item-1');
+  await expect(rows.nth(1)).toHaveAttribute('data-chosen');
+  await tabToResults(page);
+  await expect(rows.nth(1)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await scrollBox.evaluate(node => node.scrollTop = 1500);
+  await search.fill('item-');
+  await expect.poll(() => scrollBox.evaluate(node => node.scrollTop)).toBe(0);
+  await scrollBox.evaluate(node => node.scrollTop = 1500);
+  await writeFile(config, catalog().replace('item-0:', 'spare:'));
+  await api('reloadConfig');
+  await expect(rows.first()).toHaveAttribute('data-id', 'profile:item-1');
+  await expect(rows.first()).toBeInViewport();
+  await writeFile(config, catalog());
+  await api('reloadConfig');
+  await expect(rows.first()).toHaveAttribute('data-id', 'profile:item-0');
+  // The pointer chooses a result where it is, without scrolling the results.
   const cut = await scrollBox.evaluate(node => {
     const bottom = node.getBoundingClientRect().bottom;
     return [...node.querySelectorAll('.profile-item')].findIndex(item => { const box = item.getBoundingClientRect(); return box.top < bottom - 6 && box.bottom > bottom; });
@@ -125,6 +151,11 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await search.press('ArrowDown');
   await expect(rows.nth(1)).toHaveAttribute('data-chosen');
   await expect(search).toBeFocused();
+  await page.locator('.home-button').click();
+  await openConnect();
+  await expect(search).not.toHaveAttribute('aria-activedescendant');
+  await search.press('ArrowDown');
+  await search.press('ArrowDown');
   // Tab runs from the search through the controls over the results to the highlighted one, where the arrows, Home and
   // End move focus and the highlight.
   await search.press('Tab');

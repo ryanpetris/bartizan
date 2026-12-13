@@ -3,6 +3,8 @@ import { dialogOpen, onFocusRequest } from './store';
 import { Icon } from './ui';
 import { activeResultTooltip } from './tooltip';
 
+export type PickerPosition = { query: string; top: number; key?: string };
+
 /** A row of a picker: what it shows, what choosing it does, and the heading it falls under. */
 export type PickerRow = {
   key: string;
@@ -37,6 +39,7 @@ export function Picker({
   placeholder = 'Search',
   query,
   onQuery,
+  position,
   rows,
   actions,
   notices,
@@ -52,6 +55,7 @@ export function Picker({
   placeholder?: string;
   query: string;
   onQuery(query: string): void;
+  position?: PickerPosition;
   rows: PickerRow[];
   /** Controls beside the search. */
   actions?: ReactNode;
@@ -65,7 +69,7 @@ export function Picker({
   const search = useRef<HTMLInputElement>(null),
     body = useRef<HTMLDivElement>(null),
     list = useRef<HTMLDivElement>(null);
-  const [current, setCurrent] = useState<{ key: string; action: boolean }>(),
+  const [current, setCurrent] = useState<{ key: string; action: boolean } | undefined>(position?.key ? { key: position.key, action: false } : undefined),
     [pointing, setPointing] = useState(false);
   // The page is in view while its picker stands, so the search takes the focus the view is given.
   useLayoutEffect(() => onFocusRequest(() => !dialogOpen() && search.current?.focus()), []);
@@ -76,16 +80,27 @@ export function Picker({
   const stop = Math.max(chosen, 0),
     stopAction = found >= 0 && current!.action && !!rows[stop]?.action;
   const chosenKey = rows[chosen]?.key;
-  // Each search shows its results from the top.
   useLayoutEffect(() => {
+    if (!position) return;
+    const results = body.current!;
+    results.scrollTop = position.top;
+    return () => { position.top = results.scrollTop; };
+  }, [position]);
+  useLayoutEffect(() => {
+    if (position) {
+      position.query = query;
+      // With an empty search, Enter needs a fresh choice on each visit.
+      position.key = query.trim() ? chosenKey : undefined;
+    }
+    if (found < 0) {
+      list.current!.querySelector('[data-chosen]')?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [position, query, chosenKey, found]);
+  const changeQuery = (value: string) => {
     body.current!.scrollTop = 0;
-  }, [query]);
-  // A result that becomes current comes into view, unless the pointer chose it where it is.
-  const pointed = useRef(false);
-  useLayoutEffect(() => {
-    if (pointed.current) pointed.current = false;
-    else list.current!.querySelector('[data-chosen]')?.scrollIntoView({ block: 'nearest' });
-  }, [chosenKey]);
+    setCurrent(undefined);
+    onQuery(value);
+  };
   const choose = (row: PickerRow) => {
     if (!row.disabled) row.choose();
   };
@@ -119,10 +134,7 @@ export function Picker({
             autoComplete="off"
             spellCheck={false}
             value={query}
-            onChange={(event) => {
-              onQuery(event.target.value);
-              setCurrent(undefined);
-            }}
+            onChange={(event) => changeQuery(event.target.value)}
             // Back in the search, Tab returns to the current result itself.
             onFocus={() => current?.action && setCurrent({ ...current, action: false })}
             onKeyDown={(event) => {
@@ -134,13 +146,14 @@ export function Picker({
                 const down = event.key === 'ArrowDown';
                 const next = chosen < 0 ? (down ? 0 : last) : Math.min(last, Math.max(0, chosen + (down ? 1 : -1)));
                 setCurrent({ key: rows[next]!.key, action: false });
-                activeResultTooltip(event.currentTarget.ownerDocument.getElementById(cellId(next)));
+                const cell = event.currentTarget.ownerDocument.getElementById(cellId(next));
+                cell?.scrollIntoView({ block: 'nearest' });
+                activeResultTooltip(cell);
               } else if (event.key === 'Enter') {
                 if (rows[chosen]) choose(rows[chosen]);
               } else if (event.key === 'Escape') {
                 if (!query) return;
-                onQuery('');
-                setCurrent(undefined);
+                changeQuery('');
               } else return;
               event.preventDefault();
             }}
@@ -169,10 +182,7 @@ export function Picker({
             const row = (event.target as Element).closest<HTMLElement>('[role="row"]');
             if (!row) return;
             setPointing(true);
-            if (row.dataset.key !== chosenKey) {
-              pointed.current = true;
-              if (search.current === document.activeElement) activeResultTooltip(null);
-            }
+            if (row.dataset.key !== chosenKey && search.current === document.activeElement) activeResultTooltip(null);
             if (current?.key !== row.dataset.key) setCurrent({ key: row.dataset.key!, action: false });
             // Focus in the results follows the pointer to the result or action under it, so keys act on what it chose.
             const focused = document.activeElement,

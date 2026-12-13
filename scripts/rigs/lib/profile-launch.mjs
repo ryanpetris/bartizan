@@ -33,7 +33,6 @@ export async function testProfileLaunch(app, config, url) {
   const original = await readFile(config, 'utf8');
   const view = page.locator('.connect'), connect = connectSearch(view);
   const rows = view.locator('.profile-item, .destination-item'), chosen = view.locator('[data-chosen]');
-  // The page keeps its search while it stands, so each visit to a profile starts from the whole list.
   const profileRow = async id => {
     const shown = await openConnect(page);
     await connect.fill('');

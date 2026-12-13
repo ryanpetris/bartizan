@@ -377,7 +377,9 @@ await withDirectory('connect', async (directory, cleanup) => {
   const shownId = await shown.getAttribute('data-id');
   assert.equal((await app.state()).terminals.find(t => t.id === shownId)?.connectionId, direct.id);
   await openConnect();
-  await search.fill('::1');
+  await expect(search).toHaveValue('::1');
+  await expect(directOption).toHaveAttribute('data-chosen');
+  await search.press('ArrowUp');
   await search.press('Enter');
   const both = await waitState(s => s.connections.length === 2 && s.connections.every(c => c.status === 'connected'), 'profile beside the direct connection');
   assert.deepEqual(both.connections.map(c => c.profileId).sort(), ['loopback', undefined].sort());

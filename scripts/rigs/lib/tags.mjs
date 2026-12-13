@@ -21,6 +21,7 @@ export async function testProfileTags(app, config, connectionId) {
     await reload([' Operations ', 'operations', 'Team Blue', '<b>literal</b>']);
     await openConnect(page);
     await expect(connect).toBeFocused();
+    await connect.fill('');
     await expect(profile).toContainText('Operations');
     await expect(profile).toContainText('<b>literal</b>');
     await expect(profile.locator('b')).toHaveCount(0);
@@ -44,6 +45,7 @@ export async function testProfileTags(app, config, connectionId) {
     await expect(chip).toBeVisible();
     await connect.fill('Updated');
     await expect(profile).toBeVisible();
+    await connect.fill('');
     await leaveConnect(page);
     await chip.click();
     await expect(connection.locator('[data-kind="terminal"]')).toHaveCount(before.terminals.filter(t => t.connectionId === connectionId).length);

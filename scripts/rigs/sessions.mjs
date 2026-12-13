@@ -91,10 +91,21 @@ await withDirectory('sessions', async (directory, cleanup) => {
   await tab().click(); await expect(item('build').locator('.remote-action')).toHaveText('Go To');
 
   // The stream finds additions and removals without a manual refresh.
-  tmux('new-session', '-d', '-s', 'automatic', 'sleep 600');
-  await waitState(s => s.connections[0].remoteSessions.sessions.some(x => x.label === 'automatic'), 'automatic session discovery');
-  tmux('kill-session', '-t', 'automatic');
-  await waitState(s => !s.connections[0].remoteSessions.sessions.some(x => x.label === 'automatic'), 'automatic session removal');
+  tmux('new-session', '-d', '-s', 'z-automatic', 'sleep 600');
+  await waitState(s => s.connections[0].remoteSessions.sessions.some(x => x.label === 'z-automatic'), 'automatic session discovery');
+  const sessionSearch = page.getByRole('combobox', { name: 'Search Sessions' });
+  const results = page.locator('.remote-sessions .picker-body');
+  await results.evaluate(node => node.style.maxHeight = '90px');
+  await sessionSearch.fill('window');
+  await item('z-automatic').hover();
+  await expect(rows.first()).not.toBeInViewport();
+  await expect(item('z-automatic')).toHaveAttribute('data-chosen');
+  tmux('kill-session', '-t', 'z-automatic');
+  await waitState(s => !s.connections[0].remoteSessions.sessions.some(x => x.label === 'z-automatic'), 'automatic session removal');
+  await expect(rows.first().locator('.remote-item')).toHaveAttribute('data-chosen');
+  await expect(rows.first()).toBeInViewport();
+  await sessionSearch.fill('');
+  await results.evaluate(node => node.style.removeProperty('max-height'));
   const temporarySocket = join(root, 'temporary');
   tmuxAt(temporarySocket, '-f', '/dev/null', 'new-session', '-d', '-s', 'temporary', 'sleep 600');
   cleanup(() => { try { tmuxAt(temporarySocket, 'kill-server'); } catch {} });
