@@ -150,7 +150,7 @@ export function Overlay({
 let modalDocument: Document | null | undefined;
 /**
  * Opens the modal overlay, where dialogs draw over the pages, and holds its children until it has opened. The overlay
- * is shown while one of its dialogs is open. It covers the window below the band where the title bar is, which the
+ * stays visible through the last dialog's close event. It covers the window below the band where the title bar is, which the
  * application page keeps; `--chrome-top` marks that band.
  */
 export function ModalLayer({ children }: { children: ReactNode }) {
@@ -170,10 +170,9 @@ export function ModalLayer({ children }: { children: ReactNode }) {
     });
   }, [overlaid]);
   const sync = () => {
-    // This page stops taking input as the overlay appears.
-    holdPage();
+    const held = holdPage();
     const top = Math.round(probe.current?.getBoundingClientRect().height ?? 0);
-    const bounds = modalDocument?.querySelector('dialog[open]') ? { x: 0, y: top, width: innerWidth, height: innerHeight - top } : null;
+    const bounds = held ? { x: 0, y: top, width: innerWidth, height: innerHeight - top } : null;
     if (modalDocument) documentOrigins.set(modalDocument, { x: 0, y: top });
     const key = JSON.stringify(bounds);
     if (key === shown.current) return;

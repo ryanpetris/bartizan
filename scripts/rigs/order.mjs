@@ -257,12 +257,21 @@ await withDirectory('order', async (directory, cleanup) => {
   assert.equal((await app.state()).connections.find(connection => connection.id === one).status, 'connected');
   await rightClick(titles(one))();
   await choose('Disconnect');
+  // Refresh the overlay bounds after close() but before the dialog's close event.
+  await dialogs.evaluate(() => {
+    window.addEventListener('click', () => {
+      window.opener.dispatchEvent(new Event('resize'));
+      window.heldUntilClose = window.opener.document.getElementById('app').inert;
+    }, { once: true });
+  });
   await dialog.getByRole('button', { name: 'Disconnect', exact: true }).click();
+  assert.equal(await dialogs.evaluate(() => window.heldUntilClose), true, 'the modal overlay keeps input until the close event');
   await waitState(s => s.connections.find(connection => connection.id === one).status === 'closed', 'disconnected after confirming');
   // The question goes once the connection it asks about disconnects some other way.
   await page.locator(`.connection-chip[data-id="${two}"] .connection-titles`).click();
   await page.locator('.rail-panel .connection-disconnect').click();
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading')).toHaveText('Disconnect from Two?');
   await api('disconnect', two);
   await expect(dialog).toBeHidden();
   // Hold the fixture's SSH listener so the reconnect remains pending until Cancel.

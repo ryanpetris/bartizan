@@ -6,16 +6,18 @@ let refocusView: () => void = () => {};
 export function onDialogChange(callback: () => void) { sync = callback; }
 export function onRefocusView(callback: () => void) { refocusView = callback; }
 
-/** A dialog open in the modal overlay leaves this page unable to take input, as a modal in this page does. */
-export function holdPage() {
-  const app = document.getElementById('app');
-  if (app) app.inert = dialogHost.document !== document && dialogOpen();
-}
 const managed = new WeakSet<HTMLDialogElement>();
 const restore = new WeakMap<HTMLDialogElement, Element | null>();
 const dismissals = new WeakMap<HTMLDialogElement, () => void>();
-/** Open modals, the most recently opened last. */
+/** Modals stay on the stack until their close event, most recently opened last. */
 const modals: HTMLDialogElement[] = [];
+/** Keep the overlay visible and the page inert until close fires. Chromium defers the event in a hidden view. */
+export function holdPage() {
+  const held = dialogHost.document !== document && modals.some(dialog => dialog.isConnected);
+  const app = document.getElementById('app');
+  if (app) app.inert = held;
+  return held;
+}
 /** The modal on top, which the popup layers of this page are drawn in so that they stay above it. */
 export const topModal = () => [...modals].reverse().find((dialog) => dialog.open && dialog.isConnected);
 function forget(dialog: HTMLDialogElement) {
