@@ -50,6 +50,9 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   const connection = await api('connect', { profileId: 'test' });
   await waitState(s => s.connections[0]?.status === 'connected');
   await app.chooseConnection(connection);
+  const divider = () => page.locator('.rail-topbar').evaluate(node => getComputedStyle(node).borderBottom);
+  const terminalDivider = await divider();
+  assert.ok(terminalDivider.includes('1px solid') && !terminalDivider.includes('rgba(0, 0, 0, 0)'));
   assert.deepEqual((await app.state()).connections[0].processes, []);
   await page.evaluate(() => { window.applicationSnapshots = []; window.processSnapshots = []; window.bartizan.onEvent(event => { if (event.type === 'state') { window.applicationSnapshots.push(event.state.workspaces); window.processSnapshots.push(event.state.connections[0].processes); } }); });
   await page.locator('.connection-add:visible').click();
@@ -62,6 +65,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await expect.poll(() => page.evaluate(id => [document.querySelector('.application-status h2')?.textContent, document.querySelector(`.nav-item[data-kind="tab"][data-id="${id}"] .nav-label`)?.textContent], applicationTab)).toEqual(['Visual Studio Code', 'Visual Studio Code']);
   await expect(page.locator('.application-notice')).toContainText('Fixture application terms', { timeout: 30000 });
   await expect(page.locator('.browser-toolbar')).toBeHidden();
+  assert.equal(await divider(), terminalDivider);
   const first = (await app.state()).workspaces.find(w => w.application);
   await page.locator('.nav-item[data-kind="details"]').click();
   const serverRow = page.locator('.process-row').filter({ has: page.getByText('Visual Studio Code Server', { exact: true }) });
@@ -97,6 +101,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await expect(page.locator('.application-status')).toHaveCount(0);
   const items = page.locator('.connection-items > li .nav-item');
   const terminal = page.locator('.nav-item[data-kind="terminal"]');
+  assert.equal(await divider(), terminalDivider);
   const editorRow = page.locator(`.nav-item[data-id="${applicationTab}"]`);
   const order = () => items.evaluateAll(rows => rows.map(row => row.dataset.kind));
   await editorRow.dragTo(terminal, { targetPosition: { x: 10, y: 2 } });

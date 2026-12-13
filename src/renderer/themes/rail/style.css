@@ -353,7 +353,7 @@
   }
 }
 /* A browser session's colour line is the edge between the bar and its toolbar, on the row of the panel's rule. */
-:root[data-theme="rail"] #app:has(> .main > .browser-view:not([hidden])) > .rail-topbar { border-bottom-color: transparent; }
+:root[data-theme="rail"] #app:has(> .main > .browser-view:not([hidden]) > .browser-toolbar:not([hidden])) > .rail-topbar { border-bottom-color: transparent; }
 :root[data-theme="rail"] .browser-toolbar { margin-top: -1px; }
 :root[data-theme="rail"] .rail-topbar-context { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
 :root[data-theme="rail"] .titlebar-titles { flex-direction: row; align-items: center; gap: 12px; }
