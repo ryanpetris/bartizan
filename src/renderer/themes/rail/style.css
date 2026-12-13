@@ -194,8 +194,8 @@
 :root[data-theme="rail"] .home-button:hover::before { height: 14px; opacity: 0.7; }
 :root[data-theme="rail"] .home-button[aria-current="page"]::before { height: 28px; opacity: 1; }
 :root[data-theme="rail"] .rail-connections { flex: 0 1 auto; min-height: 0; padding: 10px 0 6px; overflow-y: auto; scroll-padding-block: 12px; }
-/* Without connections, Home and New Connection stand the same gap apart as any two badges. */
-:root[data-theme="rail"] .rail-connections:not(:has(.connection-chip)) { padding: 6px 0 0; }
+/* The empty gap between Home and New Connection clips the fades so it cannot scroll or take focus. */
+:root[data-theme="rail"] .rail-connections:not(:has(.connection-chip)) { padding: 6px 0 0; overflow: clip; }
 :root[data-theme="rail"] .rail-connections::-webkit-scrollbar { display: none; }
 /* Badges scrolled out of the rail fade into its edge. A sticky box holds to its scroller's content box, so a fade's
    inset takes it across the padding. */

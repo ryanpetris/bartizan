@@ -22,6 +22,12 @@ async function checkNavigation(page, api, app) {
     await expect.poll(count).toBe(before + 1);
   };
   await expect(page.locator('.connect')).toBeVisible();
+  const home = page.getByRole('button', { name: 'Home', exact: true });
+  const newConnection = page.getByRole('button', { name: 'New Connection', exact: true });
+  await home.press('Tab');
+  await expect(newConnection).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(home).toBeFocused();
   await page.evaluate(() => {
     window.rigOutputs = {};
     window.bartizan.onEvent(event => {
@@ -31,12 +37,16 @@ async function checkNavigation(page, api, app) {
   });
   const connection = await api('connect', { profileId: 'rig' });
   const chip = page.locator(`.connection-chip[data-id="${connection}"] .connection-titles`);
+  await expect(chip).toBeVisible();
+  await home.press('Tab');
+  await expect(chip).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(newConnection).toBeFocused();
   await chip.click();
   const first = page.locator('.nav-item[data-kind="terminal"]').first();
   await expect(first).toHaveAttribute('data-status', 'connected');
   const firstId = await first.getAttribute('data-id');
   await first.click();
-  const newConnection = page.getByRole('button', { name: 'New Connection', exact: true });
   const closeTerminal = first.locator('..').locator('.row-close');
   assert.equal(await newConnection.getAttribute('data-tooltip-shortcut'), app ? 'Ctrl+Shift+N' : null);
   assert.equal(await closeTerminal.getAttribute('data-tooltip-shortcut'), app ? 'Ctrl+Shift+W' : null);

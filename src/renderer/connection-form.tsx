@@ -475,6 +475,7 @@ type FormError = { path?: string; message: string; blur?: boolean };
 function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: unknown }) {
   const editing = draft.id !== undefined;
   const dialog = useRef<HTMLDialogElement>(null),
+    command = useRef<HTMLPreElement>(null),
     mounted = useRef(true),
     pending = useRef(false),
     focusError = useRef(false);
@@ -648,6 +649,16 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
       clearTimeout(timer);
     };
   }, [previewOpen, ...previewInputs]);
+  // WebKit needs an explicit Tab stop to let the keyboard scroll a long preview.
+  useLayoutEffect(() => {
+    if (!previewOpen) return;
+    const node = command.current!;
+    const sync = () => { node.tabIndex = node.scrollHeight > node.clientHeight ? 0 : -1; };
+    sync();
+    const observer = new node.ownerDocument.defaultView!.ResizeObserver(sync);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [previewOpen, preview.text]);
   function closeThen(next: () => void) {
     if (!mounted.current || !dialog.current?.open) return;
     dialog.current.addEventListener('close', next, { once: true });
@@ -884,7 +895,7 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
         {panel}
       </Sections>
       <section className="command-preview" id="command-preview" hidden={!previewOpen}>
-        <pre className={`command mono${preview.error ? ' error' : ''}`} tabIndex={0} aria-label="Command">
+        <pre ref={command} className={`command mono${preview.error ? ' error' : ''}`} role="region" aria-label="Command">
           {preview.text}
         </pre>
         <IconButton

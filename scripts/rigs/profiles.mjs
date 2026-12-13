@@ -527,6 +527,13 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   });
   assert.deepEqual(layout, { dialog: 0, nav: 0, panels: true, visible: true });
   await expect(button('Save and Connect')).toBeInViewport();
+  await expect(command).toHaveJSProperty('tabIndex', 0);
+  await profileId.press('Tab');
+  await expect(command).toBeFocused();
+  await dialogs.keyboard.press('PageDown');
+  await expect.poll(() => command.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  await dialogs.keyboard.press('Tab');
+  await expect(button('Copy Command')).toBeFocused();
   const clipboard = () => application.evaluate(({ clipboard }) => clipboard.readText());
   await button('Copy Command').click();
   await expect.poll(clipboard).toBe(await command.textContent());
@@ -543,6 +550,8 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await port.fill('0');
   await expect(command).toHaveClass(/error/);
   await expect(button('Copy Command')).toBeHidden();
+  await profileId.press('Tab');
+  await expect(button('Preview Command')).toBeFocused();
   await button('Cancel').click();
   await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), windowSize);
   console.log('In a short window only the section in view scrolls. Copy writes a valid preview to the desktop clipboard even when the click commits a pending tag.');
