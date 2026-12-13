@@ -13,7 +13,7 @@ The top-level fields are `version`, `settings`, `defaults`, and `profiles`. Only
 ```yaml
 version: 1
 settings:
-  appearance: dark
+  appearance: system
   terminalFontSize: 14
 defaults:
   username: demo
@@ -44,7 +44,7 @@ After editing the file, choose **Reload Configuration** in Connect. Connection s
 
 | Setting | Default | Accepted values |
 | --- | --- | --- |
-| `appearance` | `dark` | `dark`, `light`, `system` |
+| `appearance` | `system` | `dark`, `light`, `system` |
 | `theme` | `rail` | `rail`, `tabs`, `console` |
 | `interfaceFont` | `Inter` | Font family, or `""` for the system font |
 | `terminalFont` | `JetBrains Mono` | Font family, or `""` for system monospace |

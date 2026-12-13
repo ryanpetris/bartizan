@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import { withDirectory, launch, chooseOption, selectList } from './lib/harness.mjs';
 import { openSettings, closeSettings, chooseAppearance, colorMode, listBackground, showSection } from './lib/settings.mjs';
 
-const defaults = { appearance: 'dark', theme: 'rail', interfaceFont: 'Inter', terminalFont: 'JetBrains Mono', terminalFontSize: 13, terminalLigatures: true, terminalWebgl: true, remoteSessionIntegration: true };
+const defaults = { appearance: 'system', theme: 'rail', interfaceFont: 'Inter', terminalFont: 'JetBrains Mono', terminalFontSize: 13, terminalLigatures: true, terminalWebgl: true, remoteSessionIntegration: true };
 const dialogBackground = { dark: 'rgb(33, 35, 45)', light: 'rgb(255, 255, 255)' };
 const menuBackground = { dark: 'rgb(39, 42, 53)', light: 'rgb(255, 255, 255)' };
 const railBackground = { dark: 'rgb(15, 16, 21)', light: 'rgb(228, 229, 238)' };
@@ -36,10 +36,11 @@ await withDirectory('appearance', async (directory, cleanup) => {
 
   await writeFile(config, 'version: 1\n');
   let { page, state, api } = await start();
-  assert.equal((await state()).settings.appearance, 'dark');
+  assert.equal((await state()).settings.appearance, 'system');
+  assert.equal(await themeSource(), 'system');
   let dialog = await openSettings(page);
-  await expect(mode('dark')).toBeFocused();
-  await expect(mode('dark')).toBeChecked();
+  await expect(mode('system')).toBeFocused();
+  await expect(mode('system')).toBeChecked();
   await closeSettings(page);
   await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
   for (const appearance of ['dark', 'light']) {
@@ -179,7 +180,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   for (const patch of [{ appearance: 'invalid' }, { terminalFontSize: 7 }, { terminalFontSize: 33 }, { terminalFontSize: 12.5 }, { terminalFont: 'x'.repeat(257) }, { terminalFont: 'Bad\nFont' }, { unknown: true }]) {
     await assert.rejects(api('settings', patch), undefined, JSON.stringify(patch));
   }
-  assert.deepEqual((await state()).settings, defaults);
+  assert.deepEqual((await state()).settings, { ...defaults, appearance: 'dark' });
   assert.equal(await themeSource(), 'dark');
   console.log('Invalid settings are rejected without changing the saved settings.');
 
@@ -277,14 +278,14 @@ await withDirectory('appearance', async (directory, cleanup) => {
 
   await writeFile(config, 'version: [\n');
   ({ page, state } = await start());
-  assert.equal(await themeSource(), 'dark');
+  assert.equal(await themeSource(), 'system');
   await page.getByRole('button', { name: 'Errors', exact: true }).click();
   const dialogs = await app.modal();
   await expect(dialogs.locator('.error-current')).toContainText('Invalid YAML');
   await dialogs.keyboard.press('Escape');
   assert.deepEqual((await state()).settings, defaults);
   dialog = await openSettings(page);
-  await expect(mode('dark')).toBeChecked();
+  await expect(mode('system')).toBeChecked();
   await closeSettings(page);
   assert.deepEqual(app.errors, []);
   console.log('A malformed configuration is a current error and the default settings apply.');
