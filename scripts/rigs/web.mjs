@@ -35,8 +35,9 @@ async function checkConnectLayout(connect, narrow) {
   assert.ok(first.y + first.height <= second.y && aligned(first.x, second.x) && aligned(first.width, second.width), 'Profiles are stacked in full-width rows');
   assert.ok(aligned(action.x, otherAction.x), 'Edit stays aligned even without tags');
   assert.ok(pill.x + pill.width <= action.x, 'Tags do not overlap Edit');
+  assert.ok(aligned(name.x, dest.x) && dest.y >= name.y + name.height, 'The destination sits under the profile name');
   if (narrow) {
-    assert.ok(aligned(name.x, dest.x) && dest.y >= name.y + name.height, 'The narrow destination sits under the profile name');
+    assert.ok(pill.y >= dest.y + dest.height, 'Tags wrap below the destination');
     assert.ok(aligned(otherName.x, otherDest.x) && otherDest.x + otherDest.width <= otherAction.x, 'The long destination fits its narrow row');
     assert.ok(await connect.locator('.picker-body').evaluate(node => node.scrollWidth <= node.clientWidth), 'Narrow Connect results do not scroll sideways');
   } else {
@@ -44,27 +45,26 @@ async function checkConnectLayout(connect, narrow) {
     const middle = box => box.x + box.width / 2;
     assert.ok(list.width > 760 && list.width <= 1121, 'The wide list uses the available space up to its cap');
     assert.ok(aligned(toolbar.x, list.x) && aligned(toolbar.width, list.width) && aligned(middle(view), middle(list)), 'Connect has one centered column for the toolbar and list');
-    const centerY = box => box.y + box.height / 2;
-    assert.ok(aligned(name.x, otherName.x) && aligned(dest.x, otherDest.x) && aligned(centerY(name), centerY(dest)), 'Names and destinations align in columns');
+    assert.ok(aligned(name.x, otherName.x) && aligned(dest.x, otherDest.x), 'Names and destinations share a left edge');
     assert.ok(pill.x >= dest.x + dest.width, 'Tags trail the destination column');
   }
   await tagged.locator('.profile-item').hover();
-  assert.deepEqual(await boxes(...fields(tagged), edit(tagged)), [name, dest, action], 'Revealing Edit does not shift the row');
+  assert.deepEqual(await boxes(...fields(tagged), edit(tagged)), [name, dest, action], 'Hovering does not shift the row');
   const page = connect.page(), search = connect.getByRole('combobox', { name: 'Profile or Host', exact: true });
   await page.mouse.move(0, 0);
   if (narrow) {
-    assert.ok(await untagged.locator('.item-detail').evaluate(node => node.scrollWidth > node.clientWidth), 'The long destination truncates');
+    assert.ok(await untagged.locator('.item-detail').evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight && node.clientHeight > 20), 'The long destination wraps without clipping');
     await search.focus();
     await tabToResults(page);
     await page.keyboard.press('ArrowDown');
     await expect(untagged.locator('.profile-item')).toBeFocused();
-    await expect(page.getByRole('tooltip')).toHaveText(longHost);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(search).toBeFocused();
     await search.press('ArrowUp');
     await search.press('ArrowDown');
     await expect(search).toBeFocused();
-    await expect(page.getByRole('tooltip')).toHaveText(longHost);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
     await tagged.locator('.item-label').hover();
     await expect(page.getByRole('tooltip')).toHaveCount(0);
   } else {

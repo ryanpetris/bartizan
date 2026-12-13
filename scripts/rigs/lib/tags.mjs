@@ -51,13 +51,19 @@ export async function testProfileTags(app, config, connectionId) {
     await expect(connection.locator('[data-kind="terminal"]')).toHaveCount(before.terminals.filter(t => t.connectionId === connectionId).length);
     await expect(connection.locator('[data-kind="tab"]')).toHaveCount(before.workspaces.filter(w => w.connectionId === connectionId).reduce((count, w) => count + w.tabs.length, 0));
     await reload(Array.from({ length: 32 }, (_, i) => String(i).padEnd(64, 'x')));
-    for (const theme of ['dark', 'light', 'system']) {
-      await page.evaluate(appearance => window.bartizan.settings({ appearance }), theme);
+    for (const [theme, appearance] of [['tabs', 'dark'], ['console', 'light'], ['rail', 'system']]) {
+      await page.evaluate(settings => window.bartizan.settings(settings), { theme, appearance });
       for (const zoom of [1, 1.25]) {
         await application.evaluate(({ BrowserWindow }, zoom) => { const window = BrowserWindow.getAllWindows()[0]; window.setSize(800, 700); window.webContents.setZoomFactor(zoom); }, zoom);
         await openConnect(page);
         await expect(profile).toBeVisible();
         await expect.poll(() => view.locator('.picker-body').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+        const tags = profile.locator('.tag');
+        await expect(tags).toHaveCount(32);
+        assert.ok(await tags.evaluateAll(tags => tags.every(tag => {
+          const box = tag.getBoundingClientRect(), list = tag.parentElement.getBoundingClientRect();
+          return box.top >= list.top && box.bottom <= list.bottom + 1 && tag.scrollWidth <= tag.clientWidth + 1 && tag.scrollHeight <= tag.clientHeight + 1;
+        })), 'Every tag fits inside the list and shows its entire label');
         await leaveConnect(page);
       }
     }
@@ -78,6 +84,6 @@ export async function testProfileTags(app, config, connectionId) {
     await writeFile(config, original);
     await page.evaluate(() => window.bartizan.reloadConfig());
     await application.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.webContents.setZoomFactor(1); window.setSize(1280, 800); });
-    await page.evaluate(() => window.bartizan.settings({ appearance: 'dark' }));
+    await page.evaluate(() => window.bartizan.settings({ theme: 'rail', appearance: 'dark' }));
   }
 }

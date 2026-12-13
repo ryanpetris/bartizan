@@ -303,7 +303,7 @@ export function distinctLabels(labels: string[]): string[] {
 }
 export function Tags({ tags }: { tags: string[] }) {
   return (
-    <span className="tag-list" data-tooltip={tags.join(', ') || undefined}>
+    <span className="tag-list">
       {tags.map((tag) => (
         <span className="tag" key={tag}>
           {tag}

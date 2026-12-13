@@ -52,9 +52,9 @@ function ProfileSummary({ profile }: { profile: Profile }) {
         <span className="status-dot" hidden={!active} data-status={active?.status} />
       </span>
       <span className="item-titles">
-        <span className="item-label">{profileName(profile)}</span>
-        <span className="item-detail endpoint mono" data-tooltip={parts?.text} data-tooltip-on-parent-focus="">
-          {parts && <Endpoint parts={parts} />}
+        <span className="profile-identity">
+          <span className="item-label">{profileName(profile)}</span>
+          <span className="item-detail endpoint mono">{parts && <Endpoint parts={parts} />}</span>
         </span>
         <Tags tags={profile.tags} />
       </span>
