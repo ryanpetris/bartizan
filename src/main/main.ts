@@ -41,10 +41,18 @@ else void app.whenReady().then(async () => {
   let settings = { ...defaultSettings };
   nativeTheme.themeSource = settings.appearance;
   // The native window controls follow the theme's title bar and the appearance.
-  const titleBarOverlay = () => { const { height, dark, light } = themes[settings.theme].controls; return { height, ...(nativeTheme.shouldUseDarkColors ? dark : light) }; };
+  const titleBarOverlay = (modal = false) => {
+    const { height, dark, light } = themes[settings.theme].controls;
+    const { color, symbolColor, modalSymbolColor } = nativeTheme.shouldUseDarkColors ? dark : light;
+    // Let the header backdrop show through the native button strip.
+    return { height, color: modal ? '#00000000' : color, symbolColor: modal ? modalSymbolColor : symbolColor };
+  };
   // Remote programs wait for terminals to process their output, so the page keeps its pace while the window is hidden.
   const window = new BrowserWindow({ show: false, width: 1250, height: 820, minWidth: 800, minHeight: 500, title: 'Bartizan', titleBarStyle: 'hidden', titleBarOverlay: process.platform === 'darwin' ? true : titleBarOverlay(), webPreferences: { preload: join(__dirname, '../preload/preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } });
-  const updateTitleBar = () => { if (process.platform !== 'darwin' && !window.isDestroyed()) window.setTitleBarOverlay(titleBarOverlay()); };
+  const overlays = new Overlays(window, updateTitleBar);
+  function updateTitleBar() {
+    if (process.platform !== 'darwin' && !window.isDestroyed()) window.setTitleBarOverlay(titleBarOverlay(overlays.holdsModal()));
+  }
   nativeTheme.on('updated', updateTitleBar);
   window.once('closed', () => nativeTheme.off('updated', updateTitleBar));
   window.setMenuBarVisibility(false);
@@ -106,7 +114,6 @@ else void app.whenReady().then(async () => {
   handle('new-application', (id: unknown, application: unknown) => serialize(() => sessions.get(z.string().parse(id)).openApplication(z.enum(Object.keys(applications) as ApplicationId[]).parse(application))));
   handle('retry-application', (id: unknown) => applicationOwner(z.string().parse(id)).retry());
   handle('respond-application', (id: unknown, consentId: unknown, accepted: unknown) => applicationOwner(z.string().parse(id)).respond(z.string().parse(consentId), z.boolean().parse(accepted)));
-  const overlays = new Overlays(window, contents => fieldMenu(contents));
   const menus = new Menus(window, overlays, send);
   // Input in the application decides where the keyboard goes ahead of a tab whose selection is still on its way.
   const forgetFocus = () => { for (const entry of browsers.entries.values()) entry.focusing = undefined; };
@@ -175,6 +182,7 @@ else void app.whenReady().then(async () => {
       return linkMenus.field(contents, params, address === undefined ? undefined : { url: address, go: text => send({ type: 'paste-and-go', text }) });
     }).catch(() => {});
   });
+  overlays.created = fieldMenu;
   fieldMenu(window.webContents);
   const point = z.strictObject({ x: z.number().finite(), y: z.number().finite() });
   handle('link-menu', (id: unknown, url: unknown, at: unknown) => linkMenus.show(window.webContents, terminalConnection(id), z.union([z.string().max(8192), z.array(z.string().max(8192)).max(64)]).parse(url), point.parse(at)));

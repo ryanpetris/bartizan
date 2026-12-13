@@ -189,8 +189,15 @@ await withDirectory('themes', async (directory, cleanup) => {
     await expect(dialog.getByRole('radio', { name: theme.name, exact: true })).toHaveAttribute('aria-checked', 'true');
     await page.waitForFunction(id => document.documentElement.dataset.theme === id, id);
     await expect.poll(async () => parse(await readFile(config, 'utf8')).settings?.theme ?? 'rail').toBe(id);
+    const headerMask = page.locator('.modal-probe');
+    const tint = await dialog.evaluate(node => getComputedStyle(node, '::backdrop').backgroundColor);
+    assert.notEqual(tint, 'rgba(0, 0, 0, 0)');
+    await expect(headerMask).toHaveCSS('background-color', tint);
+    await expect(headerMask).toHaveCSS('pointer-events', 'none');
+    await expect.poll(async () => (await box(headerMask)).height).toBe(theme.controls.height + (id === 'tabs' ? 0 : 1));
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(dialog).toBeHidden();
+    await expect(headerMask).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect.poll(() => page.evaluate(() => navigator.windowControlsOverlay.getTitlebarAreaRect().height), `${id}: the window controls take the theme's height`).toBe(theme.controls.height);
 
     // Home shows the home page, keeping focus, with none of what belongs to a connection.

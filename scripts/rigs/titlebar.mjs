@@ -23,6 +23,7 @@ await withDirectory('titlebar', async (directory, cleanup) => {
   const bounds = () => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
   const windowState = () => application.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; return { maximized: window.isMaximized(), minimized: window.isMinimized() }; });
   const windowId = await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getNativeWindowHandle().readUInt32LE(0));
+  await expect.poll(() => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())).toBe(true);
   pointer('windowactivate', '--sync', windowId);
   const overlay = () => page.evaluate(() => {
     const { x, width, height } = navigator.windowControlsOverlay.getTitlebarAreaRect();
@@ -70,6 +71,7 @@ await withDirectory('titlebar', async (directory, cleanup) => {
   console.log('The title bar follows the light, dark and system appearance.');
 
   // The page resizes after the window state changes, so each click waits until the page has its new width.
+  const modal = await openSettings(page);
   const normal = (await overlay()).innerWidth;
   await nativeButton(1);
   await expect.poll(windowState).toEqual({ maximized: true, minimized: false });
@@ -84,6 +86,8 @@ await withDirectory('titlebar', async (directory, cleanup) => {
   const before = await bounds();
   await drag(Math.round((await overlay()).width / 2), 20, 8, 5);
   await expect.poll(async () => { const after = await bounds(); return after.x !== before.x || after.y !== before.y; }).toBe(true);
+  await expect(modal).toBeVisible();
+  await closeSettings(page);
   const moved = await bounds();
   await drag(Math.round(moved.width / 2), moved.height - 1, 0, 4);
   await expect.poll(async () => (await bounds()).height).toBeGreaterThan(moved.height);
@@ -164,6 +168,7 @@ await withDirectory('titlebar', async (directory, cleanup) => {
   await expect(quit).toBeVisible();
   await dialogs.keyboard.press('Escape');
   await expect(quit).toBeHidden();
+  await openSettings(page);
   await nativeButton(2);
   await expect(quit).toBeVisible();
   const exited = application.waitForEvent('close');

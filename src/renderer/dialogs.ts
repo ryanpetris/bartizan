@@ -13,6 +13,9 @@ const dismissals = new WeakMap<HTMLDialogElement, () => void>();
 const modals: HTMLDialogElement[] = [];
 /** Keep the overlay visible and the page inert until close fires. Chromium defers the event in a hidden view. */
 export function holdPage() {
+  // Only the top dialog paints a backdrop, so stacked dialogs dim the window once.
+  const top = topModal();
+  for (const dialog of modals) dialog.toggleAttribute('data-covered', dialog !== top);
   const held = dialogHost.document !== document && modals.some(dialog => dialog.isConnected);
   const app = document.getElementById('app');
   if (app) app.inert = held;

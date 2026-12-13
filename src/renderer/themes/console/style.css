@@ -77,7 +77,7 @@
   --console-status: #eae5d5;
   --console-hover: #e6e0cf;
   --console-inverse: var(--bg-main);
-  --console-backdrop: rgba(43, 42, 36, 0.45);
+  --backdrop: rgba(43, 42, 36, 0.45);
 }
 
 :root[data-theme="console"][data-appearance="dark"] {
@@ -135,7 +135,7 @@
     --session-8: #a3b0a8;
     --console-status: #0f1612;
     --console-hover: #151f19;
-    --console-backdrop: rgba(4, 6, 5, 0.66);
+    --backdrop: rgba(4, 6, 5, 0.66);
 }
 
 :root[data-theme="console"] {
@@ -448,7 +448,6 @@
 
   /* Dialogs are ruled boxes over the view, clear of the lines below it; a heading in one reads as a comment line. */
   dialog { bottom: var(--console-bottom); max-height: calc(100vh - var(--chrome-top) - var(--console-bottom) - 24px); }
-  dialog::backdrop { background: var(--console-backdrop); }
   .form-dialog { height: min(700px, calc(100vh - var(--chrome-top) - var(--console-bottom) - 24px)); max-height: none; }
   .errors { max-height: calc(100vh - var(--chrome-top) - var(--console-bottom) - 26px); }
   .dialog-icon { width: 26px; height: 26px; border: 1px solid var(--border-strong); border-radius: 0; background: transparent; }

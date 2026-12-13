@@ -396,7 +396,6 @@
 @media (max-height: 560px) { :root[data-theme="rail"]:not(.overlay) .error-toaster[data-sonner-toaster] [data-sonner-toast] [data-description] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } }
 
 /* Dialogs */
-:root[data-theme="rail"] dialog::backdrop { background: var(--backdrop); }
 :root[data-theme="rail"] .dialog-icon { border-radius: 10px; }
 @supports (corner-shape: squircle) { :root[data-theme="rail"] .dialog-icon { border-radius: 16px; corner-shape: squircle; } }
 :root[data-theme="rail"] .dialog-titles h2 { letter-spacing: -0.01em; }

@@ -239,6 +239,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const colorMode = page.getByRole('radiogroup', { name: 'Color Mode' });
   await expect(colorMode).toBeVisible();
+  assert.equal(await page.locator('#settings-dialog').evaluate(node => getComputedStyle(node, '::backdrop').top), '0px');
   const panels = page.locator('#settings-dialog .section-panels');
   for (const section of ['Appearance', 'Terminal']) {
     await page.locator('#settings-dialog').getByRole('tab', { name: section }).click();

@@ -8,7 +8,6 @@
   --radius-lg: 14px;
   --titlebar-height: env(titlebar-area-height, 42px);
   --tier-height: 38px;
-  /* Dialogs and their backdrop start below the title tier, so a dialog dims the tabs together with the view they join. */
   --chrome-top: var(--titlebar-height);
   /* The narrowest and the widest a tab gets; between them, tabs share the strip's room equally. */
   --tab-min: 96px;
@@ -320,7 +319,6 @@
 :root[data-theme="tabs"] .picker-item { border-radius: 12px; }
 :root[data-theme="tabs"] .tile { border-radius: 11px; }
 :root[data-theme="tabs"] .empty-mark { border-radius: 16px; }
-:root[data-theme="tabs"] dialog::backdrop { background: var(--backdrop); }
 :root[data-theme="tabs"] .dialog-icon { border-radius: 10px; }
 :root[data-theme="tabs"] .dialog-titles h2 { font-size: 16px; letter-spacing: -0.012em; }
 :root[data-theme="tabs"] .menu { border-radius: 10px; }

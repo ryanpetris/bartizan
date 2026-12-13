@@ -578,8 +578,9 @@ input[type="checkbox"].switch:checked::before { background: var(--on-accent); tr
 html.overlay, html.overlay body { background: transparent; }
 /* The modal overlay starts below the band where the title bar is, so its dialogs and their backdrop start at its top. */
 html.overlay-modal:root { --chrome-top: 0px; }
-/* Spans the title bar's band, below which the modal overlay starts. */
-.modal-probe { position: fixed; top: 0; left: 0; width: 0; height: var(--chrome-top); visibility: hidden; pointer-events: none; }
+/* The header stays draggable under the same backdrop as the dialog's page. */
+.modal-probe { position: fixed; inset: 0 0 auto; height: round(nearest, var(--chrome-top), 1px); z-index: 10; pointer-events: none; }
+#app[inert] .modal-probe { background: var(--backdrop); }
 html.overlay .error-toaster[data-sonner-toaster],
 html.overlay .error-toaster[data-sonner-toaster] [data-sonner-toast] { width: var(--width); }
 html.overlay .error-toaster[data-sonner-toaster] { left: 16px; right: auto; }
@@ -611,7 +612,8 @@ html.overlay [data-compact] .error-toaster [data-sonner-toast] [data-description
 
 /* Dialogs */
 dialog { top: var(--chrome-top); max-height: calc(100vh - var(--chrome-top) - 2em - 6px); padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg-dialog); color: var(--text); box-shadow: var(--shadow); }
-dialog::backdrop { top: var(--chrome-top); background: rgba(8, 10, 14, 0.42); }
+dialog::backdrop { background: var(--backdrop); }
+dialog[data-covered]::backdrop { background: transparent; }
 /* A dialog that takes focus itself, rather than one of its controls, shows no ring. */
 dialog:focus, .connection-details:focus { outline: none; }
 .dialog-header { display: flex; align-items: flex-start; gap: 12px; }

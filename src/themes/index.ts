@@ -2,7 +2,7 @@ import { rail } from './rail';
 import { tabs } from './tabs';
 import { consoleTheme } from './console';
 
-type Controls = { color: string; symbolColor: string };
+type Controls = { color: string; symbolColor: string; modalSymbolColor: string };
 /**
  * What both processes know of a theme. `controls` is the strip the native window controls take: its height, and by
  * appearance the colour behind them and of their symbols, which match the title bar the theme draws around them.

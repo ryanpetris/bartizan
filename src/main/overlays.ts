@@ -9,7 +9,8 @@ import { overlayNames, type Bounds, type OverlayName } from '../shared';
 export class Overlays {
   private views = new Map<OverlayName, WebContentsView>();
   /** `created` is told of each overlay's document as it opens. */
-  constructor(private window: BrowserWindow, private created?: (contents: Electron.WebContents) => void) {
+  created?: (contents: Electron.WebContents) => void;
+  constructor(private window: BrowserWindow, private modalChanged: () => void) {
     // While a dialog is open over the pages the keyboard is its own: the view that last had focus takes it back when the
     // window is activated, and the application page takes it when clicked; each hands it back once that change has finished.
     const reclaim = () => setImmediate(() => {
@@ -46,7 +47,11 @@ export class Overlays {
         view.setVisible(false);
         view.webContents.on('will-navigate', event => event.preventDefault());
         view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-        view.webContents.once('destroyed', () => { if (this.views.get(name) === view) this.views.delete(name); });
+        view.webContents.once('destroyed', () => {
+          if (this.views.get(name) !== view) return;
+          this.views.delete(name);
+          if (name === 'modal') this.modalChanged();
+        });
         this.views.set(name, view);
         this.window.contentView.addChildView(view);
         this.created?.(view.webContents);
@@ -61,6 +66,7 @@ export class Overlays {
     if (!bounds || !bounds.width || !bounds.height) {
       if (view.webContents.isFocused()) this.window.webContents.focus();
       view.setVisible(false);
+      if (name === 'modal') this.modalChanged();
       return;
     }
     // An overlay's document takes the application page's zoom, so its sizes mean what the page's do.
@@ -68,6 +74,7 @@ export class Overlays {
     if (view.webContents.getZoomFactor() !== zoom) view.webContents.setZoomFactor(zoom);
     view.setBounds({ x: Math.round(bounds.x * zoom), y: Math.round(bounds.y * zoom), width: Math.round(bounds.width * zoom), height: Math.round(bounds.height * zoom) });
     view.setVisible(true);
+    if (name === 'modal' && appearing) this.modalChanged();
     this.raise();
     // The modal overlay holds a modal dialog, which takes the keyboard as it appears in the active window; in another, it
     // takes the keyboard once the window is activated. A popup, such as a menu, takes it as it appears.
@@ -89,5 +96,6 @@ export class Overlays {
       if (!view.webContents.isDestroyed()) view.webContents.close({ waitForBeforeUnload: false });
     }
     this.views.clear();
+    this.modalChanged();
   }
 }
