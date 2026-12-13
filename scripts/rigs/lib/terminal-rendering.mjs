@@ -14,15 +14,19 @@ export async function testTerminalRendering(app, first, second) {
   const waitBackground = value => page.waitForFunction(value => getComputedStyle(document.querySelector('.terminal-host')).backgroundColor === value, value);
   await select(first);
   assert.equal((await settings()).appearance, 'dark');
+  assert.equal((await settings()).terminalAppearance, 'dark');
   assert.equal(await background(), 'rgb(26, 28, 35)');
   await page.waitForFunction(selector => document.querySelectorAll(selector).length === 1, renderer);
-  await chooseAppearance(app, 'light'); await waitBackground('rgb(252, 252, 253)');
+  await chooseAppearance(app, 'light');
+  assert.equal(await background(), 'rgb(26, 28, 35)');
   const terminalMode = async mode => {
     const panel = await showSection(await openSettings(page), 'Terminal');
     await colorMode(panel, mode).click();
     await expect.poll(async () => (await settings()).terminalAppearance).toBe(mode);
     await closeSettings(page);
   };
+  await terminalMode('match');
+  await waitBackground('rgb(252, 252, 253)');
   await terminalMode('dark');
   await waitBackground('rgb(26, 28, 35)');
   await expect(page.locator('.rail-panel')).toHaveCSS('background-color', 'rgb(241, 242, 247)');

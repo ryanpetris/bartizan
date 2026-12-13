@@ -14,6 +14,7 @@ The top-level fields are `version`, `settings`, `defaults`, and `profiles`. Only
 version: 1
 settings:
   appearance: system
+  terminalAppearance: dark
   terminalFontSize: 14
 defaults:
   username: demo
@@ -45,7 +46,7 @@ After editing the file, choose **Reload Configuration** in Connect. Connection s
 | Setting | Default | Accepted values |
 | --- | --- | --- |
 | `appearance` | `system` | `dark`, `light`, `system` |
-| `terminalAppearance` | `match` | `match`, `light`, `dark` |
+| `terminalAppearance` | `dark` | `match`, `light`, `dark` |
 | `theme` | `rail` | `rail`, `tabs`, `console` |
 | `interfaceFont` | `Inter` | Font family, or `""` for the system font |
 | `terminalFont` | `JetBrains Mono` | Font family, or `""` for system monospace |

@@ -165,7 +165,7 @@ Content-only fullscreen (F11 or **Fullscreen Content**) ends if the current SSH 
 
 ## Appearance and Errors
 
-Open **Settings** with Ctrl+, (Cmd+, or **Bartizan → Settings…** on macOS). **Appearance** has **Color Mode** (System, Light, or Dark), **Theme**, and **Font** for the interface. **Terminal** has **Color Mode** (Match App, Light, or Dark), **Font**, **Font Size**, **Ligatures**, and **WebGL Rendering**. Terminal **Color Mode** defaults to Match App and affects only the terminal area. **General** has **Always Show Focus Outlines** and **Remote Sessions**. Focus outlines appear when you navigate with Tab or Shift+Tab, or when you move between navigation buttons and results using the arrow keys, Home, or End. Clicking hides the outlines unless **Always Show Focus Outlines** is on.
+Open **Settings** with Ctrl+, (Cmd+, or **Bartizan → Settings…** on macOS). **Appearance** has **Color Mode** (System, Light, or Dark), **Theme**, and **Font** for the interface. **Terminal** has **Color Mode** (Match App, Light, or Dark), **Font**, **Font Size**, **Ligatures**, and **WebGL Rendering**. The app's **Color Mode** defaults to System. Terminal **Color Mode** defaults to Dark and affects only the terminal area. **General** has **Always Show Focus Outlines** and **Remote Sessions**. Focus outlines appear when you navigate with Tab or Shift+Tab, or when you move between navigation buttons and results using the arrow keys, Home, or End. Clicking hides the outlines unless **Always Show Focus Outlines** is on.
 
 A theme is a layout of the window with its own colours, terminal colours and scroll bars, in both appearances:
 
