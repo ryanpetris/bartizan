@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Terminal, type ILinkProvider } from '@xterm/xterm';
+import { Terminal, type ITheme, type ILinkProvider } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { createWebgl, drawWithDom, pauseRendering } from './webgl';
@@ -281,14 +281,18 @@ function draw(entry: Entry) {
   drawing = { entry, mode: 'dom' };
 }
 
-const dark = matchMedia('(prefers-color-scheme: dark)');
-/** Terminal colours come from the chosen theme and follow the appearance. */
-const theme = () => activeTheme().terminal[store.state.settings.appearance === 'system' ? (dark.matches ? 'dark' : 'light') : store.state.settings.appearance];
-export function applyTheme() {
-  host.style.backgroundColor = theme().background!;
-  for (const entry of entries.values()) entry.terminal.options.theme = theme();
+let palette: ITheme;
+export function applyTheme(app: 'light' | 'dark', mode: 'light' | 'dark') {
+  host.classList.toggle('contrasting', mode !== app);
+  host.style.colorScheme = mode;
+  const colors = activeTheme().terminal[mode];
+  if (palette === colors) return;
+  palette = colors;
+  const root = document.documentElement;
+  root.style.setProperty('--terminal-background', colors.background!);
+  root.style.setProperty('--terminal-foreground', colors.foreground!);
+  for (const entry of entries.values()) entry.terminal.options.theme = colors;
 }
-dark.addEventListener('change', applyTheme);
 
 /**
  * A terminal's font: its connection's override, taken when it connected, or the global setting, with its size changed
@@ -361,7 +365,7 @@ function create(session: TerminalSession): Entry {
     fontSize: effectiveFont(session).size,
     lineHeight: 1,
     fontFamily: effectiveFont(session).family,
-    theme: theme(),
+    theme: palette,
     allowProposedApi: true,
     linkHandler: { activate: openLink, hover, leave },
     windowOptions: { pushTitle: true, popTitle: true },
@@ -607,7 +611,6 @@ export const findOpen = () => !!visibleEntry()?.find;
 
 const host = document.createElement('div');
 host.className = 'terminal-host';
-applyTheme();
 let findField: HTMLInputElement | null = null;
 /**
  * The most matches the find bar counts. The search addon tracks one more, from the top of the scrollback, so that a
@@ -621,7 +624,7 @@ function findCount({ index, count }: { index: number; count: number }) {
 }
 /** Matches show in the theme's yellow over the terminal background, the active one stronger and outlined. */
 function findOptions(): ISearchOptions {
-  const { yellow = '#e5b96a', background = '#000000' } = theme();
+  const { yellow = '#e5b96a', background = '#000000' } = palette;
   const mix = (amount: number) =>
     `#${[1, 3, 5].map((at) => Math.round(parseInt(yellow.slice(at, at + 2), 16) * amount + parseInt(background.slice(at, at + 2), 16) * (1 - amount)).toString(16).padStart(2, '0')).join('')}`;
   return {

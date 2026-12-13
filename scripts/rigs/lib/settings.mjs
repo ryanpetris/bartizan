@@ -17,7 +17,7 @@ export async function closeSettings(page) {
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(dialog).toBeHidden();
 }
-const modeNames = { system: 'System', light: 'Light', dark: 'Dark' };
+const modeNames = { system: 'System', match: 'Match App', light: 'Light', dark: 'Dark' };
 /** The choice of Settings' Color Mode for an appearance. */
 export const colorMode = (dialog, mode) => dialog.getByRole('radiogroup', { name: 'Color Mode', exact: true }).getByRole('radio', { name: modeNames[mode], exact: true });
 /** Chooses an appearance in Settings and waits until the main process has saved it; `app` comes from `launch`. */

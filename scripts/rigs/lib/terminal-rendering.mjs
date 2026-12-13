@@ -17,8 +17,26 @@ export async function testTerminalRendering(app, first, second) {
   assert.equal(await background(), 'rgb(26, 28, 35)');
   await page.waitForFunction(selector => document.querySelectorAll(selector).length === 1, renderer);
   await chooseAppearance(app, 'light'); await waitBackground('rgb(252, 252, 253)');
-  await select(second); assert.equal(await background(), 'rgb(252, 252, 253)');
+  const terminalMode = async mode => {
+    const panel = await showSection(await openSettings(page), 'Terminal');
+    await colorMode(panel, mode).click();
+    await expect.poll(async () => (await settings()).terminalAppearance).toBe(mode);
+    await closeSettings(page);
+  };
+  await terminalMode('dark');
+  await waitBackground('rgb(26, 28, 35)');
+  await expect(page.locator('.rail-panel')).toHaveCSS('background-color', 'rgb(241, 242, 247)');
+  await expect(page.locator('.terminal-host')).toHaveCSS('margin-top', '8px');
+  await select(second);
+  assert.equal(await background(), 'rgb(26, 28, 35)');
   await page.waitForFunction(selector => document.querySelectorAll(selector).length === 1, renderer);
+  await chooseAppearance(app, 'dark');
+  await expect(page.locator('.terminal-host')).toHaveCSS('margin-top', '0px');
+  await terminalMode('light');
+  await waitBackground('rgb(252, 252, 253)');
+  await expect(page.locator('.rail-panel')).toHaveCSS('background-color', 'rgb(21, 23, 29)');
+  await terminalMode('match');
+  await waitBackground('rgb(26, 28, 35)');
   await chooseAppearance(app, 'system');
   await expect.poll(() => application.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe('system');
   const systemDark = await application.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors);
@@ -102,7 +120,7 @@ export async function testTerminalRendering(app, first, second) {
   await chooseOption(dialog.getByRole('button', { name: 'Terminal Font', exact: true }), 'JetBrains Mono');
   await dialog.getByRole('spinbutton', { name: 'Terminal Font Size', exact: true }).fill('13');
   await closeSettings(page);
-  await expect.poll(settings).toEqual({ appearance: 'dark', theme: 'rail', interfaceFont: 'Inter', terminalLigatures: true, terminalWebgl: true, alwaysShowFocusOutlines: false, terminalFont: 'JetBrains Mono', terminalFontSize: 13, remoteSessionIntegration: true });
+  await expect.poll(settings).toEqual({ appearance: 'dark', terminalAppearance: 'match', theme: 'rail', interfaceFont: 'Inter', terminalLigatures: true, terminalWebgl: true, alwaysShowFocusOutlines: false, terminalFont: 'JetBrains Mono', terminalFontSize: 13, remoteSessionIntegration: true });
   await expect.poll(async () => (await terminalSize()).join('x')).toBe(initialSize.join('x'));
   await draw();
   console.log('Terminal font family and size apply live, keep the session, fall back for a missing family and restore the terminal size.');

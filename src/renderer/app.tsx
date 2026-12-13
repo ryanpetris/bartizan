@@ -289,21 +289,21 @@ watchOverlays(watchNavigation);
 function App() {
   useStore();
   useInsertionEffect(updateFocusOutlines, [store.state.settings.alwaysShowFocusOutlines]);
+  const { appearance, terminalAppearance, theme } = store.state.settings;
+  const { Chrome } = activeTheme();
+  // Apply both palettes before the views measure themselves.
   useInsertionEffect(() => {
     const system = matchMedia('(prefers-color-scheme: dark)');
-    const update = () => { document.documentElement.dataset.appearance = store.state.settings.appearance === 'system' ? (system.matches ? 'dark' : 'light') : store.state.settings.appearance; };
-    update(); system.addEventListener('change', update);
-    return () => system.removeEventListener('change', update);
-  }, [store.state.settings.appearance]);
-  const theme = store.state.settings.theme,
-    { Chrome } = activeTheme();
-  // The root element names the theme for its stylesheet before the views measure themselves.
-  useInsertionEffect(() => {
+    const update = () => {
+      const mode = appearance === 'system' ? (system.matches ? 'dark' : 'light') : appearance;
+      document.documentElement.dataset.appearance = mode;
+      terminals.applyTheme(mode, terminalAppearance === 'match' ? mode : terminalAppearance);
+    };
     if (loaded) document.documentElement.dataset.theme = theme;
-  }, [theme, loaded]);
-  useLayoutEffect(() => {
-    if (loaded) terminals.applyTheme();
-  }, [theme, loaded, store.state.settings.appearance]);
+    update();
+    system.addEventListener('change', update);
+    return () => system.removeEventListener('change', update);
+  }, [appearance, terminalAppearance, theme, loaded]);
   useInsertionEffect(() => {
     document.documentElement.dataset.fullscreen = store.fullscreen || '';
   }, [store.fullscreen]);

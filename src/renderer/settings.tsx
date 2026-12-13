@@ -36,11 +36,6 @@ const sections: readonly (readonly [SectionId, string])[] = [
 /** Text typed into a field that is saved once confirmed. */
 type Drafts = { interfaceFont?: string; terminalFont?: string; terminalFontSize?: string };
 const validSize = (text: string) => /^\s*\d+\s*$/.test(text) && Number(text) >= 8 && Number(text) <= 32;
-const colorModes = [
-  ['system', 'System'],
-  ['light', 'Light'],
-  ['dark', 'Dark'],
-] as const;
 /** The arrow keys, Home and End move a radio group's choice, as they move a group of radio buttons'. */
 function radioKeys(event: KeyboardEvent<HTMLElement>) {
   const options = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
@@ -122,28 +117,34 @@ function SettingsDialog() {
       onCommit={() => commit(key)}
     />
   );
+  const colorMode = (key: 'appearance' | 'terminalAppearance', id: string) => {
+    const choices = [key === 'appearance' ? ['system', 'System'] : ['match', 'Match App'], ['light', 'Light'], ['dark', 'Dark']] as const;
+    return (
+      <Field label="Color Mode" id={id} group>
+        <div className="segmented" role="radiogroup" aria-labelledby={`${id}-label`} onKeyDown={radioKeys}>
+          {choices.map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              role="radio"
+              aria-checked={settings[key] === mode}
+              tabIndex={settings[key] === mode ? 0 : -1}
+              onClick={() => settings[key] !== mode && save({ [key]: mode })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </Field>
+    );
+  };
   const size = drafts.terminalFontSize ?? String(settings.terminalFontSize);
   const invalid = drafts.terminalFontSize !== undefined && !validSize(drafts.terminalFontSize);
   const panel = (id: SectionId) => {
     if (id === 'appearance')
       return (
         <>
-          <Field label="Color Mode" id="settings-appearance" group>
-            <div className="segmented" role="radiogroup" aria-labelledby="settings-appearance-label" onKeyDown={radioKeys}>
-              {colorModes.map(([mode, label]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  role="radio"
-                  aria-checked={settings.appearance === mode}
-                  tabIndex={settings.appearance === mode ? 0 : -1}
-                  onClick={() => settings.appearance !== mode && save({ appearance: mode })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </Field>
+          {colorMode('appearance', 'settings-appearance')}
           <Field label="Theme" id="settings-theme" group>
             <div className="theme-picker" role="radiogroup" aria-labelledby="settings-theme-label" onKeyDown={radioKeys}>
               {themeIds.map((id) => {
@@ -176,6 +177,7 @@ function SettingsDialog() {
     if (id === 'terminal')
       return (
         <>
+          {colorMode('terminalAppearance', 'settings-terminal-appearance')}
           <Field label="Terminal Font" id="settings-font">
             {picker('terminalFont', 'settings-font', 'Terminal Font', bundledTerminalFont)}
           </Field>

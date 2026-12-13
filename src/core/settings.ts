@@ -6,6 +6,7 @@ export const fontSizeSchema = z.number().int().min(8).max(32);
 
 export const settingsSchema = z.strictObject({
   appearance: z.enum(['dark', 'light', 'system']),
+  terminalAppearance: z.enum(['match', 'light', 'dark']),
   theme: z.enum(themeIds),
   interfaceFont: fontSchema,
   terminalFont: fontSchema,

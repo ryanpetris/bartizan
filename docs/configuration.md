@@ -45,6 +45,7 @@ After editing the file, choose **Reload Configuration** in Connect. Connection s
 | Setting | Default | Accepted values |
 | --- | --- | --- |
 | `appearance` | `system` | `dark`, `light`, `system` |
+| `terminalAppearance` | `match` | `match`, `light`, `dark` |
 | `theme` | `rail` | `rail`, `tabs`, `console` |
 | `interfaceFont` | `Inter` | Font family, or `""` for the system font |
 | `terminalFont` | `JetBrains Mono` | Font family, or `""` for system monospace |

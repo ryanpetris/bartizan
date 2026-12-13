@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import { withDirectory, launch, chooseOption, selectList } from './lib/harness.mjs';
 import { openSettings, closeSettings, chooseAppearance, colorMode, listBackground, showSection } from './lib/settings.mjs';
 
-const defaults = { appearance: 'system', theme: 'rail', interfaceFont: 'Inter', terminalFont: 'JetBrains Mono', terminalFontSize: 13, terminalLigatures: true, terminalWebgl: true, alwaysShowFocusOutlines: false, remoteSessionIntegration: true };
+const defaults = { appearance: 'system', terminalAppearance: 'match', theme: 'rail', interfaceFont: 'Inter', terminalFont: 'JetBrains Mono', terminalFontSize: 13, terminalLigatures: true, terminalWebgl: true, alwaysShowFocusOutlines: false, remoteSessionIntegration: true };
 const dialogBackground = { dark: 'rgb(33, 35, 45)', light: 'rgb(255, 255, 255)' };
 const menuBackground = { dark: 'rgb(39, 42, 53)', light: 'rgb(255, 255, 255)' };
 const railBackground = { dark: 'rgb(15, 16, 21)', light: 'rgb(228, 229, 238)' };
@@ -195,7 +195,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await expect(form).toBeHidden();
   console.log('A select opens from the keyboard with its value checked, and keys, typing and the pointer move through its list and choose; its label only focuses it.');
 
-  for (const patch of [{ appearance: 'invalid' }, { terminalFontSize: 7 }, { terminalFontSize: 33 }, { terminalFontSize: 12.5 }, { terminalFont: 'x'.repeat(257) }, { terminalFont: 'Bad\nFont' }, { unknown: true }]) {
+  for (const patch of [{ appearance: 'invalid' }, { terminalAppearance: 'system' }, { terminalFontSize: 7 }, { terminalFontSize: 33 }, { terminalFontSize: 12.5 }, { terminalFont: 'x'.repeat(257) }, { terminalFont: 'Bad\nFont' }, { unknown: true }]) {
     await assert.rejects(api('settings', patch), undefined, JSON.stringify(patch));
   }
   assert.deepEqual((await state()).settings, { ...defaults, appearance: 'dark' });
@@ -207,6 +207,14 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await colorScheme('light');
   await expect.poll(async () => (await saved())?.appearance).toBe('light');
   await section('Terminal');
+  await expect(mode('match')).toBeChecked();
+  assert.ok(await mode('match').evaluate(button => button.scrollWidth <= button.clientWidth), 'Match App fits in the color mode control');
+  await expect(dialog.locator('.font-sample')).toHaveCSS('background-color', pageBackground.light);
+  await mode('match').press('End');
+  await expect(mode('dark')).toBeChecked();
+  await expect(dialog.locator('.font-sample')).toHaveCSS('background-color', pageBackground.dark);
+  await expect(dialog).toHaveCSS('background-color', dialogBackground.light);
+  await expect.poll(async () => (await saved()).terminalAppearance).toBe('dark');
   await chooseOption(fontChoice(), { label: 'Custom' });
   await expect(family()).toBeFocused();
   await family().fill('  Bartizan Rig Mono  ');
@@ -238,6 +246,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   dialog = await openSettings(page);
   await expect(mode('light')).toBeChecked();
   await section('Terminal');
+  await expect(mode('dark')).toBeChecked();
   await expect(fontChoice()).toHaveText('Custom');
   await expect(family()).toHaveValue('Bartizan Rig Mono');
   await expect(size()).toHaveValue('21');
@@ -245,7 +254,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
 
   ({ page, state } = await start());
   assert.equal(await themeSource(), 'light');
-  assert.deepEqual((await state()).settings, { ...defaults, appearance: 'light', terminalFont: 'Bartizan Rig Mono', terminalFontSize: 21 });
+  assert.deepEqual((await state()).settings, { ...defaults, appearance: 'light', terminalAppearance: 'dark', terminalFont: 'Bartizan Rig Mono', terminalFontSize: 21 });
   await expect(page.locator('.rail')).toHaveCSS('background-color', railBackground.light);
   await chooseAppearance(app, 'system');
   await expect.poll(themeSource).toBe('system');

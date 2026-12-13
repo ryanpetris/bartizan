@@ -240,9 +240,12 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   const colorMode = page.getByRole('radiogroup', { name: 'Color Mode' });
   await expect(colorMode).toBeVisible();
   const panels = page.locator('#settings-dialog .section-panels');
-  assert.ok(await panels.evaluate(node => node.scrollWidth <= node.clientWidth), 'Settings fits without horizontal scrolling');
-  for (const option of await colorMode.getByRole('radio').all()) {
-    assert.ok(await option.evaluate(node => node.scrollWidth <= node.clientWidth), 'The full mode label fits in a narrow window');
+  for (const section of ['Appearance', 'Terminal']) {
+    await page.locator('#settings-dialog').getByRole('tab', { name: section }).click();
+    assert.ok(await panels.evaluate(node => node.scrollWidth <= node.clientWidth), 'Settings fits without horizontal scrolling');
+    for (const option of await colorMode.getByRole('radio').all()) {
+      assert.ok(await option.evaluate(node => node.scrollWidth <= node.clientWidth), 'The full mode label fits in a narrow window');
+    }
   }
   await page.locator('#settings-dialog').getByRole('button', { name: 'Close', exact: true }).click();
   await page.setViewportSize(desktopSize);
