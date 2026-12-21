@@ -164,6 +164,7 @@ function ConnectPage({ position }: { position: PickerPosition }) {
       className="connect"
       title={pageName.connect}
       searchLabel="Profile or Host"
+      selectOnFocus
       placeholder="Search or enter user@host"
       position={position}
       query={query}

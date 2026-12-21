@@ -252,7 +252,8 @@ await withDirectory('connect', async (directory, cleanup) => {
     await expect(home).toHaveAttribute('aria-current', 'page');
     await expect(home).toBeFocused();
     await openConnect();
-    await search.fill('::1');
+    await page.keyboard.type('::1');
+    await expect(search).toHaveValue('::1');
     const destinationIcon = connect.locator('.destination-item .identicon');
     await expect(destinationIcon).toBeVisible();
     if (!profileId && !username && host === '::1') assert.equal(await destinationIcon.innerHTML(), pattern, 'The destination row shows the same icon');

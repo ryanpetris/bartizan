@@ -96,8 +96,10 @@ function show(selection: Selection, focus = true) {
 }
 /** Shows the Connect page, which takes the focus back when it is chosen while already in view. */
 export function showConnect() {
-  if (store.selection?.kind === 'connect') focusView();
-  else select({ kind: 'connect' });
+  if (store.selection?.kind !== 'connect') return select({ kind: 'connect' });
+  const field = document.querySelector<HTMLInputElement>('.connect .picker-search input:focus');
+  if (field) field.select();
+  else focusView();
 }
 /** Whether a selection can be shown; a browser session without tabs has nothing to show. */
 export const exists = (state: State, selection: NonNullable<Selection>) =>

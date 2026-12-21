@@ -54,6 +54,7 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   const dialogs = await app.modal();
   const connect = page.locator('.connect');
   const search = connect.getByRole('combobox', { name: 'Profile or Host', exact: true });
+  const selectedText = () => search.evaluate(field => field.value.slice(field.selectionStart, field.selectionEnd));
   const rows = connect.locator('.profile-item');
   const add = page.locator('.rail').getByRole('button', { name: 'New Connection', exact: true });
   const openConnect = async () => { await add.click(); await expect(search).toBeFocused(); };
@@ -103,6 +104,7 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await page.locator('.home-button').click();
   await openConnect();
   await expect(search).toHaveValue('item');
+  assert.equal(await selectedText(), 'item');
   assert.equal(await scrollBox.evaluate(node => node.scrollTop), position);
   await expect(search).toHaveAttribute('aria-activedescendant', 'connect-item-1');
   await expect(rows.nth(1)).toHaveAttribute('data-chosen');
@@ -110,7 +112,8 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await expect(rows.nth(1)).toBeFocused();
   await page.keyboard.press('Escape');
   await scrollBox.evaluate(node => node.scrollTop = 1500);
-  await search.fill('item-');
+  await page.keyboard.type('item-');
+  await expect(search).toHaveValue('item-');
   await expect.poll(() => scrollBox.evaluate(node => node.scrollTop)).toBe(0);
   await scrollBox.evaluate(node => node.scrollTop = 1500);
   await writeFile(config, catalog().replace('item-0:', 'spare:'));
@@ -131,6 +134,28 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await expect(rows.nth(cut)).toHaveAttribute('data-chosen');
   assert.equal(await scrollBox.evaluate(node => node.scrollTop), scrolled, 'Pointing at a result leaves the results where they are');
   await page.mouse.move(0, 0);
+  await search.fill('database');
+  await search.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await selectedText(), 'database');
+  await search.press('End');
+  await search.press('Control+Shift+N');
+  await expect.poll(selectedText).toBe('database');
+  await search.press('End');
+  await search.press('Tab');
+  await search.click();
+  assert.equal(await selectedText(), 'database');
+  await search.click();
+  await page.keyboard.type('s');
+  await expect(search).toHaveValue('databases');
+  await search.press('Tab');
+  const box = await search.boundingBox();
+  await page.mouse.move(box.x + 60, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const suffix = await selectedText();
+  assert.ok(suffix && suffix !== 'databases' && 'databases'.endsWith(suffix));
   for (const [query, id] of [['ALPHA', 'alpha'], ['database', 'alpha'], ['bücher', 'alpha'], ['template-user', 'incomplete'], ['127.0.0.1', 'beta'], ['item-149', 'item-149']]) {
     await search.fill(query);
     await expect(rows).toHaveCount(1);

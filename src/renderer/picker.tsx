@@ -36,6 +36,7 @@ export function Picker({
   name,
   title,
   searchLabel,
+  selectOnFocus = false,
   placeholder = 'Search',
   query,
   onQuery,
@@ -52,6 +53,7 @@ export function Picker({
   /** What the page is called; the bar over the view shows it, and it names the page and its results. */
   title: string;
   searchLabel: string;
+  selectOnFocus?: boolean;
   placeholder?: string;
   query: string;
   onQuery(query: string): void;
@@ -67,6 +69,8 @@ export function Picker({
   className?: string;
 }) {
   const search = useRef<HTMLInputElement>(null),
+    keptFocus = useRef(false),
+    selectOnClick = useRef(false),
     body = useRef<HTMLDivElement>(null),
     list = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState<{ key: string; action: boolean } | undefined>(position?.key ? { key: position.key, action: false } : undefined),
@@ -135,8 +139,24 @@ export function Picker({
             spellCheck={false}
             value={query}
             onChange={(event) => changeQuery(event.target.value)}
-            // Back in the search, Tab returns to the current result itself.
-            onFocus={() => current?.action && setCurrent({ ...current, action: false })}
+            // Let a drag set its own selection before deciding whether to select the whole query.
+            onMouseDown={(event) => {
+              selectOnClick.current = selectOnFocus && document.activeElement !== event.currentTarget;
+            }}
+            onClick={(event) => {
+              const field = event.currentTarget;
+              if (selectOnClick.current && field.selectionStart === field.selectionEnd) field.select();
+            }}
+            // Switching windows leaves the field active. Keep the user's selection when they switch back.
+            onBlur={(event) => {
+              keptFocus.current = document.activeElement === event.currentTarget;
+              selectOnClick.current = false;
+            }}
+            onFocus={(event) => {
+              if (selectOnFocus && !keptFocus.current && !selectOnClick.current) event.currentTarget.select();
+              // Back in the search, Tab returns to the current result itself.
+              if (current?.action) setCurrent({ ...current, action: false });
+            }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing || event.keyCode === 229) return;
               if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
