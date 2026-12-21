@@ -5,18 +5,18 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, chmodSync, statSync, symlinkSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parse, stringify as yaml } from 'yaml';
+import { parse, stringify } from 'smol-toml';
 import { ensureConfiguration, loadCatalog, resolveSpec } from '../src/core/config';
 import { profileDraft, prepareProfile, saveProfile, saveSettings, resolveDraft } from '../src/core/profiles';
 
 const changes = { token: '00000000-0000-4000-8000-000000000000', values: {}, reset: [] };
-test('edits preserve other profiles, defaults, comments, raw paths and secrets', async () => {
+test('edits preserve other profiles, defaults, raw paths, and secrets', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-profiles-'));
   try {
-    const file = join(dir, 'profiles/edited.yaml');
+    const file = join(dir, 'profiles/edited.toml');
     const edited = { host: 'example.invalid', port: 22, tags: [' Team '], auth: { identity_files: ['keys/key'], password: { source: 'literal', value: 'secret' } } };
-    const other = '# kept beside other\nhost: other.invalid\nusername: other\n';
-    writeProfiles(dir, { edited: `# team profile\n${yaml(edited)}`, other }, 'port: 2222');
+    const other = 'host = "other.invalid"\nusername = "other"\n';
+    writeProfiles(dir, { edited: stringify(edited), other }, 'port = 2222');
     chmodSync(file, 0o640);
     const catalog = await loadCatalog(dir), draft = await profileDraft(catalog, 'edited');
     const edit = { ...changes, values: { username: '' }, reset: ['port' as const] };
@@ -26,18 +26,17 @@ test('edits preserve other profiles, defaults, comments, raw paths and secrets',
     assert.equal(resolved.auth?.identity_files?.[0], join(dir, 'keys/key'));
     saveProfile(draft, prepared);
     const raw = parse(readFileSync(file, 'utf8'));
-    assert.match(readFileSync(file, 'utf8'), /^# team profile\n/);
-    assert.equal(readFileSync(join(dir, 'defaults.yaml'), 'utf8'), 'port: 2222');
-    assert.equal(readFileSync(join(dir, 'profiles/other.yaml'), 'utf8'), other);
-    assert.deepEqual(raw.auth, edited.auth);
-    assert.deepEqual(raw.tags, edited.tags);
+    assert.equal(readFileSync(join(dir, 'defaults.toml'), 'utf8'), 'port = 2222');
+    assert.equal(readFileSync(join(dir, 'profiles/other.toml'), 'utf8'), other);
+    assert.deepEqual(structuredClone(raw.auth), edited.auth);
+    assert.deepEqual(raw.tags, ['Team']);
     assert.equal(Object.hasOwn(raw, 'port'), false);
     assert.equal(statSync(file).mode & 0o777, 0o640);
     assert.equal(resolveSpec(await loadCatalog(dir), 'edited', {}).port, 2222);
     assert.equal(resolveSpec(await loadCatalog(dir), 'edited', {}).username, '');
     const next = await prepareProfile(prepared.catalog, draft, { ...changes, values: { auth: { password: { source: 'prompt' } } }, tags: [] });
     saveProfile(draft, next);
-    assert.deepEqual(parse(readFileSync(file, 'utf8')).auth.password, { source: 'prompt' });
+    assert.deepEqual(structuredClone(parse(readFileSync(file, 'utf8')).auth), { identity_files: ['keys/key'], password: { source: 'prompt' } });
     if (process.getuid?.() !== 0) {
       const before = readFileSync(file, 'utf8');
       chmodSync(file, 0o400);
@@ -52,7 +51,7 @@ test('new profiles can be incomplete, IDs stay unique, and source changes never 
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-profiles-'));
   try {
     ensureConfiguration(dir);
-    const file = join(dir, 'profiles/new.yaml'), catalog = await loadCatalog(dir), draft = await profileDraft(catalog);
+    const file = join(dir, 'profiles/new.toml'), catalog = await loadCatalog(dir), draft = await profileDraft(catalog);
     await assert.rejects(prepareProfile(catalog, draft, changes), /Profile ID is required/);
     const prepared = await prepareProfile(catalog, draft, changes, 'new');
     assert.throws(() => resolveSpec(prepared.catalog, 'new', {}));
@@ -81,11 +80,11 @@ test('new draft paths agree across connection actions and a bad destination only
     const draft = await profileDraft(catalog);
     const prepared = await prepareProfile(catalog, draft, edit, 'test');
     assert.deepEqual(resolveDraft(catalog, draft, edit).auth?.identity_files, resolveSpec(prepared.catalog, 'test', {}).auth?.identity_files);
-    writeProfiles(dir, { test: 'host: [' });
+    writeProfiles(dir, { test: 'host = [' });
     const bad = await profileDraft(catalog);
     assert.equal(resolveDraft(catalog, bad, edit).host, 'example.invalid');
     await assert.rejects(prepareProfile(catalog, bad, edit, 'test'));
-    assert.equal(readFileSync(join(dir, 'profiles/test.yaml'), 'utf8'), 'host: [');
+    assert.equal(readFileSync(join(dir, 'profiles/test.toml'), 'utf8'), 'host = [');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -93,10 +92,10 @@ test('saving through a symlink retains the link and updates every profile sharin
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-profiles-'));
   try {
     writeProfiles(dir, {});
-    const target = join(dir, 'target.yaml'), link = join(dir, 'profiles/test.yaml');
-    writeFileSync(target, 'host: example.invalid\n');
+    const target = join(dir, 'target.toml'), link = join(dir, 'profiles/test.toml');
+    writeFileSync(target, 'host = "example.invalid"\n');
     symlinkSync(target, link);
-    symlinkSync('test.yaml', join(dir, 'profiles/other.yaml'));
+    symlinkSync('test.toml', join(dir, 'profiles/other.toml'));
     const catalog = await loadCatalog(dir), draft = await profileDraft(catalog, 'test');
     const other = await profileDraft(catalog, 'other');
     const prepared = await prepareProfile(catalog, draft, { ...changes, values: { port: 2222 } });
@@ -109,28 +108,10 @@ test('saving through a symlink retains the link and updates every profile sharin
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('numeric profile IDs, YAML aliases and credential comments survive edits', async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'bartizan-profile-'));
-  t.after(() => rmSync(dir, { recursive: true }));
-  writeProfiles(dir, { '001': 'host: a.invalid\nauth:\n  password: &s {source: prompt}\n  passphrase: *s\n' });
-  const catalog = await loadCatalog(dir);
-  const draft = await profileDraft(catalog, '001');
-  const edit = { ...changes, values: { auth: { password: { source: 'literal' as const, value: 'new' } } } };
-  assert.deepEqual(resolveDraft(catalog, draft, edit).auth?.passphrase, { source: 'prompt' });
-  const prepared = await prepareProfile(catalog, draft, edit);
-  assert.deepEqual(parse(prepared.source).auth.passphrase, { source: 'prompt' });
-  writeProfiles(dir, { '001': 'host: a.invalid\nauth:\n  password: # production\n    source: literal # source\n    value: old # rotate\n' });
-  const commented = await profileDraft(catalog, '001');
-  const result = await prepareProfile(catalog, commented, edit);
-  assert.match(result.source, /password:\n *# production\n *source: literal # source\n *value: new # rotate\n/);
-  const replaced = await prepareProfile(catalog, commented, { ...changes, values: { auth: { password: { source: 'file', path: 'secret' } } } });
-  assert.match(replaced.source, /password:\n *# production\n *source: file # source\n *path: secret\n/);
-});
-
 test('open drafts stay independent of settings and other profile saves', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-profile-'));
   t.after(() => rmSync(dir, { recursive: true }));
-  writeProfiles(dir, { first: 'host: first.invalid', second: 'host: second.invalid' });
+  writeProfiles(dir, { first: 'host = "first.invalid"', second: 'host = "second.invalid"' });
   const initial = await loadCatalog(dir);
   const first = await profileDraft(initial, 'first'), second = await profileDraft(initial, 'second');
   const settings = await saveSettings(initial, { appearance: 'dark' });
@@ -143,30 +124,31 @@ test('open drafts stay independent of settings and other profile saves', async t
   assert.equal(two.catalog.settings.appearance, 'dark');
 });
 
-test('drafts and unrelated edits preserve ignored YAML without returning rejected values', async () => {
+test('profile saves write validated fields and clear only that file\'s warnings', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-profile-'));
   try {
-    const file = join(dir, 'profiles/edit.yaml');
+    const file = join(dir, 'profiles/edit.toml');
     const profile = { host: 'example.invalid', auth: { password: { source: 'unknown', value: 'private' } },
       host_keys: { public_keys: ['ssh-unknown ignored'] }, tags: [true, 'kept'], extra: 'untouched' };
-    writeProfiles(dir, { edit: yaml(profile), broken: 'false' });
+    writeProfiles(dir, { edit: stringify(profile), broken: 'port = false' });
     const catalog = await loadCatalog(dir), draft = await profileDraft(catalog, 'edit');
     assert.doesNotMatch(JSON.stringify(draft.profile), /ignored|private|untouched/);
     assert.deepEqual(draft.profile?.tags, ['kept']);
     assert.equal(resolveDraft(catalog, draft, changes).host, profile.host);
     const prepared = await prepareProfile(catalog, draft, { ...changes, values: { port: 2222 } });
     saveProfile(draft, prepared);
-    assert.deepEqual(parse(readFileSync(file, 'utf8')), { ...profile, port: 2222 });
-    assert.deepEqual(prepared.catalog.warnings, catalog.warnings);
+    assert.deepEqual(structuredClone(parse(readFileSync(file, 'utf8'))), { host: profile.host, auth: {}, host_keys: {}, tags: ['kept'], port: 2222 });
+    assert.deepEqual([...prepared.catalog.warnings.keys()], ['profiles/broken.toml']);
+    assert.deepEqual(prepared.catalog, await loadCatalog(dir));
   } finally { rmSync(dir, { recursive: true }); }
 });
 
 test('opening a draft checks only its own OpenSSH options from disk', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-profile-'));
   try {
-    writeProfiles(dir, { edit: '{}' });
+    writeProfiles(dir, { edit: '' });
     const catalog = await loadCatalog(dir);
-    writeProfiles(dir, { edit: 'ssh: {LogLevel: invalid}', other: 'ssh: {ConnectTimeout: 377}' });
+    writeProfiles(dir, { edit: 'ssh.LogLevel = "invalid"', other: 'ssh.ConnectTimeout = 377' });
     const check = t.mock.method(childProcess, 'spawn');
     const draft = await profileDraft(catalog, 'edit');
     assert.deepEqual(draft.profile?.ssh, {});
@@ -177,7 +159,7 @@ test('opening a draft checks only its own OpenSSH options from disk', async t =>
 test('comments alone leave empty defaults and an editable incomplete profile', async t => {
   const root = mkdtempSync(join(tmpdir(), 'bartizan-profile-'));
   t.after(() => rmSync(root, { recursive: true }));
-  writeProfiles(root, { example: '# template\n' }, '# port: 2222\n');
+  writeProfiles(root, { example: '# template\n' }, '# port = 2222\n');
   const catalog = await loadCatalog(root);
   assert.equal(catalog.warnings?.size, 0);
   assert.deepEqual(catalog.defaults, {});
@@ -185,31 +167,6 @@ test('comments alone leave empty defaults and an editable incomplete profile', a
   assert.deepEqual(draft.profile, {});
   const prepared = await prepareProfile(catalog, draft, { ...changes, values: { host: 'example.invalid' } });
   saveProfile(draft, prepared);
-  assert.match(readFileSync(draft.file, 'utf8'), /# template/);
-  assert.deepEqual(prepared.catalog, await loadCatalog(root));
-});
-
-test('editing aliased authentication retains the original key and comments on retained list entries', async t => {
-  const root = mkdtempSync(join(tmpdir(), 'bartizan-profile-'));
-  t.after(() => rmSync(root, { recursive: true }));
-  writeProfiles(root, { example: `host: example.invalid
-work_key: &key keys/work
-template: &login
-  method: key
-  identity_files: [*key]
-personal_key: &key keys/personal
-auth: *login
-tags:
-  - " production " # deployment access
-  - ops
-` });
-  const catalog = await loadCatalog(root);
-  const draft = await profileDraft(catalog, 'example');
-  const prepared = await prepareProfile(catalog, draft, {
-    ...changes, values: { auth: { method: 'auto' } }, tags: ['ops', 'production', 'team'],
-  });
-  saveProfile(draft, prepared);
-  assert.match(prepared.source, /" production " # deployment access/);
-  assert.deepEqual(prepared.profile.auth?.identity_files, ['keys/work']);
+  assert.equal(readFileSync(draft.file, 'utf8'), 'host = "example.invalid"\n');
   assert.deepEqual(prepared.catalog, await loadCatalog(root));
 });

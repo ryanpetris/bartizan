@@ -3,13 +3,13 @@ import { expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { readFile, rm, writeFile } from 'node:fs/promises';
-import { parse, stringify } from 'yaml';
+import { parse, stringify } from 'smol-toml';
 import { openConnect } from './profile-launch.mjs';
 import { chooseOption } from './harness.mjs';
 
 export async function testHostKeyPins(app, config, trustFile, publicKey, otherPublicKey) {
   const { page, state, api } = app;
-  const rig = join(config, 'profiles/rig.yaml'), pinnedFile = join(config, 'profiles/pinned.yaml'), defaults = join(config, 'defaults.yaml');
+  const rig = join(config, 'profiles/rig.toml'), pinnedFile = join(config, 'profiles/pinned.toml'), defaults = join(config, 'defaults.toml');
   const original = await readFile(rig, 'utf8');
   const fingerprint = execFileSync('ssh-keygen', ['-lf', publicKey, '-E', 'sha256'], { encoding: 'utf8' }).split(' ')[1];
   const key = (await readFile(publicKey, 'utf8')).trim();

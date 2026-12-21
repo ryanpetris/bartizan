@@ -756,7 +756,7 @@ await withDirectory('vnc', async (directory, cleanup) => {
   assert.ok(history.some(s => s.vncs.some(v => v.id === first && v.status === 'closed')));
   assert.ok(history.every(s => s.connections.every(c => !c.processes.some(p => p.name === 'Bartizan Helper'))), 'The helper never starts');
   await host.assertNoHelper();
-  for (const file of ['settings.yaml', 'profiles/fixture.yaml', 'profiles/other.yaml']) {
+  for (const file of ['settings.toml', 'profiles/fixture.toml', 'profiles/other.toml']) {
     const source = await readFile(join(config, file), 'utf8');
     assert.equal(source.includes(password), false);
     assert.equal(source.includes('192.0.2.20'), false);

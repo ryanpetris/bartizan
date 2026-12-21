@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { parse } from 'yaml';
+import { parse } from 'smol-toml';
 import { withDirectory, launch, chooseOption, selectList } from './lib/harness.mjs';
 import { openSettings, closeSettings, chooseAppearance, colorMode, listBackground, showSection } from './lib/settings.mjs';
 
@@ -13,7 +13,7 @@ const railBackground = { dark: 'rgb(15, 16, 21)', light: 'rgb(228, 229, 238)' };
 const pageBackground = { dark: 'rgb(26, 28, 35)', light: 'rgb(252, 252, 253)' };
 
 await withDirectory('appearance', async (directory, cleanup) => {
-  const config = join(directory, 'settings.yaml');
+  const config = join(directory, 'settings.toml');
   const saved = async () => parse(await readFile(config, 'utf8'));
   let app;
   cleanup(() => app?.close());
@@ -311,12 +311,12 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await closeSettings(page);
   console.log('A failed save is reported in the dialog, or as a toast once the dialog has closed, and leaves the settings unchanged.');
 
-  await writeFile(config, 'appearance: [\n');
+  await writeFile(config, 'appearance = [\n');
   ({ page, state } = await start());
   assert.equal(await themeSource(), 'system');
   await page.getByRole('button', { name: 'Errors', exact: true }).click();
   const dialogs = await app.modal();
-  await expect(dialogs.locator('.error-current')).toContainText('Invalid YAML');
+  await expect(dialogs.locator('.error-current')).toContainText('Invalid TOML');
   await dialogs.keyboard.press('Escape');
   assert.deepEqual((await state()).settings, defaults);
   dialog = await openSettings(page);

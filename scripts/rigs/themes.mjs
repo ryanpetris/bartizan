@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { parse } from 'yaml';
+import { parse } from 'smol-toml';
 import { withDirectory, startSshd, sshProfile, launch, waitFor, writeConfig } from './lib/harness.mjs';
 import { openSettings, closeSettings } from './lib/settings.mjs';
 
@@ -187,7 +187,7 @@ await withDirectory('themes', async (directory, cleanup) => {
     } else await dialog.getByRole('radio', { name: theme.name, exact: true }).click();
     await expect(dialog.getByRole('radio', { name: theme.name, exact: true })).toHaveAttribute('aria-checked', 'true');
     await page.waitForFunction(id => document.documentElement.dataset.theme === id, id);
-    await expect.poll(async () => parse(await readFile(join(config, 'settings.yaml'), 'utf8')).theme ?? 'rail').toBe(id);
+    await expect.poll(async () => parse(await readFile(join(config, 'settings.toml'), 'utf8')).theme ?? 'rail').toBe(id);
     const headerMask = page.locator('.modal-probe');
     const tint = await dialog.evaluate(node => getComputedStyle(node, '::backdrop').backgroundColor);
     assert.notEqual(tint, 'rgba(0, 0, 0, 0)');

@@ -1,54 +1,33 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { parse } from 'yaml';
-import { withDirectory, startSshd, launch, chooseOption } from './lib/harness.mjs';
+import { parse } from 'smol-toml';
+import { withDirectory, startSshd, launch, chooseOption, writeConfig } from './lib/harness.mjs';
 import { tabToResults } from './lib/profile-launch.mjs';
 
 await withDirectory('profiles', async (directory, cleanup) => {
   const sshd = await startSshd(directory);
   cleanup(sshd.stop);
-  const config = join(directory, 'configuration');
+  const config = await writeConfig(directory, {
+    alpha: {
+      label: 'Alpha', host: 'bücher.example.invalid', username: '', tags: [' database '],
+      auth: { method: 'auto', agent: ' /tmp/agent socket ', password: { source: 'literal', value: 'saved-secret' }, passphrase: { source: 'file', path: 'keys/passphrase ' } },
+      ssh: { Ciphers: 'aes256-ctr' },
+    },
+    beta: { label: 'Beta', host: '127.0.0.1', tags: ['web'] },
+    incomplete: { label: 'Template', username: 'template-user' },
+    ...Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`item-${i}`, { host: `node-${i}.example.invalid` }])),
+  }, {}, {
+    port: sshd.port, auth: { method: 'key', identity_files: [sshd.identity] }, host_keys: { policy: 'accept-new' },
+    ssh: { HostKeyAlgorithms: '+ssh-rsa', ServerAliveInterval: 10 },
+  });
   const folder = join(config, 'profiles');
-  const file = id => join(folder, id + '.yaml');
-  await mkdir(folder, { recursive: true });
-  await writeFile(join(config, 'defaults.yaml'), `# Team profiles
-port: ${sshd.port} # rig server
-auth:
-  method: key
-  identity_files: [${JSON.stringify(sshd.identity)}]
-host_keys:
-  policy: accept-new
-ssh:
-  HostKeyAlgorithms: "+ssh-rsa"
-  ServerAliveInterval: 10
-`);
-  await writeFile(file('alpha'), `# Edited through the form
-label: Alpha
-host: bücher.example.invalid
-username: ""
-tags:
-  - " database " # team tag
-auth:
-  method: auto
-  agent: " /tmp/agent socket "
-  password:
-    source: literal
-    value: saved-secret
-  passphrase:
-    source: file
-    path: "keys/passphrase "
-ssh:
-  Ciphers: aes256-ctr # only this cipher
-`);
-  await writeFile(file('beta'), 'label: Beta\nhost: 127.0.0.1\ntags: [web]\n');
-  await writeFile(file('incomplete'), 'label: Template\nusername: template-user\n');
-  for (let i = 0; i < 150; i++) await writeFile(file('item-' + i), `host: node-${i}.example.invalid\n`);
+  const file = id => join(folder, id + '.toml');
   const app = await launch(directory, config);
   cleanup(app.close);
   const { application, page, api, state, waitState, errors, menu } = app;
-  const readProfile = async id => parse(await readFile(file(id), 'utf8'));
+  const readProfile = async id => structuredClone(parse(await readFile(file(id), 'utf8')));
   const dialogs = await app.modal();
   const connect = page.locator('.connect');
   const search = connect.getByRole('combobox', { name: 'Profile or Host', exact: true });
@@ -298,13 +277,11 @@ ssh:
   await form.locator('[name="port"]').press('Enter');
   await expect(form).toBeHidden();
   assert.deepEqual(await readProfile('alpha'), {
-    label: 'Alpha edited', host: 'bücher.example.invalid', tags: [' database '], port: 2222,
+    label: 'Alpha edited', host: 'bücher.example.invalid', tags: ['database'], port: 2222,
     auth: { method: 'auto', agent: ' /tmp/agent socket ', password: { source: 'literal', value: 'saved-secret' }, passphrase: { source: 'file', path: 'keys/passphrase ' } },
     ssh: { Ciphers: 'aes256-ctr' },
   });
-  const text = await readFile(file('alpha'), 'utf8') + await readFile(join(config, 'defaults.yaml'), 'utf8');
-  for (const comment of ['# Team profiles', '# rig server', '# Edited through the form', '# only this cipher']) assert.ok(text.includes(comment), comment);
-  console.log('Editing shows raw profile values and inherited placeholders, offers only Save, and Enter writes only the changed and reset fields while comments stay.');
+  console.log('Editing shows profile overrides and inherited placeholders. Enter saves the profile.');
 
   await edit('alpha');
   // Tags are chips: Enter adds one, Backspace in an empty field takes the last back to edit, pasted lines add one each,
@@ -350,8 +327,7 @@ ssh:
   await button('Save').click();
   await expect(form).toBeHidden();
   const alpha = await readProfile('alpha');
-  assert.match(await readFile(file('alpha'), 'utf8'), /" database " # team tag/);
-  assert.deepEqual([alpha.auth.password.value, alpha.ssh, alpha.tags], ['replaced-secret', undefined, [' database ', 'ops', 'qa', 'edge']]);
+  assert.deepEqual([alpha.auth.password.value, alpha.ssh, alpha.tags], ['replaced-secret', undefined, ['database', 'ops', 'qa', 'edge']]);
   const draft = await api('profileDraft', 'alpha');
   assert.doesNotMatch(JSON.stringify(draft), /replaced-secret/);
   await assert.rejects(api('profileSave', { token: draft.token, values: {}, reset: [], connect: true }), /Save the profile before connecting/);

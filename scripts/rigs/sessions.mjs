@@ -134,7 +134,7 @@ await withDirectory('sessions', async (directory, cleanup) => {
   assert.equal((await app.state()).connections.find(c => c.id === second).remoteSessions, undefined);
   assert.equal((await app.state()).connections.find(c => c.id === second).terminal.font_size, 18);
   assert.equal((await app.state()).connections.find(c => c.id === id).terminal.font_size, 22);
-  await unlink(join(config, 'profiles/other.yaml'));
+  await unlink(join(config, 'profiles/other.toml'));
   await api('reloadConfig');
   await waitState(s => s.connections.find(c => c.id === second)?.remoteSessions?.sessions.length === 5, 'deleted profile inherits discovery');
   assert.equal((await app.state()).connections.find(c => c.id === second).terminal.font_size, 22);

@@ -1,4 +1,4 @@
-import { parse, stringify } from 'yaml';
+import { parse, stringify } from 'smol-toml';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -77,7 +77,7 @@ await withDirectory('integration', async (directory, cleanup) => {
   await page.keyboard.type('r');
   await expect(search).toHaveValue('r');
   await search.fill('');
-  await testProfileLaunch(app, join(config, 'profiles/rig.yaml'), url('autoclose'));
+  await testProfileLaunch(app, join(config, 'profiles/rig.toml'), url('autoclose'));
   await testHostKeyPins(app, config, trust, sshd.hostKey, `${sshd.identity}.pub`);
   // The hidden application menu holds page shortcuts and the fullscreen accelerator.
   const menu = await application.evaluate(({ Menu, BrowserWindow }) => ({ visible: BrowserWindow.getAllWindows()[0].isMenuBarVisible(), items: Menu.getApplicationMenu().items.flatMap(item => item.submenu.items.map(entry => ({ label: entry.label, role: entry.role ?? null, accelerator: entry.accelerator }))) }));
@@ -98,7 +98,7 @@ await withDirectory('integration', async (directory, cleanup) => {
   await waitState(s => s.connections.find(c => c.id === retained)?.status === 'connected');
   await api('disconnect', retained);
   const terminalsBeforeFailure = (await state()).terminals.map(t => t.id);
-  const otherFile = join(config, 'profiles/other.yaml');
+  const otherFile = join(config, 'profiles/other.toml');
   const validConfig = await readFile(otherFile, 'utf8');
   const incomplete = parse(validConfig);
   incomplete.auth = { method: 'key' };
@@ -289,7 +289,7 @@ await withDirectory('integration', async (directory, cleanup) => {
   await recordOutput(page);
   await checkSandbox(application);
   await testSessionUI(app, next);
-  await testProfileTags(app, join(config, 'profiles/rig.yaml'), next);
+  await testProfileTags(app, join(config, 'profiles/rig.toml'), next);
   const final1 = await api('newTerminal', next);
   const final2 = await api('newTerminal', next);
   for (const id of [final1, final2]) await api('input', id, 'stty -echo; exec sh\n');

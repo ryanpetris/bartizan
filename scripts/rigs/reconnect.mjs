@@ -1,4 +1,4 @@
-import { stringify } from 'yaml';
+import { stringify } from 'smol-toml';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -152,10 +152,10 @@ await withDirectory('reconnect', async (directory, cleanup) => {
     window.rigErrorLog = { current: [], history: [] };
     window.bartizan.onEvent(event => { if (event.type === 'errors') window.rigErrorLog = event.log; });
   });
-  const rig = join(config, 'profiles/rig.yaml');
+  const rig = join(config, 'profiles/rig.toml');
   const saved = await readFile(rig, 'utf8');
   const refusedPort = await freePort();
-  const badPort = saved.replace(`port: ${sshd.port}`, `port: ${refusedPort}`);
+  const badPort = stringify({ ...sshProfile(sshd), port: refusedPort });
   await writeFile(rig, badPort);
   await api('reloadConfig');
   const refused = await api('connect', { profileId: 'rig' });
@@ -181,7 +181,7 @@ await withDirectory('reconnect', async (directory, cleanup) => {
   assert.ok(secondFailure.history[0].resolvedAt);
   assert.deepEqual(secondFailure.current, [secondFailure.history[1]]);
   assert.equal(secondFailure.current[0].count, 1);
-  await writeFile(rig, 'version: [');
+  await writeFile(rig, 'version = [');
   await assert.rejects(api('reloadConfig'));
   await expect(badge).toHaveText('2');
   await writeFile(rig, saved);
@@ -220,7 +220,7 @@ await withDirectory('reconnect', async (directory, cleanup) => {
   const forwarding = await startSshd(forwardingDirectory, { config: 'MaxSessions 0\n' });
   cleanup(forwarding.stop);
   await writeFile(rig, saved);
-  await writeFile(join(config, 'profiles/forwarding.yaml'), stringify(sshProfile(forwarding)));
+  await writeFile(join(config, 'profiles/forwarding.toml'), stringify(sshProfile(forwarding)));
   await api('reloadConfig');
   const owner = await api('connect', { profileId: 'forwarding' });
   const channelRefusal = await waitState(s => s.terminals.some(t => t.connectionId === owner && t.status === 'closed'), 'refused shell channel');

@@ -1,3 +1,4 @@
+import { stringify } from 'smol-toml';
 import { writeProfiles } from './config-fixture';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,7 +42,7 @@ test('pinned helper trusts only configured public keys and fails closed', async 
 test('pins merge from defaults and override every permissive host trust policy', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-pins-'));
   try {
-    writeProfiles(directory, { example: 'host: example.invalid' }, `host_keys: {fingerprints: ["${wrong}"]}`);
+    writeProfiles(directory, { example: 'host = "example.invalid"' }, `host_keys.fingerprints = ["${wrong}"]`);
     const catalog = await loadCatalog(directory);
     assert.deepEqual(resolveSpec(catalog, 'example', {}).host_keys?.fingerprints, [wrong]);
     assert.deepEqual(resolveSpec(catalog, 'example', { host_keys: { fingerprints: [] } }).host_keys?.fingerprints, []);
@@ -85,7 +86,7 @@ test('public key pins preserve SSH fingerprints across key types and reject malf
       for (const invalid of [readFileSync(file, 'utf8'), `${publicKey}\n`, `host ${publicKey}`, `${type}-cert-v01@openssh.com ${encoded}`, `${type} ${truncated}`, `${type} ${appended}`, `${type} ${badLength.toString('base64')}`, `ssh-unknown ${encoded}`, `${type} bad`]) {
         assert.equal((await specSchema.safeParseAsync({ host_keys: { public_keys: [invalid] } })).success, false, invalid.slice(0, 60));
       }
-      writeProfiles(directory, { example: 'host: example.invalid' }, JSON.stringify({ host_keys: { fingerprints: [wrong], public_keys: [publicKey] } }));
+      writeProfiles(directory, { example: 'host = "example.invalid"' }, stringify({ host_keys: { fingerprints: [wrong], public_keys: [publicKey] } }));
       const catalog = await loadCatalog(directory);
       assert.deepEqual(await hostKeyPins(resolveSpec(catalog, 'example', {}).host_keys), [wrong, fingerprint]);
       assert.deepEqual(await hostKeyPins(resolveSpec(catalog, 'example', { host_keys: { fingerprints: [] } }).host_keys), [fingerprint]);
@@ -105,13 +106,14 @@ test('more than 64 public keys validate once per key material across loads, prev
       execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', keyFile]);
       return readFileSync(`${keyFile}.pub`, 'utf8').trim();
     });
-    writeProfiles(directory, { example: 'host: example.invalid' });
+    writeProfiles(directory, { example: 'host = "example.invalid"' });
     const bin = join(directory, 'bin'), count = join(directory, 'calls');
     mkdirSync(bin);
     const wrapper = join(bin, 'ssh-keygen');
     writeFileSync(wrapper, '#!/bin/sh\nprintf x >> "$COUNT_FILE"\nexec "$REAL_SSH_KEYGEN" "$@"\n');
     chmodSync(wrapper, 0o755);
-    const script = `import assert from 'node:assert/strict';
+    const script = `import { stringify } from 'smol-toml';
+import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { loadCatalog, resolveSpec, specSchema } from './src/core/config.ts';
 import { sshArgs } from './src/core/ssh.ts';
@@ -119,7 +121,7 @@ const keys = ${JSON.stringify(keys)};
 const config = ${JSON.stringify(directory)};
 const count = () => readFileSync(${JSON.stringify(count)}, 'utf8').length;
 const exercise = async () => {
-  writeFileSync(config + '/defaults.yaml', JSON.stringify({ host_keys: { public_keys: [...keys.slice(0, 65), keys[0] + ' duplicate'] } }));
+  writeFileSync(config + '/defaults.toml', stringify({ host_keys: { public_keys: [...keys.slice(0, 65), keys[0] + ' duplicate'] } }));
   const catalog = await loadCatalog(config);
   for (let i = 0; i < 3; i++) {
     const spec = resolveSpec(catalog, 'example', {});

@@ -2,11 +2,13 @@
 
 # Configuration
 
-Bartizan reads `config.yaml` along with optional `settings.yaml`, `defaults.yaml`, and `profiles/<id>.yaml` files from its configuration directory. By default, that directory is the application data directory. On Linux, it is `$XDG_CONFIG_HOME/bartizan`, or `~/.config/bartizan` when `XDG_CONFIG_HOME` is unset. On macOS, it is Bartizan's directory under `~/Library/Application Support/`. `BARTIZAN_DATA_DIR` selects a different data directory.
+Bartizan reads `config.toml` along with optional `settings.toml`, `defaults.toml`, and `profiles/<id>.toml` files from its configuration directory. By default, that directory is the application data directory. On Linux, it is `$XDG_CONFIG_HOME/bartizan`, or `~/.config/bartizan` when `XDG_CONFIG_HOME` is unset. On macOS, it is Bartizan's directory under `~/Library/Application Support/`. `BARTIZAN_DATA_DIR` selects a different data directory.
 
-Pass `--config DIR` to `bartizan` or `bartizan serve` to use a different configuration directory, such as `bartizan --config ./config` or `bartizan serve --config ./config`. The `--config` path resolves against your working directory. `--config` changes only where Bartizan reads and writes YAML configuration files. SSH host key trust in `ssh/known_hosts` and the desktop app's single-instance lock stay tied to the application data directory, including when `BARTIZAN_DATA_DIR` is set.
+Pass `--config DIR` to `bartizan` or `bartizan serve` to use a different configuration directory, such as `bartizan --config ./config` or `bartizan serve --config ./config`. The `--config` path resolves against your working directory. `--config` changes only where Bartizan reads and writes TOML configuration files. SSH host key trust in `ssh/known_hosts` and the desktop app's single-instance lock stay tied to the application data directory, including when `BARTIZAN_DATA_DIR` is set.
 
-At startup, Bartizan creates `config.yaml` with only `version: 2` if the file does not exist. Bartizan creates `settings.yaml` when you first save app settings and `profiles/` when you first save a profile. You can add `settings.yaml` or `defaults.yaml` at any time.
+At startup, Bartizan creates `config.toml` with only `version = 3` if the file does not exist. Bartizan creates `settings.toml` when you first save app settings and `profiles/` when you first save a profile. You can add `settings.toml` or `defaults.toml` at any time.
+
+If `config.toml` is absent at startup and `config.yaml` contains only `version: 2`, Bartizan converts `settings.yaml`, `defaults.yaml`, and `profiles/<id>.yaml` with valid profile IDs. It validates each file on its own and deletes the original only after writing its TOML file. For a symlink, Bartizan writes a regular TOML file beside the link and removes the link. It leaves unrelated files, invalid files, and existing TOML files untouched. When a file fails to convert, Bartizan logs the path and reason to standard error and continues with the remaining files. It writes `config.toml` last, then deletes `config.yaml`. Once `config.toml` exists, Bartizan reads only TOML.
 
 A second desktop launch focuses the existing instance for that data directory. Quit the running instance before starting with a different configuration directory, or set `BARTIZAN_DATA_DIR` for a separate instance. On Linux, Electron keeps its lock files under `$XDG_RUNTIME_DIR/bartizan` or, if the runtime directory is unset, `~/.cache/bartizan`. On macOS, it keeps them in the Electron cache directory.
 
@@ -14,72 +16,73 @@ The desktop app runs browser sessions in memory with HTTP caching disabled. On L
 
 ## Directory Layout
 
-The configuration directory holds four kinds of YAML files.
+The configuration directory holds four kinds of TOML files.
 
-- `config.yaml` holds only `version` at the top level. `version` is required and must be `2`.
-- `settings.yaml` is optional and holds app settings at the top level, with no `version` key.
-- `defaults.yaml` is optional and holds direct connection fields at the top level, with no wrapper mapping. Both direct connections and saved profiles inherit from it.
-- `profiles/<id>.yaml` is optional and holds one saved profile per `.yaml` file directly under `profiles/`, with profile fields at the top level and no wrapper mapping.
+- `config.toml` holds only `version` at the top level. `version` is required and must be `3`.
+- `settings.toml` is optional and holds app settings at the top level, with no `version` key.
+- `defaults.toml` is optional and holds direct connection fields at the top level, with no wrapper table. Both direct connections and saved profiles inherit from it.
+- `profiles/<id>.toml` is optional and holds one saved profile per `.toml` file directly under `profiles/`, with profile fields at the top level and no wrapper table.
 
-The filename without `.yaml` supplies the profile ID. Profile IDs accept letters, digits, `_`, and `-`, and `__proto__` is not allowed. Edit `label` to change the display name shown in the UI, or rename the `.yaml` file to change the profile ID.
+The filename without `.toml` supplies the profile ID. Profile IDs accept letters, digits, `_`, and `-`, and `__proto__` is not allowed. Edit `label` to change the display name shown in the UI, or rename the `.toml` file to change the profile ID.
 
-`config.yaml`
+`config.toml`
 
-```yaml
-version: 2
+```toml
+version = 3
 ```
 
-`settings.yaml`
+`settings.toml`
 
-```yaml
-appearance: system
-terminalAppearance: dark
-terminalFontSize: 14
+```toml
+appearance = "system"
+terminalAppearance = "dark"
+terminalFontSize = 14
 ```
 
-`defaults.yaml`
+`defaults.toml`
 
-```yaml
-username: demo
-auth:
-  method: key
-  identity_files: [./keys/demo_ed25519]
+```toml
+username = "demo"
+
+[auth]
+method = "key"
+identity_files = ["./keys/demo_ed25519"]
 ```
 
-`profiles/development.yaml`
+`profiles/development.toml`
 
-```yaml
-label: Development
-host: dev.example.com
-tags: [web, development]
+```toml
+label = "Development"
+host = "dev.example.com"
+tags = ["web", "development"]
 ```
 
-`profiles/staging.yaml`
+`profiles/staging.toml`
 
-```yaml
-label: Staging
-host: staging.example.com
-port: 2222
-tags: [web, staging]
+```toml
+label = "Staging"
+host = "staging.example.com"
+port = 2222
+tags = ["web", "staging"]
 ```
 
 These are example destinations and credentials. Substitute your server and key file.
 
-Direct connections inherit built-in defaults, then `defaults.yaml`. Saved profiles inherit built-in defaults, then `defaults.yaml`, then their own `profiles/<id>.yaml`. Nested mappings merge by field. Lists replace inherited lists, and an empty list `[]` clears an inherited list. A credential source replaces the entire inherited credential source.
+Direct connections inherit built-in defaults, then `defaults.toml`. Saved profiles inherit built-in defaults, then `defaults.toml`, then their own `profiles/<id>.toml`. Nested tables merge by field. Lists replace inherited lists, and an empty list `[]` clears an inherited list. A credential source replaces the entire inherited credential source.
 
-Tags belong only in profile files, not in `defaults.yaml`. Bartizan trims tags and deduplicates them without regard to case. YAML anchors and aliases apply only within a single file.
+Tags belong only in profile files, not in `defaults.toml`. Bartizan trims tags and deduplicates them without regard to case.
 
-On startup, if `config.yaml` has `version: 1`, Bartizan reads it and writes `settings.yaml`, `defaults.yaml`, and one `profiles/<id>.yaml` file per profile as needed. Conversion requires a valid version 1 configuration and no existing split files. If Bartizan reports an invalid field or a conflicting file, correct it and restart Bartizan. Bartizan creates no backup and atomically replaces `config.yaml` with `version: 2` only after every file write succeeds. If a write fails, the original `config.yaml` remains intact.
+Put top-level fields such as `host` and `tags` before the first table header. Fields after a header such as `[auth]` belong to that table until the next header.
 
-Bartizan skips invalid settings, unknown fields, invalid list entries, and malformed profiles, and names skipped items in Errors. Syntax errors in any YAML file or an invalid `config.yaml`, including an unsupported `version`, prevent reload and keep the last good configuration active. At startup, the same errors leave Bartizan with built-in settings and no saved profiles or connection overrides.
+Bartizan skips invalid settings, unknown fields, invalid list entries, and profiles with invalid IDs. It names skipped items in Errors. Syntax errors in any TOML file or an invalid `config.toml`, including an unsupported `version`, prevent reload and keep the last good configuration active. At startup, the same errors leave Bartizan with built-in settings and no saved profiles or connection overrides.
 
 After editing files on disk, choose **Reload Configuration** in Connect. App settings apply on reload, and connection settings take effect on subsequent connections.
 
-UI editors validate changes before saving. Each editor writes only its own file, `settings.yaml` for app settings or `profiles/<id>.yaml` for a profile. Bartizan creates new files directly. For an existing file, it writes a temporary file in the same directory and renames it over the original. Saves preserve comments, unrelated ignored YAML in that file, file permissions, and symlinks, though YAML formatting may change. If a profile's own file changes on disk after its form opens, reopen the form before saving. Changes to other files do not invalidate an open draft.
+UI editors validate changes before saving. Each editor writes only its own file, `settings.toml` for app settings or `profiles/<id>.toml` for a profile. Bartizan creates new files directly. For an existing file, it writes a temporary file in the same directory and renames it over the original. Each save writes the whole file from validated values and discards comments, formatting, and ignored values in that file. Bartizan preserves file permissions and symlinks. If a profile's own file changes on disk after its form opens, reopen the form before saving. Changes to other files do not invalidate an open draft.
 
 ## App Settings
 
-App settings sit at the top level of `settings.yaml`, with no `version` key.
+App settings sit at the top level of `settings.toml`, with no `version` key.
 
 | Setting | Default | Accepted values |
 | --- | --- | --- |
@@ -98,7 +101,7 @@ Console uses `terminalFont` for its interface as well, while `interfaceFont` app
 
 ## Connection Fields
 
-The fields below work at the top level of `defaults.yaml` or any `profiles/<id>.yaml` file, except `tags`, which belongs only in profile files.
+The fields below work at the top level of `defaults.toml` or any `profiles/<id>.toml` file, except `tags`, which belongs only in profile files.
 
 | Field | Behavior |
 | --- | --- |
@@ -114,7 +117,7 @@ The fields below work at the top level of `defaults.yaml` or any `profiles/<id>.
 | `remote_sessions` | Boolean that overrides the global remote sessions setting |
 | `terminal.scrollback` | Integer from 0 to 100000, defaulting to 5000 lines |
 
-Key, agent socket, and credential file paths resolve relative to the configuration root directory, even inside `profiles/<id>.yaml`. `~` and `~/` expand to your home directory. Environment variables are not expanded.
+Key, agent socket, and credential file paths resolve relative to the configuration root directory, even inside `profiles/<id>.toml`. `~` and `~/` expand to your home directory. Environment variables are not expanded.
 
 ## Authentication
 
@@ -134,23 +137,23 @@ Set `auth.method` to choose how OpenSSH authenticates:
 
 ### Passwords and Passphrases
 
-`auth.password` and `auth.passphrase` each accept one of these mappings:
+`auth.password` and `auth.passphrase` each accept one of these tables:
 
-```yaml
-password: {source: prompt}
+```toml
+auth.password = { source = "prompt" }
 ```
 
-```yaml
-password: {source: file, path: ./secrets/password}
+```toml
+auth.password = { source = "file", path = "./secrets/password" }
 ```
 
-```yaml
-password: {source: literal, value: example-password}
+```toml
+auth.password = { source = "literal", value = "example-password" }
 ```
 
 Prompting is the default. File sources must contain a single UTF-8 line; one trailing newline is stripped. Credentials have a maximum length of 1023 UTF-8 bytes and cannot contain NUL, CR, or LF.
 
-Bartizan supplies a configured password or passphrase once per connection for its matching OpenSSH prompt. Retries and other prompts come to you. Keyboard-interactive prompts are answered interactively. Literal credentials sit in plain text in your YAML files, and Bartizan redacts them from renderer state, the form, and the command preview.
+Bartizan supplies a configured password or passphrase once per connection for its matching OpenSSH prompt. Retries and other prompts come to you. Keyboard-interactive prompts are answered interactively. Literal credentials sit in plain text in your TOML files, and Bartizan redacts them from renderer state, the form, and the command preview.
 
 ## Host Keys
 
@@ -169,11 +172,10 @@ Set `host_keys.fingerprints` to a list of `SHA256:` fingerprints or `host_keys.p
 
 Either nonempty list enables pinning, takes precedence over the policy and bypasses the trust store. A match in either list is sufficient. Each list inherits independently and replaces its inherited list when specified. Set both lists to `[]` to clear all inherited pins.
 
-```yaml
-host_keys:
-  public_keys:
-    - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA example
-  fingerprints: []
+```toml
+[host_keys]
+public_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA example"]
+fingerprints = []
 ```
 
 Obtain public keys or fingerprints through a trusted channel. On the server, an administrator can inspect a public host key with:
@@ -188,7 +190,7 @@ Pins support plain public host keys, not host certificates. If the server offers
 
 ## OpenSSH Options
 
-Bartizan starts OpenSSH with `-F none`, so neither user nor system SSH configuration applies. The `ssh` mapping accepts only these options:
+Bartizan starts OpenSSH with `-F none`, so neither user nor system SSH configuration applies. The `ssh` table accepts only these options:
 
 | Option | Accepted values | Bartizan default |
 | --- | --- | --- |

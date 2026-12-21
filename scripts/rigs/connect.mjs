@@ -1,3 +1,4 @@
+import { parse, stringify } from 'smol-toml';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -16,7 +17,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   const config = await writeConfig(directory, { loopback: { label: 'IPv6 profile', host: '[::1]' } }, {}, {
     remote_sessions: false, port: sshd.port, auth: { method: 'key', identity_files: [sshd.identity] }, host_keys: { policy: 'accept-new' },
   });
-  const profileFile = join(config, 'profiles/loopback.yaml'), defaults = join(config, 'defaults.yaml');
+  const profileFile = join(config, 'profiles/loopback.toml'), defaults = join(config, 'defaults.toml');
   const source = await readFile(profileFile, 'utf8'), shared = await readFile(defaults, 'utf8');
   const app = await launch(directory, config);
   cleanup(app.close);
@@ -52,7 +53,7 @@ await withDirectory('connect', async (directory, cleanup) => {
 
   const connectWithPin = async publicKey => {
     const key = (await readFile(publicKey, 'utf8')).trim();
-    await writeFile(profileFile, `${source}host_keys:\n  policy: ask\n  public_keys: [${JSON.stringify(key)}]\n`);
+    await writeFile(profileFile, stringify({ ...parse(source), host_keys: { policy: 'ask', public_keys: [key] } }));
     await api('reloadConfig');
     return api('connect', { profileId: 'loopback' });
   };
@@ -322,7 +323,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   await verify('::1', undefined, undefined, { choose: true });
   console.log('The New Profile form and a host target connect to a bracketed IPv6 address.');
 
-  await writeFile(defaults, `${shared}username: ${JSON.stringify(userInfo().username)}\n`);
+  await writeFile(defaults, stringify({ ...parse(shared), username: userInfo().username }));
   await api('reloadConfig');
   await openConnect();
   await search.fill('[::1]');
@@ -333,7 +334,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   await api('reloadConfig');
   console.log('Quick-connect icons match their connection badges with explicit, default and omitted usernames.');
 
-  await writeFile(defaults, shared.replace(`port: ${sshd.port}`, 'port: 1'));
+  await writeFile(defaults, stringify({ ...parse(shared), port: 1 }));
   await api('reloadConfig');
   for (const destination of [`[::1]:${sshd.port}`, `${userInfo().username}@[::1]:${sshd.port}`]) {
     await openConnect();

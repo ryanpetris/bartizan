@@ -168,7 +168,7 @@ test('state reuses redacted profiles until a successful configuration change', a
   const { join } = await import('node:path');
   const { createBackend } = await import('../src/backend/app');
   const directory = await mkdtemp(join(tmpdir(), 'bartizan-state-'));
-  const file = join(directory, 'profiles/test.yaml');
+  const file = join(directory, 'profiles/test.toml');
   const backend = await createBackend({
     directory, config: directory, helper: '', send() {},
     capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false },
@@ -176,13 +176,13 @@ test('state reuses redacted profiles until a successful configuration change', a
   try {
     const initial = backend.state();
     await mkdir(join(directory, 'profiles'));
-    await writeFile(file, 'auth:\n  password: {source: literal, value: sample}\n');
+    await writeFile(file, 'auth.password = {source = "literal", value = "sample"}\n');
     await backend.request('reload-config', []);
     const { profiles } = backend.state();
     assert.notEqual(profiles, initial.profiles);
     assert.deepEqual(profiles[0].spec.auth?.password, { source: 'literal' });
     assert.equal(backend.state().profiles, profiles);
-    await writeFile(file, 'version: [');
+    await writeFile(file, 'version = [');
     await assert.rejects(backend.request('reload-config', []));
     assert.equal(backend.state().profiles, profiles);
   } finally { await backend.close(); await rm(directory, { recursive: true, force: true }); }

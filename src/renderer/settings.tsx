@@ -56,7 +56,7 @@ function Switch({ id, checked, onChange }: { id: string; checked: boolean; onCha
 function SettingsDialog() {
   const dialog = useRef<HTMLDialogElement>(null),
     sizeInput = useRef<HTMLInputElement>(null);
-  /** Changes on their way to settings.yaml, shown until the saved settings arrive. */
+  /** Changes on their way to settings.toml, shown until the saved settings arrive. */
   const [pending, setPending] = useState<Partial<SettingsValue>>({});
   const [drafts, setDrafts] = useState<Drafts>({});
   const [failure, setFailure] = useState('');

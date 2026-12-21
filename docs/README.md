@@ -5,7 +5,7 @@ Bartizan keeps SSH terminals, browsers, and VNC desktops together in one desktop
 - [Installation](installation.md): packages, requirements, and your first connection.
 - [Browser Server](installation.md#browser-server): SSH terminals, profiles, settings, and errors in an ordinary browser.
 - [Using Bartizan](usage.md): terminals, browsers, VNC, shortcuts, and appearance.
-- [Configuration](configuration.md): YAML reference, authentication, and host keys.
+- [Configuration](configuration.md): TOML reference, authentication, and host keys.
 - [Development](development.md): building, testing, and packaging.
 - [Architecture](architecture.md): processes, SSH transport, and browser isolation.
 
