@@ -5,7 +5,7 @@ import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { freePort, launch, sshProfile, startSshd, waitFor, withDirectory } from './lib/harness.mjs';
-import { closeSettings } from './lib/settings.mjs';
+import { openSettings, closeSettings } from './lib/settings.mjs';
 
 const row = (page, kind, id) => page.locator(`[data-kind="${kind}"][data-id="${id}"]`);
 const terminalInput = page => page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea');
@@ -127,7 +127,7 @@ await withDirectory('keyboard', async (directory, cleanup) => {
   await expect(terminalInput(page)).toBeFocused();
   await press(page, 'Control+Shift+w');
   await waitState(s => !s.terminals.some(t => t.id === second));
-  await row(page, 'tab', a).click();
+  await select(page, 'tab', a);
   await pageFocused('/a');
   await nativeKey('W', ['control']);
   await waitState(s => browser(s)?.tabs.length === 1);
@@ -156,15 +156,27 @@ await withDirectory('keyboard', async (directory, cleanup) => {
     globalThis.keyboardOtherWindow.focus();
   });
   await expect.poll(focused).toBe(false);
+  await application.evaluate(({ webContents }, url) => webContents.getAllWebContents()
+    .find(contents => contents.getURL() === url).executeJavaScript("window.open('/popup'); void 0"), origin + '/a');
+  const popup = browser(await waitState(s => browser(s)?.tabs.some(t => t.title === 'Fixture /popup' && !t.loading))).activeTab;
+  await select(page, 'tab', popup);
+  assert.equal(await focused(), false, 'A popup leaves the other window in front');
   await requestAttention();
   await expect.poll(attention).toEqual([true]);
   await application.evaluate(() => { globalThis.keyboardOtherWindow.destroy(); globalThis.keyboardWindow.focus(); });
   await expect.poll(attention).toEqual([true, false]);
-  await row(page, 'tab', browser(await app.state()).activeTab).click();
-  await pageFocused('/a');
+  await row(page, 'tab', popup).click();
+  await pageFocused('/popup');
   await nativeKey(',', ['control']);
   await expect(settings).toBeVisible();
   await closeSettings(page);
+
+  await openSettings(page);
+  await api('browser', workspace, 'close-workspace');
+  await select(page, 'vnc', vnc);
+  await expect(settings.locator(':focus')).toHaveCount(1);
+  await closeSettings(page);
+  await expect(page.locator('.vnc-surface:not([hidden]) canvas')).toBeFocused();
 
   const server = spawn(process.execPath, ['out/main/server.cjs', '--port', '0', '--config', config], {
     env: { ...process.env, BARTIZAN_DATA_DIR: join(directory, 'web-state') },

@@ -27,8 +27,7 @@ import {
   render,
   reconnect,
   removeConnection,
-  onFocusRequest,
-  dialogOpen,
+  onViewActivated,
   scopeKeys,
   moveKey,
   sessionTabs,
@@ -866,9 +865,9 @@ export function NavGroup({ name, className, children }: { name: string; classNam
   const region = useRef<HTMLDivElement>(null);
   useLayoutEffect(
     () =>
-      onFocusRequest(() => {
+      onViewActivated(() => {
         const selection = store.selection;
-        if (selection?.kind === 'connection' && !dialogOpen())
+        if (selection?.kind === 'connection')
           region.current
             ?.querySelector<HTMLElement>(`[data-kind="connection"][data-id="${CSS.escape(selection.id)}"] .connection-titles`)
             ?.focus();

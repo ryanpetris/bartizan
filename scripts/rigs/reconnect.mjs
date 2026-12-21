@@ -135,8 +135,7 @@ await withDirectory('reconnect', async (directory, cleanup) => {
   await page.locator('.connection-remove:visible').focus();
   await page.keyboard.press('Enter');
   await expect(page.locator(`.connection-chip[data-id="${third}"] .connection-titles`)).toHaveAttribute('aria-current', 'true');
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  assert.equal(await page.locator('.terminal-surface:not([hidden]) textarea').evaluate(node => node === document.activeElement), false);
+  await expect(page.locator('.terminal-surface:not([hidden]) textarea')).toBeFocused();
   await api('setFullscreen', 'window');
   await api('disconnect', third);
   await expect(page.locator('html')).toHaveAttribute('data-fullscreen', 'window');

@@ -2,7 +2,7 @@ import { ApplicationStatus } from './application-status';
 import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import { applicationShowsPage, shortcutLabel, type BrowserAction, type BrowserShortcut, type Bounds, type PageShortcut } from '../shared';
 import { Icon, IconButton, Button, colorStyle, keyHint, macKeys } from './ui';
-import { api, store, run, render, describeError, dialogOpen, onFocusRequest, focusView, sessionColor, activeManifest } from './store';
+import { api, store, run, render, describeError, dialogOpen, onViewActivated, focusView, sessionColor, activeManifest } from './store';
 import type { BrowserTab, CertificateChallenge } from '../shared';
 import { currentTab as current, findText, setFindText, targetOf } from './tab-state';
 import { openMenu } from './menu';
@@ -69,9 +69,9 @@ export function shortcut(name: BrowserShortcut | 'find') {
   else if (name === 'devtools') { if (tab?.url) actOnTab(name); }
   // Tabs of an application's session are the application's own.
   else if (!workspace || workspace.application) return;
-  else if (name === 'new-tab') void act(workspace.id, 'new').then(focusAddress);
-  else if (name === 'close-tab') { if (tab) void act(workspace.id, 'close', tab.id).then(() => focusView()); }
-  else if (name === 'reopen-tab') void act(workspace.id, 'reopen').then(() => focusView());
+  else if (name === 'new-tab') void act(workspace.id, 'new');
+  else if (name === 'close-tab') { if (tab) void act(workspace.id, 'close', tab.id); }
+  else if (name === 'reopen-tab') void act(workspace.id, 'reopen');
 }
 /** The address the main process makes of what was entered in the address field, or nothing for one it would refuse. */
 function typedAddress(value: string) {
@@ -150,10 +150,13 @@ export function Browser() {
   }, [tab?.id, tab?.url, tab?.loading]);
   useLayoutEffect(
     () =>
-      onFocusRequest(() => {
-        const { tab } = current();
-        if (!tab || dialogOpen()) return;
-        if (!tab.url) focusAddress();
+      onViewActivated(() => {
+        const { workspace, tab } = current();
+        if (!workspace) return;
+        const status = view?.querySelector<HTMLElement>('.application-status');
+        if (shownChallenge(tab)) cancel.current?.focus();
+        else if (status) status.focus();
+        else if (tab && !tab.url) focusAddress();
         else focusPage();
       }),
     [],
@@ -422,7 +425,7 @@ export function Browser() {
           label="New Tab"
           shortcut={keyHint('CmdOrCtrl+T')}
           onClick={() => {
-            if (workspace) void act(workspace.id, 'new').then(focusAddress);
+            if (workspace) void act(workspace.id, 'new');
           }}
         />
         <IconButton

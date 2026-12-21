@@ -1,10 +1,5 @@
-import { api, dialogHost, dialogOpen } from './store';
+import { api, dialogHost, dialogOpen, focusView, render } from './store';
 import { popupOpen } from './popup';
-
-let sync: () => void = () => {};
-let refocusView: () => void = () => {};
-export function onDialogChange(callback: () => void) { sync = callback; }
-export function onRefocusView(callback: () => void) { refocusView = callback; }
 
 const managed = new WeakSet<HTMLDialogElement>();
 const restore = new WeakMap<HTMLDialogElement, Element | null>();
@@ -89,19 +84,19 @@ export function openModal(dialog: HTMLDialogElement, focus?: HTMLElement, dismis
     modals.push(dialog);
     dialog.showModal();
     holdPage();
-    sync();
+    render();
   }
   focus?.focus();
 }
 function closed(dialog: HTMLDialogElement) {
   if (!dialog.open) forget(dialog);
   holdPage();
-  sync();
+  render();
   if (dialog.open) return;
   const previous = restore.get(dialog);
   restore.delete(dialog);
   if (dialogOpen()) return;
   const target = previous instanceof HTMLElement && previous.isConnected && previous !== document.body && !previous.closest('dialog') && !previous.closest('[hidden]') ? previous : undefined;
   target?.focus();
-  if (!target || document.activeElement !== target) refocusView();
+  if (!target || document.activeElement !== target) focusView();
 }

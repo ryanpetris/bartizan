@@ -181,6 +181,27 @@ await withDirectory('order', async (directory, cleanup) => {
   await expect(page.locator('.rail-panel .nav-item[data-kind="details"]')).toBeFocused();
   console.log('Closing a session row moves focus to the next navigation item.');
 
+  const input = page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea');
+  for (const close of [
+    () => page.locator('.row.current .row-close').click(),
+    async row => { await rightClick(row)(); await choose('Close'); },
+    row => row.press('Control+Shift+w'),
+    async row => { await titles(two).focus(); await row.click({ button: 'middle' }); },
+  ]) {
+    const extra = item(`terminal:${await api('newTerminal', two)}`);
+    await extra.click();
+    await expect(extra).toHaveAttribute('aria-current', 'page');
+    await expect(input).toBeFocused();
+    await close(extra);
+    await expect(extra).toHaveCount(0);
+    await expect(input).toBeFocused();
+  }
+  await app.recordOutput();
+  await page.keyboard.type('echo FOCUS_$((6*7))');
+  await page.keyboard.press('Enter');
+  const remaining = (await app.state()).terminals.find(t => t.connectionId === two);
+  await expect.poll(() => app.output(remaining.id)).toContain('FOCUS_42');
+
   const kept = async () => {
     await titles(one).click();
     await expect.poll(connectionOrder).toEqual([two, one]);

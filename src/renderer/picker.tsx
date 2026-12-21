@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
-import { dialogOpen, onFocusRequest } from './store';
+import { onViewActivated } from './store';
 import { Icon } from './ui';
 import { activeResultTooltip } from './tooltip';
 
@@ -76,7 +76,7 @@ export function Picker({
   const [current, setCurrent] = useState<{ key: string; action: boolean } | undefined>(position?.key ? { key: position.key, action: false } : undefined),
     [pointing, setPointing] = useState(false);
   // The page is in view while its picker stands, so the search takes the focus the view is given.
-  useLayoutEffect(() => onFocusRequest(() => !dialogOpen() && search.current?.focus()), []);
+  useLayoutEffect(() => onViewActivated(() => search.current?.focus()), []);
   // The result made current, while it remains; otherwise the first once the search has text.
   const found = current ? rows.findIndex((row) => row.key === current.key) : -1;
   const chosen = found >= 0 ? found : query.trim() && rows.length ? 0 : -1;

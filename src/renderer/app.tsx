@@ -11,6 +11,7 @@ import {
   currentConnection,
   revisit,
   store,
+  type Selection,
   render,
   useStore,
   select,
@@ -59,17 +60,8 @@ import { Menus, showMenu } from './menu';
 import { PopupLayer, dismissPopups } from './popup';
 import { Tooltip } from './tooltip';
 import { ConnectionForm } from './connection-form';
-import { onDialogChange, onRefocusView } from './dialogs';
-// With nothing selected, Home is current and takes the focus.
-const refocus = () => {
-  if (store.selection) focusView();
-  else document.querySelector<HTMLElement>('.home-button')?.focus();
-};
-// Interface drawn over the pages gives way to a dialog.
-onDialogChange(render);
-onRefocusView(refocus);
+
 let loaded = false;
-const startupConnect = { kind: 'connect' } as const;
 let startupError: string | undefined;
 
 function isEditing(target: EventTarget | null) {
@@ -145,7 +137,7 @@ function applyState(state: State) {
     const index = connectionOrder.indexOf(connection);
     const next = [...connectionOrder.slice(index + 1), ...connectionOrder.slice(0, index).reverse()]
       .find(id => state.connections.some(item => item.id === id));
-    if (next) revisit(next, false);
+    if (next) revisit(next);
     else store.selection = undefined;
   } else if (shown && !shownSession && !after.some((row) => sameRow(row, shown))) {
     // The shown row went away, or the browser session it belongs to has no tabs left: show the row that took its place in
@@ -177,7 +169,7 @@ function applyState(state: State) {
     focusView(() => !isEditing(document.activeElement) && !document.activeElement?.closest('.find-bar') &&
       store.selection?.kind === 'terminal' && store.selection.id === shownTerminal &&
       store.state.terminals.find((t) => t.id === shownTerminal)?.status === 'connected');
-  if (!loaded && !store.selection) select(startupConnect, false);
+  if (!loaded && !store.selection) select({ kind: 'connect' });
   loaded = true;
   render();
   stateApplied();
@@ -196,11 +188,24 @@ const focusables = (container: HTMLElement) =>
  * `data-focus-items` selects its items, and any other control belongs to the item before it.
  */
 class FocusRecovery extends Component<{ children: ReactNode }> {
+  private selection: Selection;
+  private tab?: string;
+  // An explicit selection also activates the same row again. A browser can change tabs within that row's session.
+  // While a dialog holds the page, remember the last view that had the keyboard until the dialog closes.
+  private activateSelection() {
+    if (dialogOpen() || document.getElementById('app')!.inert) return false;
+    const tab = tabState.currentTab().tab?.id;
+    if (this.selection === store.selection && this.tab === tab) return false;
+    const automatic = this.selection === store.selection || (this.selection && !exists(store.state, this.selection));
+    this.selection = store.selection;
+    this.tab = tab;
+    // A page opening or closing a tab leaves an edit in navigation alone.
+    const focused = document.activeElement;
+    if (!automatic || !isEditing(focused) || focused?.closest('.view')) focusView();
+    return true;
+  }
   componentDidMount() {
-    // The modal layer holds the pages until its overlay is ready, so their focus handlers register here at mount.
-    if (store.selection === startupConnect) {
-      focusView(() => store.selection === startupConnect && !dialogOpen() && document.activeElement === document.body);
-    }
+    this.activateSelection();
   }
   getSnapshotBeforeUpdate() {
     const focused = (dialogOpen() ? dialogHost.document : document).activeElement;
@@ -216,20 +221,21 @@ class FocusRecovery extends Component<{ children: ReactNode }> {
     return { focused, id: focused.dataset.id, group: group?.dataset.focusGroup, nearest };
   }
   componentDidUpdate(_props: unknown, _state: unknown, snapshot: ReturnType<FocusRecovery['getSnapshotBeforeUpdate']>) {
+    const switched = this.activateSelection();
     const root = snapshot?.focused.ownerDocument;
     const lost =
       snapshot &&
       root &&
       (!snapshot.focused.isConnected || snapshot.focused.closest('[hidden]')) &&
       (root.activeElement === root.body || root.activeElement === snapshot.focused);
-    if (lost) {
+    if (!switched && lost) {
       const group = root.querySelector<HTMLElement>(`[data-focus-group="${snapshot.group}"]`);
       const items = group ? focusables(group) : [];
       const target =
         items.find((item) => snapshot.id && item.dataset.id === snapshot.id) ??
         snapshot.nearest.find((item) => items.includes(item));
       if (target) target.focus();
-      else if (!dialogOpen()) refocus();
+      else focusView();
     }
     browser.syncNativeView();
   }

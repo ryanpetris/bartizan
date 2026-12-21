@@ -95,10 +95,12 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await page.getByRole('button', { name: 'Accept and Continue', exact: true }).click();
   const status = page.locator('.application-status');
   await expect(status.locator('[role=status]')).toHaveText('Starting Visual Studio Code Server');
+  await expect(status).toBeFocused();
   await expect(status.locator('.dialog-context')).toHaveText('test · 1.10.0 · cached');
   await rm(hold);
   await waitState(s => s.workspaces.find(w => w.id === first.id)?.application.event.type === 'applications.ready', 'application ready');
   await expect(page.locator('.application-status')).toHaveCount(0);
+  await expect.poll(() => application.evaluate(({ webContents }) => webContents.getFocusedWebContents()?.getTitle())).toBe('Editor fixture');
   const items = page.locator('.connection-items > li .nav-item');
   const terminal = page.locator('.nav-item[data-kind="terminal"]');
   assert.equal(await divider(), terminalDivider);

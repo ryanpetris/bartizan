@@ -5,7 +5,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { createWebgl, drawWithDom, pauseRendering } from './webgl';
 import { SearchAddon, type ISearchOptions } from '@xterm/addon-search';
 import { shortcutKey, terminalInputInterrupted, type TerminalSession } from '../shared';
-import { api, store, run, render, connectionOf, dialogOpen, onFocusRequest, setTerminalTitle, terminalName } from './store';
+import { api, store, run, render, connectionOf, dialogOpen, onViewActivated, setTerminalTitle, terminalName } from './store';
 import { Icon, IconButton } from './ui';
 import { terminalFontFamily, loadFontStyles } from './fonts';
 import { operatorJoiner } from './ligatures';
@@ -749,9 +749,9 @@ const current = () => {
 };
 
 new ResizeObserver(() => requestAnimationFrame(fitVisible)).observe(host);
-onFocusRequest(() => {
+onViewActivated(() => {
   const entry = visibleEntry();
-  if (!entry || dialogOpen()) return;
+  if (!entry) return;
   fitVisible();
   if (entry.opened) entry.terminal.focus();
   else entry.focusPending = { from: document.activeElement };

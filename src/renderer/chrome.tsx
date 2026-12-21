@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { browserSessionName } from '../shared';
 import { Icon, IconButton, colorStyle, keyHint } from './ui';
-import { api, run, store, select, showConnect, connectionOf, terminalName, activeTab, sessionColor, connectionStatus, statusText, failed, reconnect, focusView, reconnectTerminal, terminalState, vncName } from './store';
+import { api, run, store, select, showConnect, connectionOf, terminalName, activeTab, sessionColor, connectionStatus, statusText, failed, reconnect, onViewActivated, focusView, reconnectTerminal, terminalState, vncName } from './store';
 import { vncStatus } from './vnc';
 import { openSettings } from './settings';
 import { openMenu } from './menu';
@@ -45,8 +45,11 @@ export function Brand() {
 }
 /** The brand's mark as the way to the home page, which is current while nothing is selected; `children` follow the mark. */
 export function HomeButton({ children }: { children?: ReactNode }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => onViewActivated(() => { if (!store.selection) button.current?.focus(); }), []);
   return (
     <button
+      ref={button}
       type="button"
       className="home-button"
       aria-label="Home"

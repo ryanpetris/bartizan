@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type RFB from '@novnc/novnc';
 import type { Credentials } from '@novnc/novnc';
 import { normalizeHost, type VncSession } from '../shared';
-import { api, store, render, run, report, connectionOf, describeError, dialogOpen, onFocusRequest, openVnc, vncName } from './store';
+import { api, store, render, run, report, connectionOf, describeError, dialogOpen, onViewActivated, openVnc, vncName } from './store';
 import { Button, Icon, IconButton, NumberField, SecretInput, useUnsavedNotice } from './ui';
 import { openModal } from './dialogs';
 import { openMenu } from './menu';
@@ -330,10 +330,12 @@ host.addEventListener('scroll', () => {
     viewer = vnc && viewerOf(vnc);
   if (viewer) viewer.scroll = [host.scrollLeft, host.scrollTop];
 });
-onFocusRequest(() => {
-  const vnc = current(),
-    viewer = vnc && viewerOf(vnc);
-  if (viewer?.state === 'connected' && !dialogOpen()) viewer.rfb.focus({ preventScroll: true });
+onViewActivated(() => {
+  const vnc = current();
+  if (!vnc) return;
+  const viewer = viewerOf(vnc);
+  if (viewer?.state === 'connected') viewer.rfb.focus({ preventScroll: true });
+  else host.closest<HTMLElement>('.vnc-view')?.focus();
 });
 export function Vncs() {
   const ref = useRef<HTMLDivElement>(null);
@@ -346,7 +348,7 @@ export function Vncs() {
     status = vnc && vncStatus(vnc),
     error = vnc && status === 'closed' ? vncError(vnc) : undefined;
   return (
-    <section className="view vnc-view" aria-labelledby="view-title" hidden={!vnc}>
+    <section className="view vnc-view" tabIndex={-1} aria-labelledby="view-title" hidden={!vnc}>
       {vnc && status === 'connected' && <Toolbar key={vnc.id} vnc={vnc} viewer={viewerOf(vnc)!} />}
       <div className="vnc-body">
         <div ref={ref} className="vnc-frame" />

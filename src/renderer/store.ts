@@ -65,34 +65,31 @@ export function render() {
   });
 }
 
-const focusRequests: (() => void)[] = [];
-export function onFocusRequest(callback: () => void) {
-  focusRequests.push(callback);
-  return () => {
-    const index = focusRequests.indexOf(callback);
-    if (index >= 0) focusRequests.splice(index, 1);
-  };
+const activations = new Set<() => void>();
+/** Each view chooses where the keyboard goes when it becomes active or regains focus. */
+export function onViewActivated(callback: () => void) {
+  activations.add(callback);
+  return () => { activations.delete(callback); };
 }
 /** Moves focus into the rendered view if `when` still holds and focus has not moved elsewhere. */
 export function focusView(when = () => true) {
   const from = document.activeElement;
   requestAnimationFrame(() => {
     const focused = document.activeElement;
-    if ((focused === from || focused === document.body) && when())
-      for (const callback of focusRequests) callback();
+    if ((focused === from || focused === document.body) && !dialogOpen() && when())
+      for (const callback of activations) callback();
   });
 }
 /** Increases with every explicit selection and every request to open something, so a selection waiting for state yields to a later choice. */
 let choice = 0;
-export function select(selection: Selection, focus = true) {
+export function select(selection: Selection) {
   choice++;
-  show(selection, focus);
+  show(selection);
 }
 /** Shows a selection without counting it as a choice, as for a requested item arriving, so later requests still show theirs. */
-function show(selection: Selection, focus = true) {
+function show(selection: Selection) {
   store.selection = selection;
   render();
-  if (focus) focusView();
 }
 /** Shows the Connect page, which takes the focus back when it is chosen while already in view. */
 export function showConnect() {
@@ -131,14 +128,14 @@ onRender(() => {
   if (connectionId && store.selection && store.selection.kind !== 'connection') lastShown.set(connectionId, store.selection);
 });
 /** Shows what a connection last showed, or else its first terminal, VNC tab or browser session with tabs, or the connection itself; it opens nothing. */
-export function revisit(connectionId: string, focus = true) {
+export function revisit(connectionId: string) {
   const last = lastShown.get(connectionId);
   const first = groups()
     .find((group) => group.connection.id === connectionId)
     ?.entries.find((entry) => entry.terminal || entry.vnc || entry.workspace?.tabs.length);
   select(
     last && exists(store.state, last)
-      ? last
+      ? { ...last }
       : first?.terminal
         ? { kind: 'terminal', id: first.terminal.id }
         : first?.vnc
@@ -146,7 +143,6 @@ export function revisit(connectionId: string, focus = true) {
         : first?.workspace
           ? { kind: 'browser', id: first.workspace.id }
           : { kind: 'connection', id: connectionId },
-    focus,
   );
 }
 /** The connection in view: the one the selection belongs to. */

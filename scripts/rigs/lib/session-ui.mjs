@@ -18,7 +18,9 @@ export async function testSessionUI(app, connectionId) {
   await expect(page.locator(`[data-kind="terminal"][data-id="${terminal.id}"]`)).toHaveAttribute('aria-current', 'page');
   await page.locator(`[data-kind="terminal"][data-id="${terminal.id}"]`).locator('..').getByRole('button', { name: /^Close / }).click();
   await expect.poll(async () => (await state()).terminals.some(t => t.id === terminal.id)).toBe(false);
-  await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('.rail-panel')))).toBe(true);
+  const pageFocused = () => expect.poll(() => application.evaluate(({ webContents }) =>
+    webContents.getFocusedWebContents()?.getURL())).toMatch(/^http:/);
+  await pageFocused();
   assert.equal((await state()).connections.find(c => c.id === connectionId).status, 'connected');
 
   // Hold state events after the new session's first state, so its tab arrives after the selection can render.
@@ -100,7 +102,8 @@ export async function testSessionUI(app, connectionId) {
   assert.ok(colors.length && colors.every(Boolean));
   for (const tab of tabs) {
     await connection.locator(`[data-kind="tab"][data-id="${tab.id}"]`).locator('..').getByRole('button', { name: /^Close Tab/ }).click();
-    await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('.rail-panel')))).toBe(true);
+    if (tab === tabs[0]) await expect(page.getByRole('combobox', { name: 'Address', exact: true })).toBeFocused();
+    else await pageFocused();
   }
   const tabCount = async () => (await state()).workspaces.find(w => w.id === workspace.id)?.tabs.length;
   await expect.poll(tabCount).toBe(0);

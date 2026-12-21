@@ -34,7 +34,7 @@ export function ApplicationStatus({ workspace }: { workspace: Workspace }) {
   const label = progress ? `${verbs[progress.phase]}${progress.phase === 'checking' || !progress.component ? '' : ` ${progress.component}`}` : `Opening ${workspace.name}`;
   const measure = transfer && (transfer.totalBytes ? `${formatBytes(transfer.receivedBytes)} of ${formatBytes(transfer.totalBytes)}` : formatBytes(transfer.receivedBytes));
   const facts = [connection?.label, progress?.release, progress?.usingCachedRelease && 'cached'].filter(Boolean);
-  return <section className="application-status" data-state={state} aria-labelledby="application-title">
+  return <section className="application-status" tabIndex={-1} data-state={state} aria-labelledby="application-title">
     <div className="application-card">
       <header className="dialog-header">
         <span className="dialog-icon session-badge"><Icon name={applicationIcon(application.application)} /></span>

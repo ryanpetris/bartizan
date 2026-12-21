@@ -201,6 +201,14 @@ export class BrowserTabController {
           const focused = !view.webContents.isDestroyed() && view.webContents.isFocused();
           const opened = new BrowserTabController(entry, { url: web ? url : undefined, contents: created, background: disposition === 'background-tab' });
           if (focused && disposition !== 'background-tab') opened.focus();
+          // Chromium focuses a new popup as it opens, even while the user is editing in the application.
+          else if (created && entry.window.webContents.isFocused()) {
+            const restore = () => setImmediate(() => {
+              if (!created.isDestroyed() && created.isFocused()) entry.window.webContents.focus();
+            });
+            created.once('focus', restore);
+            created.once('dom-ready', () => created.off('focus', restore));
+          }
           return created!;
         },
       };
@@ -321,7 +329,7 @@ export class BrowserTabController {
     }).finally(() => asking.delete(window));
   }
   focus() {
-    if (this.view.getVisible() && this.owner.display.visible === this.owner.info.id && this.owner.info.activeTab === this.info.id) this.view.webContents.focus();
+    if (this.owner.window.isFocused() && this.view.getVisible() && this.owner.display.visible === this.owner.info.id && this.owner.info.activeTab === this.info.id) this.view.webContents.focus();
   }
   private setFavicon(icon?: { data: string; origin: string }) {
     if (!icon && !this.favicon) return;

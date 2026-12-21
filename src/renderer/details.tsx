@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { API, Connection, RemoteProcess } from '../shared';
-import { api, store, select, connectionOf, endpoint, statusText, failed, onFocusRequest, dialogOpen } from './store';
+import { api, store, select, connectionOf, endpoint, statusText, failed, onViewActivated } from './store';
 import { pageName } from './chrome';
 
 type ConnectionDetails = Awaited<ReturnType<API['details']>>;
@@ -42,9 +42,7 @@ function DetailsPage({ connection }: { connection: Connection }) {
   const page = useRef<HTMLElement>(null);
   const [info, setInfo] = useState<ConnectionDetails>();
   const [error, setError] = useState<string>();
-  useLayoutEffect(() => {
-    return onFocusRequest(() => { if (!dialogOpen()) page.current?.focus(); });
-  }, []);
+  useLayoutEffect(() => onViewActivated(() => page.current?.focus()), []);
   useEffect(() => {
     let pending = false;
     const read = async () => {

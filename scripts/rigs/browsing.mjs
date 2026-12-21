@@ -123,6 +123,21 @@ await withDirectory('browsing', async (directory, cleanup) => {
   await expect.poll(async () => (await views()).find(view => view.url === origin + '/')?.width).toBe(12001);
   await api('showBrowser', session, browserBounds);
 
+  // A popup opens in front of its page while typing stays in the session name.
+  await page.locator('.session-row .nav-item').click({ button: 'right' });
+  await choose('Rename');
+  const name = page.getByRole('textbox', { name: 'Session Name' });
+  await name.fill('Part');
+  await inPage(contents => contents.executeJavaScript("window.open('/typing'); void 0"));
+  const popupId = (await waitState(s => s.workspaces[0].tabs.some(t => t.title === 'Typing' && !t.loading))).workspaces[0].activeTab;
+  await expect(page.locator(`.nav-item[data-id="${popupId}"]`)).toHaveAttribute('aria-current', 'page');
+  execFileSync('xdotool', ['type', 'ial']);
+  await expect(name).toHaveValue('Partial');
+  await name.press('Escape');
+  await api('browser', session, 'close', popupId);
+  await expect(row).toHaveAttribute('aria-current', 'page');
+  await expect.poll(() => inPage(contents => contents.isFocused())).toBe(true);
+
   // Page titles and icons
   await expect(page.locator('#view-title .titlebar-item')).toHaveText('Fixture /');
   const title = 'Fixture / · Fixture — Bartizan';
