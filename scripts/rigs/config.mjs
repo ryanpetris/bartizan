@@ -36,6 +36,7 @@ await withDirectory('config', async (directory, cleanup) => {
     },
   });
   assert.equal((await state()).file, file);
+  assert.deepEqual((await readdir(data)).sort(), ['config.yaml', 'ssh']);
   assert.equal(await readFile(join(data, 'config.yaml'), 'utf8'), 'version: 2\n');
   await assert.rejects(access(file), { code: 'ENOENT' });
   // Connect keeps its initial search focus, and Home offers a direct way to create the first profile.
@@ -92,7 +93,7 @@ await withDirectory('config', async (directory, cleanup) => {
 
   const executable = await app.application.evaluate(({ app }) => ({ path: process.execPath, args: process.defaultApp ? [app.getAppPath()] : [] }));
   const other = join(directory, 'other');
-  const child = spawn(executable.path, [...executable.args, '--config', other], { cwd: directory, env: { ...process.env, BARTIZAN_DATA_DIR: data, XDG_CACHE_HOME: join(directory, 'other-cache') }, stdio: ['ignore', 'ignore', 'pipe'] });
+  const child = spawn(executable.path, [...executable.args, '--config', other], { cwd: directory, env: { ...process.env, BARTIZAN_DATA_DIR: data, XDG_CACHE_HOME: join(directory, 'other-cache'), XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || directory }, stdio: ['ignore', 'ignore', 'pipe'] });
   let output = '';
   child.stderr.setEncoding('utf8').on('data', chunk => { output += chunk; });
   const timer = setTimeout(() => child.kill('SIGKILL'), 15000);

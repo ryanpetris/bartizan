@@ -31,18 +31,21 @@ const directory = resolve(process.env.BARTIZAN_DATA_DIR || app.getPath('userData
 let onInstance = () => {};
 let closing: Promise<void> | undefined, exiting = false;
 app.on('second-instance', () => onInstance());
-// Lock the data directory even when two launches use different cache roots.
-app.setPath('userData', directory);
-// A graceful quit lets Chromium initialize a profile in the data directory.
+const profile = `electron-${hash('sha256', directory)}`;
+function useElectronDirectory(root: string | undefined) {
+  const home = app.getPath('home');
+  const path = process.platform === 'darwin'
+    ? join(home, 'Library', 'Caches', 'app.bartizan.desktop', profile)
+    : join(root && isAbsolute(root) ? root : join(home, '.cache'), 'bartizan', profile);
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  app.setPath('userData', path);
+}
+// Electron takes its lock in userData. Keep it independent of the launcher's cache root.
+useElectronDirectory(process.env.XDG_RUNTIME_DIR);
+// A graceful quit lets Chromium initialize a profile in the lock directory.
 if (!app.requestSingleInstanceLock()) app.exit(0);
 else {
-  const xdg = process.env.XDG_CACHE_HOME;
-  const cache = process.platform === 'darwin'
-    ? join(app.getPath('home'), 'Library', 'Caches', 'app.bartizan.desktop')
-    : join(xdg && isAbsolute(xdg) ? xdg : join(app.getPath('home'), '.cache'), 'bartizan');
-  const profile = join(cache, `electron-${hash('sha256', directory)}`);
-  mkdirSync(profile, { recursive: true, mode: 0o700 });
-  app.setPath('userData', profile);
+  useElectronDirectory(process.env.XDG_CACHE_HOME);
   app.commandLine.appendSwitch('disable-http-cache');
   app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'disable_non_proxied_udp');
   void app.whenReady().then(openWindow);

@@ -8,7 +8,7 @@ Pass `--config DIR` to `bartizan` or `bartizan serve` to use a different configu
 
 At startup, Bartizan creates `config.yaml` with only `version: 2` if the file does not exist. Bartizan creates `settings.yaml` when you first save app settings and `profiles/` when you first save a profile. You can add `settings.yaml` or `defaults.yaml` at any time.
 
-A second desktop launch focuses the existing instance for that data directory. Quit the running instance before starting with a different configuration directory, or set `BARTIZAN_DATA_DIR` for a separate instance.
+A second desktop launch focuses the existing instance for that data directory. Quit the running instance before starting with a different configuration directory, or set `BARTIZAN_DATA_DIR` for a separate instance. On Linux, Electron keeps its lock files under `$XDG_RUNTIME_DIR/bartizan` or, if the runtime directory is unset, `~/.cache/bartizan`. On macOS, it keeps them in the Electron cache directory.
 
 The desktop app runs browser sessions in memory with HTTP caching disabled. On Linux, Electron puts its disposable files under `$XDG_CACHE_HOME/bartizan`, or `~/.cache/bartizan` by default. On macOS, it uses `~/Library/Caches/app.bartizan.desktop`. Each data directory has its own `electron-<hash>` subdirectory there. With Bartizan closed, you can delete that subdirectory without losing profiles or SSH trust decisions.
 

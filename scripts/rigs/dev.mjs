@@ -24,7 +24,7 @@ await withDirectory('dev', async (directory, cleanup) => {
   const port = await freePort();
   const child = spawn('npm', ['run', 'dev', '--', '--remoteDebuggingPort', String(port), '--', '--config', config, ...graphicsArgs], {
     cwd: checkout, detached: true,
-    env: { ...process.env, ELECTRON_EXEC_PATH: launcher, ELECTRON: electron, BARTIZAN_DATA_DIR: join(directory, 'state'), XDG_CACHE_HOME: join(directory, 'cache') },
+    env: { ...process.env, ELECTRON_EXEC_PATH: launcher, ELECTRON: electron, BARTIZAN_DATA_DIR: join(directory, 'state'), XDG_CACHE_HOME: join(directory, 'cache'), XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || directory },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
