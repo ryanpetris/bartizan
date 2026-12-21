@@ -148,7 +148,7 @@ password: {source: file, path: ./secrets/password}
 password: {source: literal, value: example-password}
 ```
 
-Prompting is the default. File sources must contain a single UTF-8 line; one trailing newline is stripped. Credentials have a maximum length of 1023 UTF-8 bytes and cannot contain NUL, CR or LF.
+Prompting is the default. File sources must contain a single UTF-8 line; one trailing newline is stripped. Credentials have a maximum length of 1023 UTF-8 bytes and cannot contain NUL, CR, or LF.
 
 Bartizan supplies a configured password or passphrase once per connection for its matching OpenSSH prompt. Retries and other prompts come to you. Keyboard-interactive prompts are answered interactively. Literal credentials sit in plain text in your YAML files, and Bartizan redacts them from renderer state, the form, and the command preview.
 

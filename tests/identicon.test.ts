@@ -4,7 +4,7 @@ import { identiconCells, identiconHue } from '../src/renderer/identicon';
 
 test('profile identicons are stable, symmetric, bounded and distinct for nearby IDs', () => {
   const patterns = new Set<string>();
-  for (const seed of ['', '🌙', ...Array.from({ length: 200 }, (_, i) => `profile-${i}`)]) {
+  for (const seed of ['', '\u{10400}', ...Array.from({ length: 200 }, (_, i) => `profile-${i}`)]) {
     const cells = identiconCells(seed);
     assert.deepEqual(identiconCells(seed), cells);
     const positions = new Set(cells.map(([x, y]) => `${x},${y}`));

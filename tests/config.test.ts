@@ -119,7 +119,7 @@ test('literal credentials allow tab and DEL while remaining single-line', () => 
 test('all credential sources enforce the OpenSSH UTF-8 response limit', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-credential-'));
   try {
-    for (const value of ['a'.repeat(1023), 'λ'.repeat(511) + 'a', '😀'.repeat(255) + 'abc']) {
+    for (const value of ['a'.repeat(1023), 'λ'.repeat(511) + 'a', '\u{10400}'.repeat(255) + 'abc']) {
       assert.equal(Buffer.byteLength(value), 1023);
       for (const [candidate, accepted] of [[value, true], [value + 'a', false]] as const) {
         const literal = { source: 'literal' as const, value: candidate };

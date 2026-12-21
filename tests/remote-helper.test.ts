@@ -38,7 +38,7 @@ test('zipapp imports UTF-8 modules and leaves adjacent commands on stdin', t => 
 from greeting import value
 assert __name__ == '__main__'
 print(json.dumps([value, json.loads(sys.stdin.readline())]))
-`, { 'greeting.py': '# 雪🚀\n'.repeat(20000) + 'value = "雪🚀"\n' });
+`, { 'greeting.py': '# 雪\u{10400}\n'.repeat(20000) + 'value = "雪\u{10400}"\n' });
   const directory = temporaryRoot(t);
   const result = spawnSync('python3', ['-u', '-c', helperLoader, String(source.length)], {
     input: Buffer.concat([source, Buffer.from('{"type":"sessions.refresh"}\n')]),
@@ -46,7 +46,7 @@ print(json.dumps([value, json.loads(sys.stdin.readline())]))
     encoding: 'utf8', timeout: 5000,
   });
   assert.equal(result.status, 0, result.stderr || result.error?.message || '');
-  assert.deepEqual(JSON.parse(result.stdout), ['雪🚀', { type: 'sessions.refresh' }]);
+  assert.deepEqual(JSON.parse(result.stdout), ['雪\u{10400}', { type: 'sessions.refresh' }]);
   assert.deepEqual(readdirSync(directory), []);
 });
 

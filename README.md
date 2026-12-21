@@ -9,15 +9,15 @@
   <a href="docs/development.md">Development</a>
 </p>
 
-![Bartizan in its Rail, Tabs and Console themes in turn, each showing a synthetic development workspace with four SSH terminals and two browsers](docs/images/bartizan.png)
+![Bartizan in its Rail, Tabs, and Console themes in turn, each showing a synthetic development workspace with four SSH terminals and two browsers](docs/images/bartizan.png)
 
-Keep a shell, build output, logs and browser tabs together for each remote connection. Bartizan is an open source desktop app for Linux and macOS built on your installed OpenSSH client.
+Keep a shell, build output, logs, and browser tabs together for each remote connection. Bartizan is an open source desktop app for Linux and macOS built on your installed OpenSSH client.
 
 - Open several terminals over one SSH connection.
-- Use VNC desktops reached through that SSH host, with keyboard and mouse input, zoom, remote resizing, special keys and a clipboard panel.
+- Use VNC desktops reached through that SSH host, with keyboard and mouse input, zoom, remote resizing, special keys, and a clipboard panel.
 - Browse through the connection's SOCKS forward, including DNS lookups. If SSH drops, browser traffic stops until you reconnect.
 - Keep separate browsers, each with its own in-memory cookies and site storage.
-- Save connection profiles, search by tags and arrange your connections to match your work.
+- Save connection profiles, search by tags, and arrange your connections to match your work.
 - Choose your fonts and theme, with terminal ligatures and JetBrains Mono bundled.
 
 Bartizan keeps its own SSH configuration and trust store. Your existing SSH configuration and known hosts stay untouched.
@@ -36,26 +36,26 @@ Download the latest release for Linux x86-64 or macOS on Apple Silicon:
 
 **[Get Bartizan →](https://github.com/ryanpetris/bartizan/releases/latest)**
 
-OpenSSH is required. See the [installation guide](docs/installation.md) for macOS approval steps, Linux package commands and sandbox requirements.
+OpenSSH is required. See the [installation guide](docs/installation.md) for macOS approval steps, Linux package commands, and sandbox requirements.
 
 ## Get Connected
 
-Bartizan opens on **Connect**. Choose **New Profile**, enter your SSH details and connect, or enter a hostname or `user@host` in Connect's search to connect directly. Use the connection's add menu for more terminals or a browser. Each browser can hold several tabs, and its traffic goes through that connection.
+Bartizan opens on **Connect**. Choose **New Profile**, enter your SSH details, and connect, or enter a hostname or `user@host` in Connect's search to connect directly. Use the connection's add menu for more terminals or a browser. Each browser can hold several tabs, and its traffic goes through that connection.
 
 Save a profile to connect again from Connect. Profiles can also inherit shared defaults from your [YAML configuration](docs/configuration.md).
 
-See [Using Bartizan](docs/usage.md) for browsers, terminal controls and keyboard shortcuts.
+See [Using Bartizan](docs/usage.md) for browsers, terminal controls, and keyboard shortcuts.
 
 ## Develop
 
-With Node.js 24 or newer, npm, OpenSSH, Python, make and a C++ compiler installed:
+With Node.js 24 or newer, npm, OpenSSH, Python, make, and a C++ compiler installed:
 
 ```sh
 npm install
 npm start
 ```
 
-The [development guide](docs/development.md) covers tests, end-to-end rigs and packaging. See [Architecture](docs/architecture.md) for how the app works.
+The [development guide](docs/development.md) covers tests, end-to-end rigs, and packaging. See [Architecture](docs/architecture.md) for how the app works.
 
 ## License
 

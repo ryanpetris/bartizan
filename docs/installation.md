@@ -21,20 +21,20 @@ Bartizan uses the system OpenSSH client. Closing the main window quits the app, 
 
 OpenSSH must be installed. Chromium's sandbox needs working user namespaces, or the setuid `chrome-sandbox` helper that the Debian and Arch packages install. Bartizan refuses to start with the sandbox turned off.
 
-Debian packages support Debian 13, Ubuntu 24.04 and Ubuntu 26.04. Their filenames include `trixie`, `noble` or `resolute` respectively. Native packages install OpenSSH and the required system libraries through the package manager.
+Debian packages support Debian 13, Ubuntu 24.04 and Ubuntu 26.04. Their filenames include `trixie`, `noble`, or `resolute` respectively. Native packages install OpenSSH and the required system libraries through the package manager.
 
 ## First Connection
 
 1. Open Bartizan, which starts on **Connect**, and choose **New Profile**.
-2. Enter the host, username and authentication details. Connect once, or save a profile to use again.
+2. Enter the host, username, and authentication details. Connect once, or save a profile to use again.
 3. Check the host key fingerprint when prompted, then accept it if it matches the server's key.
-4. Use the connection's add menu to open more terminals, a browser or a VNC tab.
+4. Use the connection's add menu to open more terminals, a browser, or a VNC tab.
 
 You can also type a hostname or `user@host` into the search in Connect for a one-off connection using your configured defaults. Append `:port` for a custom port, with brackets around IPv6 addresses, such as `user@[2001:db8::1]:222`. Saved profiles appear in the same search.
 
 Bartizan uses its own SSH settings and trust store. It does not read your existing SSH configuration. Add connection details in the app or in the [configuration directory](configuration.md).
 
-For terminal controls, browsers, VNC and shortcuts, see [Using Bartizan](usage.md).
+For terminal controls, browsers, VNC, and shortcuts, see [Using Bartizan](usage.md).
 
 ## VNC prerequisites
 
@@ -42,7 +42,7 @@ Run a VNC server on the SSH host or on a machine it can reach. The SSH server mu
 
 ## Browser Server
 
-Run `bartizan serve` and open the printed address. The web UI supports SSH terminals, profiles, settings and errors.
+Run `bartizan serve` and open the printed address. The web UI supports SSH terminals, profiles, settings, and errors.
 
 The packaged executable uses its bundled Node runtime and does not open a desktop window or need a display server. Normal launches still open the desktop app.
 
@@ -61,7 +61,7 @@ bartizan serve --host localhost --port 8080 --config ./config
 
 For a standalone Node process, `npm run web` builds and starts the server. After building, `node out/main/server.cjs` starts the server without rebuilding. Port `0` asks the operating system to choose a free port; startup prints the actual address. `--help` lists the options.
 
-There is no application authentication. Binding to a non-loopback address prints a prominent warning and requires typing `yes`. `--allow-remote` bypasses confirmation but keeps the warning; without it, noninteractive remote startup exits. Protect remote access with an authenticated reverse proxy, VPN, or equivalent protection. All clients share the server's connections, terminals, settings and error history.
+There is no application authentication. Binding to a non-loopback address prints a prominent warning and requires typing `yes`. `--allow-remote` bypasses confirmation but keeps the warning; without it, noninteractive remote startup exits. Protect remote access with an authenticated reverse proxy, VPN, or equivalent protection. All clients share the server's connections, terminals, settings, and error history.
 
 The server runs SSH and reads configuration, keys, and credential files on its own machine. File-path fields refer to that machine, and native file-picker buttons are unavailable. `BARTIZAN_DATA_DIR` selects its data directory. Otherwise it uses `bartizan` under `XDG_CONFIG_HOME` or the user's `.config` directory. `--config` selects a different configuration directory and leaves SSH trust in the data directory.
 
