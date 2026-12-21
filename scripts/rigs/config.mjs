@@ -36,7 +36,7 @@ await withDirectory('config', async (directory, cleanup) => {
     },
   });
   assert.equal((await state()).file, file);
-  assert.deepEqual((await readdir(data)).sort(), ['config.toml', 'ssh']);
+  assert.deepEqual((await readdir(data)).sort(), ['config.toml']);
   assert.equal(await readFile(join(data, 'config.toml'), 'utf8'), 'version = 3\n');
   await assert.rejects(access(file), { code: 'ENOENT' });
   // Connect keeps its initial search focus, and Home offers a direct way to create the first profile.
@@ -112,7 +112,7 @@ await withDirectory('config', async (directory, cleanup) => {
   assert.ok(profile.startsWith(join(directory, 'cache', 'bartizan', 'electron-')));
   await app.close();
   app = undefined;
-  assert.deepEqual((await readdir(data)).sort(), ['config.toml', 'defaults.toml', 'profiles', 'ssh']);
+  assert.deepEqual((await readdir(data)).sort(), ['config.toml', 'defaults.toml', 'profiles']);
   await rm(profile, { recursive: true });
   ({ state } = await start());
   assert.deepEqual((await state()).profiles.map(p => p.id), ['fixture']);
@@ -161,9 +161,9 @@ identity_files = ["keys/work"]
   await writeFile(target, 'host: example.invalid\n');
   await symlink(target, join(original, 'profiles/work.yaml'));
   await writeFile(join(original, 'profiles/invalid.yaml'), 'port: broken\n');
-  ({ state } = await start(original));
+  ({ state } = await start(original, { continueOnError: true }));
   const converted = await state();
-  assert.equal(converted.configError, undefined);
+  assert.match(converted.configError, /invalid\.yaml/);
   assert.equal(converted.settings.terminalFontSize, 18);
   assert.equal(converted.defaults.port, 2222);
   assert.deepEqual(converted.profiles.map(p => p.id), ['work']);
@@ -187,7 +187,10 @@ identity_files = ["keys/work"]
   await writeFile(join(restricted, 'settings.yaml'), 'terminalFontSize: 18\n');
   await chmod(profiles, 0o000);
   try {
-    ({ state } = await start(restricted));
+    ({ state } = await start(restricted, { continueOnError: true }));
+    assert.equal((await state()).settings.terminalFontSize, 18);
+    assert.match((await state()).configError, /profiles/);
+    ({ state } = await start(restricted, { continueOnError: true }));
     assert.equal((await state()).settings.terminalFontSize, 18);
     assert.deepEqual((await readdir(restricted)).sort(), ['config.toml', 'profiles', 'settings.toml']);
   } finally { await chmod(profiles, 0o700); }

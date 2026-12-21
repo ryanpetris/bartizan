@@ -6,6 +6,7 @@ export function createClient(transport: Transport, requestAttention: API['reques
   const invoke = async (request: Transport['request'], method: string, ...args: unknown[]): Promise<any> => {
     while (args.length && args.at(-1) === undefined) args.pop();
     const response = await request({ id: ++nextId, method, args });
+    if (response.fields) throw { message: response.error, fields: response.fields };
     if (response.error !== undefined) throw new Error(response.error);
     return response.result;
   };

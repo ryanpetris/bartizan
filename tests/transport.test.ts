@@ -115,6 +115,13 @@ test('a paste and queued input keep the original PTY attempt after it changes', 
   assert.deepEqual(received, [first, 'new key']);
 });
 
+test('validation errors include field names across the transport', async () => {
+  const { z } = await import('zod');
+  const reply = await dispatch({ id: 1, method: 'profile-save', args: [] }, () =>
+    z.object({ host: z.string().min(1, 'Enter a host') }).parse({ host: '' }));
+  assert.deepEqual(reply.fields, { host: 'Enter a host' });
+});
+
 test('server CLI defaults to loopback, accepts host and port, and validates arguments', () => {
   assert.deepEqual(serverOptions([]), { host: '127.0.0.1', port: 3000, config: undefined, allowRemote: false, help: undefined });
   assert.equal(serverOptions(['--host', '::1', '--port', '0']).port, 0);

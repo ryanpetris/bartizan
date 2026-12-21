@@ -74,11 +74,11 @@ Tags belong only in profile files, not in `defaults.toml`. Bartizan trims tags a
 
 Put top-level fields such as `host` and `tags` before the first table header. Fields after a header such as `[auth]` belong to that table until the next header.
 
-Bartizan skips invalid settings, unknown fields, invalid list entries, and profiles with invalid IDs. It names skipped items in Errors. Syntax errors in any TOML file or an invalid `config.toml`, including an unsupported `version`, prevent reload and keep the last good configuration active. At startup, the same errors leave Bartizan with built-in settings and no saved profiles or connection overrides.
+At startup, Bartizan validates each TOML file against its schema, strips unknown keys, and skips invalid files in full. Bartizan logs unreadable files and directories. In the desktop app, startup failures open one warning dialog listing the failures, with **Quit** as the default and **Continue** to keep going. Continuing uses the valid files that loaded, and saving settings afterwards can overwrite a damaged or unreadable `settings.toml`.
 
-After editing files on disk, choose **Reload Configuration** in Connect. App settings apply on reload, and connection settings take effect on subsequent connections.
+After editing files on disk, choose **Reload Configuration** in Connect. If any file fails to read or validate during reload, Bartizan keeps the previous configuration active. Otherwise, app settings apply immediately and connection settings take effect on subsequent connections.
 
-UI editors validate changes before saving. Each editor writes only its own file, `settings.toml` for app settings or `profiles/<id>.toml` for a profile. Bartizan creates new files directly. For an existing file, it writes a temporary file in the same directory and renames it over the original. Each save writes the whole file from validated values and discards comments, formatting, and ignored values in that file. Bartizan preserves file permissions and symlinks. If a profile's own file changes on disk after its form opens, reopen the form before saving. Changes to other files do not invalidate an open draft.
+UI editors validate changes before saving and name the affected fields in validation errors. Each editor writes only its own file, `settings.toml` for app settings or `profiles/<id>.toml` for a profile. Bartizan creates new files directly. For an existing file, it writes a temporary file in the same directory and renames it over the original. Each save writes the whole file from validated values, writes saved profile fields in consistent schema order, and drops comments, formatting, and unknown keys in that file. Bartizan preserves file permissions and symlinks. If a profile's own file changes on disk after its form opens, reopen the form before saving. Changes to other files do not invalidate an open draft.
 
 ## App Settings
 
@@ -168,7 +168,7 @@ Bartizan supplies a configured password or passphrase once per connection for it
 
 Bartizan keeps accepted keys in `ssh/known_hosts` inside its application data directory. It does not use your user or system known-hosts files.
 
-Set `host_keys.fingerprints` to a list of `SHA256:` fingerprints or `host_keys.public_keys` to a list of single-line plain public keys supported by your installed OpenSSH, with an optional comment. Bartizan preserves comments without using them for matching. It excludes certificates, known-hosts entries, and private keys. An entirely invalid pin list inherits defaults, while an explicit `[]` clears that list. With no effective pins, normal host key policy applies.
+Set `host_keys.fingerprints` to a list of `SHA256:` fingerprints or `host_keys.public_keys` to a list of single-line plain public keys supported by your installed OpenSSH, with an optional comment. Bartizan preserves comments without using them for matching. It rejects certificates, known-hosts entries, and private keys. With no effective pins, normal host key policy applies.
 
 Either nonempty list enables pinning, takes precedence over the policy and bypasses the trust store. A match in either list is sufficient. Each list inherits independently and replaces its inherited list when specified. Set both lists to `[]` to clear all inherited pins.
 

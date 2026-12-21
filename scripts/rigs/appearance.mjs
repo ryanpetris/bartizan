@@ -17,11 +17,11 @@ await withDirectory('appearance', async (directory, cleanup) => {
   const saved = async () => parse(await readFile(config, 'utf8'));
   let app;
   cleanup(() => app?.close());
-  const start = async () => {
+  const start = async (continueOnError = false) => {
     const previous = app;
     app = undefined;
     await previous?.close();
-    app = await launch(directory, directory, { colorScheme: null });
+    app = await launch(directory, directory, { colorScheme: null, continueOnError });
     return app;
   };
   const themeSource = () => app.application.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
@@ -312,7 +312,13 @@ await withDirectory('appearance', async (directory, cleanup) => {
   console.log('A failed save is reported in the dialog, or as a toast once the dialog has closed, and leaves the settings unchanged.');
 
   await writeFile(config, 'appearance = [\n');
-  ({ page, state } = await start());
+  await assert.rejects(app.api('reloadConfig'), /Invalid TOML/);
+  await app.api('settings', { appearance: 'light' });
+  assert.equal((await saved()).terminalFontSize, 21);
+  assert.equal((await state()).settings.terminalFontSize, 21);
+
+  await writeFile(config, 'appearance = [\n');
+  ({ page, state } = await start(true));
   assert.equal(await themeSource(), 'system');
   await page.getByRole('button', { name: 'Errors', exact: true }).click();
   const dialogs = await app.modal();
@@ -323,5 +329,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await expect(mode('system')).toBeChecked();
   await closeSettings(page);
   assert.deepEqual(app.errors, []);
+  await app.api('settings', { appearance: 'dark' });
+  assert.deepEqual({ ...await saved() }, { appearance: 'dark' });
   console.log('A malformed configuration is a current error and the default settings apply.');
 });

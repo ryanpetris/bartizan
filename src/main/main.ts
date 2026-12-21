@@ -305,6 +305,16 @@ async function openWindow() {
   };
     },
   });
+  const { configError } = backend.state();
+  if (configError) {
+    const { response } = await dialog.showMessageBox({
+      type: 'warning', title: 'Configuration failed to load', message: 'Configuration failed to load',
+      detail: 'Bartizan could not load the following configuration files:\n\n' + configError +
+        '\n\nIf you continue, saving changes may overwrite the affected files.',
+      buttons: ['Quit', 'Continue'], defaultId: 0, cancelId: 0,
+    });
+    if (response === 0) { window.close(); return; }
+  }
   const graphicsSchema = z.strictObject({ event: z.enum(['started', 'lost', 'restored', 'fallback']), backend: z.string().max(256).optional() });
   ipcMain.handle('request', (event, request: Request) => {
     if (!trusted(event)) throw new Error('Untrusted caller');

@@ -484,8 +484,7 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
   const latestValues = useRef(values);
   latestValues.current = values;
   const [touched, setTouched] = useState(new Set<string>()),
-    [tags, setTags] = useState({ items: draft.tags, pending: '' }),
-    [tagsEdited, setTagsEdited] = useState(false);
+    [tags, setTags] = useState({ items: draft.tags, pending: '' });
   const [profileId, setProfileId] = useState(''),
     [section, setSection] = useState<SectionId>('connection');
   const [errors, setErrors] = useState<FormError[]>([]),
@@ -537,7 +536,7 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
       changes: {
         values: changed as Spec,
         reset,
-        ...(!tagsEdited || same(tagValues, draft.tags) ? {} : { tags: tagValues }),
+        ...(same(tagValues, draft.tags) ? {} : { tags: tagValues }),
       },
       errors: issues,
     };
@@ -782,10 +781,7 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
           <TagEditor
             id="field-tags"
             value={tags}
-            onChange={(value) => {
-              setTags(value);
-              setTagsEdited(true);
-            }}
+            onChange={setTags}
           />
         </Field>
       )}

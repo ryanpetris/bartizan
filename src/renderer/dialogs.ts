@@ -49,32 +49,25 @@ export function openModal(dialog: HTMLDialogElement, focus?: HTMLElement, dismis
       watched.add(view);
       view.addEventListener('pointerdown', () => { pressClosesPopup = popupOpen(); }, true);
     }
-    // A press on the backdrop leaves focus where it is. `pressed` is when it happened, by the clock of the dialog's document,
-    // and `count` is the click count of the run of backdrop presses it continues.
-    let pressed: number | undefined,
-      count = 0;
+    let pressed: number | undefined, backdropRun = false;
     dialog.addEventListener('close', () => {
-      pressed = undefined;
-      count = 0;
+      backdropRun = false;
       closed(dialog);
     });
-    dialog.addEventListener('mousedown', (event) => {
-      const continues = event.detail === 1 || event.detail === count + 1;
+    dialog.addEventListener('mousedown', event => {
       pressed = undefined;
-      count = 0;
-      if (!onBackdrop(dialog, event)) return;
+      const outside = onBackdrop(dialog, event);
+      if (event.detail === 1) backdropRun = outside;
+      if (!outside) return;
       event.preventDefault();
-      if (!continues) return;
-      count = event.detail;
-      if (!pressClosesPopup) pressed = event.timeStamp;
+      if (backdropRun && !pressClosesPopup) pressed = event.timeStamp;
     });
-    dialog.addEventListener('click', (event) => {
+    dialog.addEventListener('click', event => {
       if (pressed === undefined || !onBackdrop(dialog, event)) return;
-      const elapsed = dialog.ownerDocument.defaultView!.performance.now() - pressed;
-      void api.activatedWithin(elapsed + activation).then(
-        (activated) => { if (!activated && dialog.open) dismissals.get(dialog)!(); },
-        () => {},
-      );
+      const elapsed = view.performance.now() - pressed;
+      void api.activatedWithin(elapsed + activation).then(activated => {
+        if (!activated && dialog.open) dismissals.get(dialog)!();
+      });
     });
   }
   dismissals.set(dialog, dismiss ?? (() => dialog.close()));

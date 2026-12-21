@@ -70,8 +70,16 @@ await withDirectory('dismiss', async (directory, cleanup) => {
   await expect(form).toBeHidden();
   await openForm();
   await host.fill('example.invalid');
+  const touch = await dialogs.context().newCDPSession(dialogs);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 8, y: 8 }] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await touch.detach();
+  await expect(notice).toHaveText('Unsaved changes');
+  await dialogs.mouse.move(8, 8);
+  await dialogs.mouse.down();
   await dialogs.keyboard.press('Escape');
   await expect(form).toBeHidden();
+  await dialogs.mouse.up();
   await add.click();
   await connect.getByRole('button', { name: 'Edit fixture', exact: true }).click();
   await expect(form).toBeVisible();

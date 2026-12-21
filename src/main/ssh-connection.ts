@@ -1,11 +1,11 @@
 import { spawn, execFile, type ChildProcess, type ExecFileException } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { hostKeyPins, plainKeyTypes } from '../core/host-keys';
 import type { Spec } from '../core/config';
-import { masterArgs, preflight } from '../core/ssh';
+import { masterArgs } from '../core/ssh';
 import { unusedPort } from '../core/relay';
 import { connectionInfo, type ConnectionInfo } from './connection-info';
 import type { Askpass } from './askpass';
@@ -44,13 +44,13 @@ export class SshConnection {
     private ready: () => void, private closed: (code?: number, failure?: ReturnType<typeof transportFailure>) => void, private diagnostic: (text: string) => void) {}
   async start() {
     try {
+      mkdirSync(this.directory, { recursive: true, mode: 0o700 });
       const temporary = mkdtempSync(join(tmpdir(), 'bartizan-ssh-'));
       this.socket = join(temporary, 'mux');
       this.cleanup = () => { clearInterval(this.probe); this.askpass.unregister(this.id); rmSync(temporary, { recursive: true, force: true }); };
       const pins = await hostKeyPins(this.spec.host_keys), trust = join(this.directory, 'known_hosts');
       const helper = pins.length ? join(temporary, 'host-key') : undefined;
       if (helper) writeFileSync(helper, '#!/bin/sh\nexport ELECTRON_RUN_AS_NODE=1\nexec "$BARTIZAN_EXEC" "$BARTIZAN_HOST_KEY_JS" "$@"\n', { mode: 0o700 });
-      preflight(this.spec, trust, helper);
       this.port = await unusedPort();
       const pinData = helper ? JSON.stringify({ pins, types: await plainKeyTypes() }) : undefined;
       const environment = this.askpass.register(this.id, this.spec, process.execPath, this.askpassHelper);

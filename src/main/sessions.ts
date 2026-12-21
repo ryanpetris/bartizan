@@ -1,4 +1,3 @@
-import { mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { HelperMessages } from '../helper-messages';
 import type { Configuration } from '../core/configuration';
@@ -17,7 +16,7 @@ export class Sessions {
   private clients = new Set<string>();
   constructor(private directory: string, private askpass: Askpass, private askpassHelper: string, private changed: () => void,
     private data: (id: string, chunk: string) => void, private sshFailure: (message: string | undefined, connectionId: string, label: string) => void,
-    private configuration: Configuration) { mkdirSync(directory, { recursive: true, mode: 0o700 }); }
+    private configuration: Configuration) {}
   get(id: string) {
     const connection = this.entries.get(id);
     if (!connection) throw new Error('Unknown connection');

@@ -1,12 +1,12 @@
 import { writeProfiles } from './config-fixture';
-import childProcess, { execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, lstatSync, symlinkSync, writeFileSync, readFileSync, statSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 import { configurationDirectory, ensureConfiguration, loadCatalog, merge, resolveSpec, specSchema, redactSpec, readSecret, secretSchema } from '../src/core/config';
-import { sshArgs, preflight } from '../src/core/ssh';
+import { sshArgs } from '../src/core/ssh';
 import { builtins, defaultSettings } from '../src/shared';
 
 test('defaults, profile overrides and cleared lists', async () => {
@@ -34,24 +34,24 @@ test('profile tags normalize and stay outside connection settings', async () => 
     const resolved = resolveSpec(catalog, 'tagged', {});
     assert.equal(Object.hasOwn(resolved, 'tags'), false);
     assert.deepEqual(sshArgs(resolved, '/tmp/known_hosts'), sshArgs(resolveSpec({ ...catalog, profiles: catalog.profiles.map(p => ({ ...p, tags: [] })) }, 'tagged', {}), '/tmp/known_hosts'));
-    assert.throws(() => specSchema.parse({ tags: ['override'] }));
+    assert.deepEqual(specSchema.parse({ tags: ['override'] }), {});
     for (const tags of [[''], ['  '], ['bad\tlabel'], ['bad\nlabel'], ['bad\u0085label'], ['bad\u009blabel'], [42], 'backend']) {
       writeProfiles(dir, { invalid: `tags = ${JSON.stringify(tags)}` });
-      assert.match((await loadCatalog(dir)).warnings!.get('profiles/invalid.toml')!, /tags/);
+      await assert.rejects(loadCatalog(dir), /invalid\.toml/);
     }
-    writeFileSync(join(dir, 'defaults.toml'), 'tags = ["global"]');
-    assert.match((await loadCatalog(dir)).warnings!.get('defaults.toml')!, /tags/);
   } finally { rmSync(dir, { recursive: true }); }
 });
-test('reject unknown fields, injected hosts and reserved options', () => {
-  for (const input of [{ host: '-oProxyCommand=bad' }, { host: 'a\nb' }, { ssh: { ProxyCommand: 'bad' } }, { ssh: { UserKnownHostsFile: 'bad' } }]) assert.equal(specSchema.safeParse(input).success, false);
+test('reject injected hosts and strip unknown SSH options', () => {
+  for (const host of ['-oProxyCommand=bad', 'a\nb']) assert.equal(specSchema.safeParse({ host }).success, false);
+  assert.deepEqual(specSchema.parse({ ssh: { ProxyCommand: 'bad', UserKnownHostsFile: 'bad' } }), { ssh: {} });
+  assert.equal(specSchema.parse({ label: 'x'.repeat(5000) }).label?.length, 5000);
 });
 test('secret variants replace each other and literal secrets never enter previews', () => {
   const s = merge({ auth: { password: { source: 'literal', value: 'secret' } } }, { auth: { password: { source: 'prompt' } } } as any);
   assert.deepEqual(s.auth.password, { source: 'prompt' });
   assert.doesNotMatch(JSON.stringify(redactSpec({ auth: { password: { source: 'literal', value: 'secret' } } })), /secret/);
 });
-test('SSH preflight respects isolation, authentication and algorithm selection', () => {
+test('SSH arguments respect isolation, authentication and algorithm selection', () => {
   const spec = merge(builtins, { host: 'example.invalid', username: 'test', auth: { method: 'password' as const }, ssh: { Ciphers: 'aes128-ctr' } });
   const args = sshArgs(spec, '/tmp/bartizan test/known_hosts', 12345);
   assert.ok(args.includes('PasswordAuthentication=yes'));
@@ -60,7 +60,7 @@ test('SSH preflight respects isolation, authentication and algorithm selection',
   assert.ok(args.includes('GlobalKnownHostsFile=none'));
   assert.ok(args.includes('Ciphers=aes128-ctr'));
   assert.deepEqual(args.slice(0, 2), ['-F', 'none']);
-  preflight(spec, '/tmp/bartizan test/known_hosts');
+  execFileSync('ssh', ['-G', ...args]);
 });
 
 test('malformed TOML never returns a literal credential in diagnostics', async () => {
@@ -72,7 +72,7 @@ test('malformed TOML never returns a literal credential in diagnostics', async (
 });
 test('agent paths with spaces and missing selected identities remain explicit', async () => {
   const { execFileSync } = await import('node:child_process');
-  for (const method of ['agent', 'auto'] as const) preflight(merge(builtins, { host: 'example.invalid', username: 'test', auth: { method, agent: '/tmp/agent socket' } }), '/tmp/known_hosts');
+  for (const method of ['agent', 'auto'] as const) execFileSync('ssh', ['-G', ...sshArgs(merge(builtins, { host: 'example.invalid', username: 'test', auth: { method, agent: '/tmp/agent socket' } }), '/tmp/known_hosts')]);
   const s = merge(builtins, { host: 'example.invalid', username: 'test', auth: { method: 'key' as const, identity_files: ['/nonexistent/bartizan-key'] } });
   const output = execFileSync('ssh', ['-G', ...sshArgs(s, '/tmp/known_hosts')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   assert.doesNotMatch(output, /identityfile ~\//);
@@ -84,7 +84,7 @@ test('algorithm lists use OpenSSH syntax and an empty list keeps OpenSSH default
   const args = (Ciphers: string) => sshArgs(merge(builtins, { host: 'example.invalid', ssh: { Ciphers } }), '/tmp/trust');
   assert.ok(args('-*-cbc').includes('Ciphers=-*-cbc'));
   assert.ok(!args('').some(arg => arg.startsWith('Ciphers=')));
-  preflight(merge(builtins, { host: 'example.invalid', ssh: { Ciphers: '-*-cbc' } }), '/tmp/trust');
+  execFileSync('ssh', ['-G', ...args('-*-cbc')]);
 });
 test('automatic identity policy constrains selected files and permits agent-only authentication', () => {
   const catalog = { defaults: {}, profiles: [], root: '', settings: defaultSettings };
@@ -97,8 +97,7 @@ test('reserved profile IDs are rejected', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-test-'));
   try {
     writeProfiles(dir, { ['__proto__']: 'host = "example.invalid"' });
-    assert.deepEqual((await loadCatalog(dir)).profiles, []);
-    assert.ok((await loadCatalog(dir)).warnings!.has('profiles/__proto__.toml'));
+    await assert.rejects(loadCatalog(dir), /Invalid profile ID/);
   } finally { rmSync(dir, { recursive: true }); }
 });
 test('literal path tokens cannot redirect trust storage', async () => {
@@ -237,7 +236,6 @@ test('startup converts valid version 2 files independently and logs failures wit
   const untouched = {
     'profiles/bad.yaml': 'auth: {password: {source: literal, value: "private-value"',
     'profiles/invalid.yaml': 'host: example.invalid\nport: bad',
-    'profiles/unknown.yaml': 'future: true',
     'profiles/option.yaml': 'ssh: {LogLevel: invalid}',
     'profiles/conflict.yaml': 'port: 3333',
     'profiles/conflict.toml': 'port = 4444',
@@ -270,10 +268,10 @@ test('startup converts valid version 2 files independently and logs failures wit
   assert.equal(catalog.profiles[3].spec.port, 2222);
   assert.equal(read('profiles/nested.yaml/other.yaml'), 'port: 2222');
   const errors = log.mock.calls.map(call => call.arguments.join(' ')).join('\n');
-  for (const id of ['bad', 'invalid', 'unknown', 'option']) assert.ok(errors.includes(id + '.yaml'));
+  for (const id of ['bad', 'invalid', 'option']) assert.ok(errors.includes(id + '.yaml'));
   assert.doesNotMatch(errors, /private-value|bad\.id|scratch|notes|link|nested|conflict/);
   assert.deepEqual(await loadCatalog(root, { startup: true }), catalog);
-  assert.equal(log.mock.callCount(), 4);
+  assert.equal(log.mock.callCount(), 3);
 });
 
 test('only a version 2 marker starts conversion, and existing TOML takes precedence', async t => {
@@ -324,81 +322,25 @@ test('discovery reads direct .toml profiles and resolves paths against the root'
   });
 });
 
-test('file errors affect only the invalid setting, list item or profile', async t => {
-  const source = `host = "example.invalid"
-port = "invalid"
-tags = ["one", 5, "two", "", "one"]
-[auth]
-password = {source = "literal", value = ["private-value"], extra = true}
-identity_files = ["key", false]
-[ssh]
-Compression = true
-Unknown = "secret"
-[host_keys]
-public_keys = ["ssh-unknown private-key"]
-`;
-  const root = configuration(t, { 'bad.id': '', first: source, second: source, incomplete: 'host = false' },
-    'port = 2222\nauth.method = "auto"\nterminal.font_size = 1');
-  writeFileSync(join(root, 'settings.toml'), 'future = true\nterminalWebgl = false\nterminalFontSize = "huge"');
-  const catalog = await loadCatalog(root);
-  assert.deepEqual(catalog.profiles.map(p => p.id), ['first', 'incomplete', 'second']);
-  assert.equal(catalog.settings.terminalWebgl, false);
-  assert.equal(catalog.settings.terminalFontSize, 13);
-  for (const profile of catalog.profiles.filter(p => p.id !== 'incomplete')) {
-    assert.deepEqual(profile.tags, ['one', 'two']);
-    const spec = resolveSpec(catalog, profile.id, {});
-    assert.equal(spec.port, 2222);
-    assert.equal(spec.auth?.identity_files?.length, 1);
-    assert.deepEqual(spec.auth?.password, { source: 'prompt' });
-    assert.equal(spec.ssh?.Compression, true);
-    assert.ok(sshArgs(spec, 'trust').includes('StrictHostKeyChecking=ask'));
-  }
-  assert.throws(() => resolveSpec(catalog, 'incomplete', {}), /Host is required/);
-  assert.match(catalog.warnings!.get('profiles/first.toml')!, /host_keys.public_keys.0/);
-  assert.match(catalog.warnings!.get('profiles/second.toml')!, /ssh.Unknown/);
-  assert.doesNotMatch([...catalog.warnings!.values()].join(), /private|secret/);
+test('startup loads independent files and reports each rejected file without values', async t => {
+  const root = configuration(t, {
+    broken: 'port = "private"',
+    invalid: 'host_keys.fingerprints = ["bad"]',
+    kept: 'host = "example.invalid"\nunknown = true',
+  }, 'port = 2222');
+  writeFileSync(join(root, 'settings.toml'), 'appearance = "dark"\nterminalFontSize = "large"');
+  const errors: string[] = [];
+  const catalog = await loadCatalog(root, { startup: true, onError: message => errors.push(message) });
+  assert.deepEqual(catalog.settings, defaultSettings);
+  assert.deepEqual(catalog.profiles.map(p => p.id), ['kept']);
+  assert.equal(resolveSpec(catalog, 'kept', {}).port, 2222);
+  assert.equal(errors.length, 3);
+  for (const name of ['settings', 'invalid', 'broken']) assert.ok(errors.some(message => message.includes(name + '.toml')));
+  assert.doesNotMatch(errors.join(), /private|large/);
+  await assert.rejects(loadCatalog(root), /settings\.toml/);
 });
 
-test('discarded pins inherit defaults while explicit empty lists clear them', async t => {
-  const fingerprint = 'SHA256:' + 'A'.repeat(43);
-  const catalog = await loadCatalog(configuration(t, {
-    inherit: 'host_keys.fingerprints = ["bad"]',
-    mixed: `host_keys = {fingerprints = ["bad", "${fingerprint}"], public_keys = ["unknown"]}`,
-    clear: 'host_keys = {fingerprints = [], public_keys = ["unknown"]}',
-  }, `host = "example.invalid"\nhost_keys.fingerprints = ["${fingerprint}"]`));
-  for (const id of ['inherit', 'mixed']) {
-    const spec = resolveSpec(catalog, id, {});
-    assert.deepEqual(spec.host_keys?.fingerprints, [fingerprint]);
-    assert.ok(sshArgs(spec, 'trust').includes('UserKnownHostsFile=none'));
-  }
-  assert.ok(sshArgs(resolveSpec(catalog, 'clear', {}), 'trust').includes('StrictHostKeyChecking=ask'));
-});
-
-test('OpenSSH checks native option values independently of neighboring file errors', async t => {
-  const catalog = await loadCatalog(configuration(t, {
-    test: 'host = "example.invalid"\nssh = {ConnectTimeout = "invalid", ServerAliveCountMax = 3.5, LogLevel = "bogus", Ciphers = "unknown", MACs = "-*-etm@openssh.com"}',
-  }, 'ssh = {ConnectTimeout = 100000, ServerAliveInterval = "1m30s", ServerAliveCountMax = 1001, LogLevel = "DEBUG3"}'));
-  const spec = resolveSpec(catalog, 'test', {});
-  assert.deepEqual(spec.ssh, { ...builtins.ssh, ConnectTimeout: 100000, ServerAliveInterval: '1m30s', ServerAliveCountMax: 1001, LogLevel: 'DEBUG3', MACs: '-*-etm@openssh.com' });
-  for (const key of ['ConnectTimeout', 'ServerAliveCountMax', 'LogLevel', 'Ciphers']) assert.ok(catalog.warnings?.get('profiles/test.toml')?.includes('ssh.' + key));
-  preflight(spec, '/dev/null');
-});
-
-test('the event loop runs between distinct OpenSSH option checks', async t => {
-  let yielded = false;
-  setImmediate(() => { yielded = true; });
-  await loadCatalog(configuration(t, { a: 'ssh.ConnectTimeout = 331', b: 'ssh.ConnectTimeout = 332' }));
-  assert.equal(yielded, true);
-});
-
-test('identical SSH option sets share one client check across profiles and reloads', async t => {
-  const check = t.mock.method(childProcess, 'spawn');
-  const source = 'ssh.ConnectTimeout = 42';
-  const root = configuration(t, { first: source, second: source });
-  await loadCatalog(root);
-  await loadCatalog(root);
-  assert.equal(check.mock.callCount(), 1);
-  writeProfiles(root, { first: source.replace('42', '43') });
-  await loadCatalog(root);
-  assert.equal(check.mock.callCount(), 2);
+test('reading SSH options leaves native option validation to OpenSSH', async t => {
+  const catalog = await loadCatalog(configuration(t, { test: 'ssh.LogLevel = "custom"' }));
+  assert.equal(catalog.profiles[0].spec.ssh?.LogLevel, 'custom');
 });

@@ -9,7 +9,7 @@ import { maxPtyDimension } from '../main/terminal';
 import { Configuration } from '../core/configuration';
 import { Errors, errorMessageLimit } from '../core/errors';
 import { vncDestinationSchema } from '../main/vnc';
-import { defaultSettings, type Capabilities, type Settings, type State, type Event } from '../shared';
+import { type Capabilities, type Settings, type State, type Event } from '../shared';
 import { maxTerminalInputChunk } from '../transport';
 import { profileDraft, profileChangesSchema, profileSaveSchema, prepareProfile, saveProfile, saveSettings, resolveDraft, draftSpec, type Draft } from '../core/profiles';
 
@@ -33,11 +33,10 @@ export async function createBackend(options: BackendOptions) {
   const { config, send, capabilities } = options;
   const handlers = new Map<string, Handler>();
   const handle = (name: string, handler: Handler) => { handlers.set(name, handler); };
-  let initial: Catalog = { settings: { ...defaultSettings }, defaults: {}, profiles: [], root: config };
-  let configError: string | undefined;
-  try {
-    initial = await loadCatalog(config, { startup: true });
-  } catch (error) { configError = String(error); }
+  const failures = new Set<string>();
+  const initial = await loadCatalog(config, { startup: true, onError: message => failures.add(message) });
+  let configError = failures.size ? [...failures].join('\n') : undefined;
+  if (configError) console.error(configError);
   const configuration = new Configuration(initial);
   const publicConfig = ({ root, settings, defaults, profiles }: Catalog) => ({
     file: settingsFile(root), settings, defaults: redactSpec(defaults),
@@ -52,8 +51,7 @@ export async function createBackend(options: BackendOptions) {
   const errors = new Errors(log => send({ type: 'errors', log }));
   const reportError = (source: string, message: string, connectionId?: string, label?: string) => errors.report({ source, message, connectionId, label: connectionId ? label ?? sessions.entries.get(connectionId)?.info.label : 'App' });
   const state = (): State => {
-    const { warnings } = configuration.catalog;
-    errors.sync(configError ?? (warnings?.size ? `Ignored configuration entries: ${[...warnings.values()].join('; ')}` : undefined));
+    errors.sync(configError);
     const desktop = extension?.state();
     const connections = [...sessions.entries.values()];
     return {

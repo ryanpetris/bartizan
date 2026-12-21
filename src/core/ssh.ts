@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { domainToASCII } from 'node:url';
 import type { Spec } from './config';
@@ -54,10 +54,6 @@ export function masterArgs(spec: Spec, knownHosts: string, socksPort: number | '
   const args = sshArgs(spec, knownHosts, socksPort, hostKeyHelper);
   return ['-M', '-N', '-S', socket, '-o', 'ControlPersist=no', ...args];
 }
-export function preflight(spec: Spec, knownHosts: string, hostKeyHelper?: string): void {
-  execFileSync('ssh', ['-G', ...sshArgs(spec, knownHosts, undefined, hostKeyHelper)], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, maxBuffer: 1024 * 1024 });
-}
-
 type Options = NonNullable<Spec['ssh']>;
 const optionChecks = new Map<string, boolean>();
 /** Ask the installed client once for a valid group, isolating individual errors only on failure. */

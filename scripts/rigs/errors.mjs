@@ -7,7 +7,11 @@ import { withDirectory, launch, chooseOption } from './lib/harness.mjs';
 await withDirectory('errors', async (directory, cleanup) => {
   const config = join(directory, 'config.toml');
   await writeFile(config, 'version = [\n');
-  const app = await launch(directory, directory);
+  await mkdir(join(directory, 'profiles'));
+  for (const id of ['bad.id', 'other.id']) await writeFile(join(directory, 'profiles', id + '.toml'), '');
+  await writeFile(join(directory, 'profiles/invalid.toml'), 'port = false');
+  await writeFile(join(directory, 'profiles/kept.toml'), 'host = "example.invalid"');
+  const app = await launch(directory, directory, { continueOnError: true });
   cleanup(app.close);
   const { application, page, api, errors } = app;
   // The error panel draws in the modal overlay, which a reload replaces.
@@ -45,16 +49,12 @@ await withDirectory('errors', async (directory, cleanup) => {
   await expect(page.locator('#error-count')).toHaveText('1');
   await dialogs.keyboard.press('Escape');
   await writeFile(config, 'version = 3\n');
-  await mkdir(join(directory, 'profiles'));
-  for (const id of ['bad.id', 'other.id']) await writeFile(join(directory, 'profiles', id + '.toml'), '');
-  await writeFile(join(directory, 'profiles/kept.toml'), 'host = "example.invalid"\nhost_keys.public_keys = ["ssh-unknown ignored"]\n');
-  await api('reloadConfig');
   await expect(page.locator('.profile-row[data-id="kept"]')).toBeVisible();
   await button().click();
-  await expect(current()).toContainText('profiles/kept.toml: host_keys.public_keys.0');
+  await expect(current()).toContainText('profiles/invalid.toml: Invalid configuration');
   await expect(current()).toContainText('profiles/bad.id.toml');
   await expect(current()).toContainText('profiles/other.id.toml');
-  await clearHistory().click();
+  await expect(clearHistory()).toBeDisabled();
   await dialogs.keyboard.press('Escape');
   await rm(join(directory, 'profiles'), { recursive: true });
   await api('reloadConfig');

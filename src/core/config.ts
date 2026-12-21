@@ -2,7 +2,7 @@ import { lstatSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync }
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { parse, stringify, TomlError, type TomlTable } from 'smol-toml';
+import { parse, stringify, TomlError } from 'smol-toml';
 import { parseDocument } from 'yaml';
 import { z } from 'zod';
 import { builtins, defaultSettings, normalizeHost, profileIdPattern, usernamePattern, type Settings } from '../shared';
@@ -11,19 +11,19 @@ import { writeNew } from './files';
 import { rejectedOptions } from './ssh';
 import { fingerprintPattern, publicKeyFingerprint } from './host-keys';
 
-const text = z.string().max(4096).refine(s => !/[\x00-\x1f\x7f]/.test(s), 'Control characters are not allowed');
+const text = z.string().refine(s => !/[\x00-\x1f\x7f]/.test(s), 'Control characters are not allowed');
 export const secretValue = z.string().refine(s => Buffer.byteLength(s, 'utf8') <= 1023, 'Credential must be at most 1023 UTF-8 bytes').refine(s => !/[\0\r\n]/.test(s), 'Credential must be a single line');
 const name = text.min(1);
 const pathValue = name.refine(s => !s.includes('${') && !s.startsWith('$'), 'Use a literal path');
 export const secretSchema = z.discriminatedUnion('source', [
-  z.strictObject({ source: z.literal('prompt') }),
-  z.strictObject({ source: z.literal('literal'), value: secretValue }),
-  z.strictObject({ source: z.literal('file'), path: pathValue }),
+  z.object({ source: z.literal('prompt') }),
+  z.object({ source: z.literal('literal'), value: secretValue }),
+  z.object({ source: z.literal('file'), path: pathValue }),
 ]);
 const algorithms = z.string().regex(/^[^\0\r\n]*$/, 'Expected a single line');
 const yesNo = z.boolean();
 const duration = z.union([z.int().nonnegative(), name]);
-export const sshSchema = z.strictObject({
+export const sshSchema = z.object({
   ConnectTimeout: duration.optional(), ServerAliveInterval: duration.optional(),
   ServerAliveCountMax: z.int().nonnegative().optional(),
   ForwardAgent: yesNo.optional(), Compression: yesNo.optional(),
@@ -32,7 +32,7 @@ export const sshSchema = z.strictObject({
   KexAlgorithms: algorithms.optional(), Ciphers: algorithms.optional(), MACs: algorithms.optional(),
   HostKeyAlgorithms: algorithms.optional(), PubkeyAcceptedAlgorithms: algorithms.optional(),
 });
-export const specSchema = z.strictObject({
+export const specSchema = z.object({
   label: name.optional(),
   host: name.transform((value, ctx) => {
     const host = normalizeHost(value);
@@ -41,15 +41,15 @@ export const specSchema = z.strictObject({
   }).optional(),
   username: text.regex(usernamePattern, 'Invalid username').optional(),
   port: z.number().int().min(1).max(65535).optional(),
-  auth: z.strictObject({
+  auth: z.object({
     method: z.enum(['auto', 'agent', 'key', 'password', 'keyboard-interactive']).optional(),
     identity_files: z.array(pathValue).optional(),
     agent: pathValue.optional(),
     password: secretSchema.optional(), passphrase: secretSchema.optional(),
   }).optional(),
-  host_keys: z.strictObject({ policy: z.enum(['ask', 'strict', 'accept-new', 'off']).optional(), fingerprints: z.array(z.string().regex(fingerprintPattern, 'Expected a SHA256 host key fingerprint')).optional(), public_keys: z.array(z.string().refine(async value => { try { await publicKeyFingerprint(value); return true; } catch { return false; } }, 'Expected a supported plain OpenSSH public key')).optional() }).optional(),
+  host_keys: z.object({ policy: z.enum(['ask', 'strict', 'accept-new', 'off']).optional(), fingerprints: z.array(z.string().regex(fingerprintPattern, 'Expected a SHA256 host key fingerprint')).optional(), public_keys: z.array(z.string().refine(async value => { try { await publicKeyFingerprint(value); return true; } catch { return false; } }, 'Expected a supported plain OpenSSH public key')).optional() }).optional(),
   remote_sessions: z.boolean().optional(),
-  terminal: z.strictObject({ webgl: z.boolean().optional(), ligatures: z.boolean().optional(), font: fontSchema.optional(), font_size: fontSizeSchema.optional(), scrollback: z.number().int().min(0).max(100000).optional() }).optional(),
+  terminal: z.object({ webgl: z.boolean().optional(), ligatures: z.boolean().optional(), font: fontSchema.optional(), font_size: fontSizeSchema.optional(), scrollback: z.number().int().min(0).max(100000).optional() }).optional(),
   ssh: sshSchema.optional(),
 });
 export type Spec = z.infer<typeof specSchema>;
@@ -58,7 +58,7 @@ export type PublicSecret = Exclude<Secret, { source: 'literal' }> | { source: 'l
 export type PublicSpec = Omit<Spec, 'auth'> & { auth?: Omit<NonNullable<Spec['auth']>, 'password' | 'passphrase'> & { password?: PublicSecret; passphrase?: PublicSecret } };
 export type Profile = { id: string; tags: string[]; spec: Spec };
 export type PublicProfile = Omit<Profile, 'spec'> & { spec: PublicSpec };
-export type Catalog = { settings: Settings; defaults: Spec; profiles: Profile[]; root: string; warnings?: Map<string, string> };
+export type Catalog = { settings: Settings; savedSettings?: Partial<Settings>; defaults: Spec; profiles: Profile[]; root: string };
 export const tagsSchema = z.array(text.refine(value => !/[\u0080-\u009f]/.test(value), 'Control characters are not allowed').transform(value => value.trim()).pipe(z.string().min(1))).transform(values => {
   const seen = new Set<string>();
   return values.filter(value => {
@@ -70,7 +70,7 @@ export const tagsSchema = z.array(text.refine(value => !/[\u0080-\u009f]/.test(v
 });
 export const profileIdSchema = name.regex(profileIdPattern, 'Invalid profile ID');
 export const profileSchema = specSchema.extend({ tags: tagsSchema.optional() });
-export const settingsFileSchema = settingsSchema.partial();
+export const settingsFileSchema = z.object(settingsSchema.shape).partial();
 const configFile = (root: string) => join(root, 'config.toml');
 const marker = 'version = 3\n';
 export const settingsFile = (root: string) => join(root, 'settings.toml');
@@ -114,70 +114,7 @@ export function parseConfiguration(file: string, source = readConfiguration(file
   }
 }
 
-/** Only the file loader can discard invalid settings. Editors validate their changes against the strict schemas. */
-async function readValues<T>(file: string, input: TomlTable, schema: z.ZodType<T>, ignored: Set<string>): Promise<T> {
-  const result = await schema.safeParseAsync(input);
-  if (!result.success) {
-    const lists = new Map<string, { path: PropertyKey[]; indices: Set<number> }>();
-    const parent = (path: PropertyKey[]) => {
-      let node: Record<PropertyKey, any> = input;
-      for (const part of path.slice(0, -1)) node = node[part];
-      return node;
-    };
-    // Remove unknown fields before discarding a credential that contains them.
-    for (const issue of [...result.error.issues].reverse()) {
-      const path = [...issue.path];
-      if (issue.code === 'unrecognized_keys') {
-        for (const key of issue.keys) {
-          const field = [...path, key];
-          delete parent(field)[key];
-          ignored.add(field.join('.'));
-        }
-        continue;
-      }
-      if (!path.length) throw new Error(`${file}: Invalid configuration`);
-      // A credential inherits as a unit when its source, path, or value is invalid.
-      if (path.at(-3) === 'auth' && (path.at(-2) === 'password' || path.at(-2) === 'passphrase')) path.pop();
-      ignored.add(path.join('.'));
-      const last = path.at(-1)!;
-      if (typeof last === 'number') {
-        path.pop();
-        const name = path.join('.');
-        if (!lists.has(name)) lists.set(name, { path, indices: new Set() });
-        lists.get(name)!.indices.add(last);
-      } else delete parent(path)[last];
-    }
-    for (const { path, indices } of lists.values()) {
-      const node = parent(path), key = path.at(-1)!;
-      const valid = node[key].filter((_: unknown, i: number) => !indices.has(i));
-      // An explicit empty list clears inherited values. An entirely invalid list inherits them.
-      if (valid.length) node[key] = valid;
-      else delete node[key];
-    }
-  }
-  return result.success ? result.data : schema.parseAsync(input);
-}
-
-function recordWarnings(warnings: Map<string, string>, file: string, ignored: Set<string>) {
-  if (ignored.size) warnings.set(file, file + ': ' + [...ignored].join(', '));
-  else warnings.delete(file);
-}
-
-export function readSettings(file: string, input: TomlTable, ignored = new Set<string>()) {
-  return readValues(file, input, settingsFileSchema, ignored);
-}
-
-export async function readSpec<T extends Spec>(file: string, input: TomlTable, schema: z.ZodType<T>, ignored = new Set<string>()) {
-  const spec = await readValues(file, input, schema, ignored);
-  if (spec.ssh) for (const key of await rejectedOptions(spec.ssh)) {
-    ignored.add('ssh.' + key);
-    delete spec.ssh[key];
-  }
-  return spec;
-}
-
-export function catalogProfile(root: string, id: string, raw: z.infer<typeof profileSchema>, warnings: Map<string, string>, ignored: Set<string>): Profile {
-  recordWarnings(warnings, 'profiles/' + id + '.toml', ignored);
+export function catalogProfile(root: string, id: string, raw: z.infer<typeof profileSchema>): Profile {
   const { tags = [], ...spec } = raw;
   return { id, tags, spec: locate(spec, root) };
 }
@@ -189,55 +126,55 @@ export function requireVersion(root: string) {
     throw new Error(`${file}: Invalid configuration or unsupported version`);
 }
 
-function profileEntries(directory: string, initializing: boolean) {
+type Report = (message: string) => void;
+async function loadFile<T>(file: string, schema: z.ZodType<T>, report: Report) {
+  try {
+    if (lstatSync(file, { throwIfNoEntry: false })) return await schema.parseAsync(parseConfiguration(file));
+  } catch (error) {
+    report(error instanceof z.ZodError ? file + ': Invalid configuration' : (error as Error).message);
+  }
+}
+export function loadSettings(root: string, report: Report) {
+  return loadFile(settingsFile(root), settingsFileSchema, report);
+}
+
+function profileEntries(directory: string, report: Report) {
   try {
     if (!lstatSync(directory, { throwIfNoEntry: false })) return [];
     return readdirSync(directory, { withFileTypes: true });
   } catch (error) {
-    if (!initializing) throw error;
-    console.error(`Cannot read ${directory}: ${(error as NodeJS.ErrnoException).code}`);
+    report((error as Error).message);
     return [];
   }
 }
 
-export async function loadCatalog(root: string, { startup = false } = {}): Promise<Catalog> {
+export async function loadCatalog(root: string, { startup = false, onError = console.error }: { startup?: boolean; onError?: Report } = {}): Promise<Catalog> {
   root = resolve(root);
-  const initializing = startup && !lstatSync(configFile(root), { throwIfNoEntry: false });
-  if (initializing) await initializeConfiguration(root);
-  requireVersion(root);
+  const report = (message: string) => {
+    if (!startup) throw new Error(message);
+    onError(message);
+  };
+  try {
+    if (startup && !lstatSync(configFile(root), { throwIfNoEntry: false })) await initializeConfiguration(root, report);
+    requireVersion(root);
+  } catch (error) { report((error as Error).message); }
 
-  const warnings = new Map<string, string>();
-  const file = settingsFile(root);
-  const settings = { ...defaultSettings };
-  if (lstatSync(file, { throwIfNoEntry: false })) {
-    const ignored = new Set<string>();
-    Object.assign(settings, await readSettings(file, parseConfiguration(file), ignored));
-    recordWarnings(warnings, 'settings.toml', ignored);
-  }
-  const defaultsFile = join(root, 'defaults.toml');
-  let defaults: Spec = {};
-  if (lstatSync(defaultsFile, { throwIfNoEntry: false })) {
-    const ignored = new Set<string>();
-    defaults = locate(await readSpec(defaultsFile, parseConfiguration(defaultsFile), specSchema, ignored), root);
-    recordWarnings(warnings, 'defaults.toml', ignored);
-  }
+  const savedSettings = await loadSettings(root, report) ?? {};
+  const defaults = await loadFile(join(root, 'defaults.toml'), specSchema, report) ?? {};
   const profiles: Profile[] = [];
-  for (const entry of profileEntries(join(root, 'profiles'), initializing)) {
-    const { name } = entry;
-    if (entry.isDirectory() || !name.endsWith('.toml')) continue;
-    const id = name.slice(0, -5);
-    const path = 'profiles/' + name;
+  for (const entry of profileEntries(join(root, 'profiles'), report)) {
+    if (entry.isDirectory() || !entry.name.endsWith('.toml')) continue;
+    const id = entry.name.slice(0, -5);
+    const file = profileFile(root, id);
     if (!profileIdSchema.safeParse(id).success) {
-      warnings.set(path, path + ': invalid profile ID');
+      report(file + ': Invalid profile ID');
       continue;
     }
-    const file = profileFile(root, id);
-    const ignored = new Set<string>();
-    const raw = await readSpec(file, parseConfiguration(file), profileSchema, ignored);
-    profiles.push(catalogProfile(root, id, raw, warnings, ignored));
+    const raw = await loadFile(file, profileSchema, report);
+    if (raw) profiles.push(catalogProfile(root, id, raw));
   }
   profiles.sort((a, b) => a.id.localeCompare(b.id));
-  return { settings, defaults, profiles, root, warnings };
+  return { settings: { ...defaultSettings, ...savedSettings }, savedSettings, defaults: locate(defaults, root), profiles, root };
 }
 /** Live controls still follow defaults when their profile is missing or incomplete. */
 export function connectionSettings(catalog: Catalog, profileId: string | undefined, patch: Spec): Spec {
@@ -304,52 +241,52 @@ function readYaml(file: string) {
   return document.contents === null ? {} : document.toJS();
 }
 
-function conversionError(file: string, error: unknown) {
+function conversionError(file: string, error: unknown, report: Report) {
   // YAML parser messages can include literal credentials.
-  console.error(`Cannot convert ${file}: ${(error as NodeJS.ErrnoException).code ?? 'invalid YAML'}`);
+  report(`Cannot convert ${file}: ${(error as NodeJS.ErrnoException).code ?? 'invalid YAML'}`);
 }
 
-function isVersion2(file: string) {
+function isVersion2(file: string, report: Report) {
   try {
     if (!lstatSync(file, { throwIfNoEntry: false })) return false;
     if (z.strictObject({ version: z.literal(2) }).safeParse(readYaml(file)).success) return true;
-    console.error(`Cannot convert ${file}: invalid configuration or unsupported version`);
-  } catch (error) { conversionError(file, error); }
+    report(`Cannot convert ${file}: invalid configuration or unsupported version`);
+  } catch (error) { conversionError(file, error, report); }
   return false;
 }
 
-async function convertFile(file: string, schema: typeof settingsFileSchema | typeof specSchema | typeof profileSchema) {
+async function convertFile(file: string, schema: typeof settingsFileSchema | typeof specSchema | typeof profileSchema, report: Report) {
   try {
     const target = file.slice(0, -5) + '.toml';
     if (!lstatSync(file, { throwIfNoEntry: false }) || lstatSync(target, { throwIfNoEntry: false })) return;
     const result = await schema.safeParseAsync(readYaml(file));
     if (!result.success) {
-      console.error(`Cannot convert ${file}: invalid configuration`);
+      report(`Cannot convert ${file}: invalid configuration`);
       return;
     }
     if ('ssh' in result.data && result.data.ssh && (await rejectedOptions(result.data.ssh)).length) {
-      console.error(`Cannot convert ${file}: invalid OpenSSH options`);
+      report(`Cannot convert ${file}: invalid OpenSSH options`);
       return;
     }
     writeNew(target, stringify(result.data));
     unlinkSync(file);
-  } catch (error) { conversionError(file, error); }
+  } catch (error) { conversionError(file, error, report); }
 }
 
-async function initializeConfiguration(root: string) {
+async function initializeConfiguration(root: string, report: Report) {
   const config = join(root, 'config.yaml');
-  if (!isVersion2(config)) return ensureConfiguration(root);
+  if (!isVersion2(config, report)) return ensureConfiguration(root);
 
-  await convertFile(join(root, 'settings.yaml'), settingsFileSchema);
-  await convertFile(join(root, 'defaults.yaml'), specSchema);
+  await convertFile(join(root, 'settings.yaml'), settingsFileSchema, report);
+  await convertFile(join(root, 'defaults.yaml'), specSchema, report);
   const directory = join(root, 'profiles');
-  for (const entry of profileEntries(directory, true)) {
+  for (const entry of profileEntries(directory, report)) {
     const { name } = entry;
     if (!entry.isDirectory() && name.endsWith('.yaml') && profileIdSchema.safeParse(name.slice(0, -5)).success)
-      await convertFile(join(directory, name), profileSchema);
+      await convertFile(join(directory, name), profileSchema, report);
   }
   try {
     writeNew(configFile(root), marker);
     unlinkSync(config);
-  } catch (error) { conversionError(config, error); }
+  } catch (error) { conversionError(config, error, report); }
 }

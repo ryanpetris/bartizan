@@ -2,7 +2,8 @@ import { accessSync, constants, lstatSync, mkdirSync, realpathSync } from 'node:
 import { dirname, join } from 'node:path';
 import { stringify } from 'smol-toml';
 import { z } from 'zod';
-import { merge, requireVersion, settingsFileSchema, settingsFile, profileFile, readSettings, readSpec, catalogProfile, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolveSpec, specSchema, tagsSchema, type Catalog, type Spec } from './config';
+import { merge, requireVersion, loadSettings, settingsFile, profileFile, catalogProfile, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolveSpec, specSchema, tagsSchema, type Catalog, type Spec } from './config';
+import { settingsSchema } from './settings';
 import { rejectedOptions } from './ssh';
 import { writeAtomic, writeNew } from './files';
 import { settings } from '../profile-fields';
@@ -30,7 +31,7 @@ export async function profileDraft({ root, profiles }: Catalog, id?: string): Pr
   const saved = snapshot(profileFile(root, id));
   if (saved.source === undefined) throw new Error('Profile no longer exists');
   const document = parseConfiguration(saved.file, saved.source);
-  const profile = await readSpec(saved.file, document, profileSchema);
+  const profile = await profileSchema.parseAsync(document);
   return { root, id, ...saved, profile };
 }
 
@@ -59,9 +60,8 @@ export async function prepareProfile(catalog: Catalog, draft: Draft, changes: Ch
   if (draft.id && target !== draft.id) throw new Error('Profile ID cannot be changed');
   const file = profileFile(catalog.root, target);
   if (!draft.id && (catalog.profiles.some(profile => profile.id === target) || lstatSync(file, { throwIfNoEntry: false }))) throw new Error('Profile ID already exists');
-  const raw = applyChanges(draft, changes);
-  const warnings = new Map(catalog.warnings);
-  const updated = (id: string) => catalogProfile(catalog.root, id, raw, warnings, new Set());
+  const raw = await profileSchema.parseAsync(applyChanges(draft, changes));
+  const updated = (id: string) => catalogProfile(catalog.root, id, raw);
   const profiles = draft.id ? catalog.profiles.map(profile => {
     if (profile.id === target) return updated(target);
     // Another profile can be a symlink to the same file.
@@ -70,26 +70,25 @@ export async function prepareProfile(catalog: Catalog, draft: Draft, changes: Ch
     catch { return profile; }
     return path === draft.target ? updated(profile.id) : profile;
   }) : [...catalog.profiles, updated(target)];
-  return { file, id: target, source: stringify(raw), catalog: { ...catalog, profiles, warnings }, profile: raw };
+  return { file, id: target, source: stringify(raw), catalog: { ...catalog, profiles }, profile: raw };
 }
 
-/** Refuses a changed source or target before saving. */
-function saveDocument(root: string, draft: Snapshot, source: string) {
-  requireVersion(root);
-  const current = snapshot(draft.file);
-  if (current.source !== draft.source || current.target !== draft.target) throw new Error('Configuration changed on disk; reopen the profile');
-  if (current.target) {
-    accessSync(current.target, constants.W_OK);
-    writeAtomic(current.target, source);
+function saveDocument(file: string, source: string, target?: string) {
+  if (target) {
+    accessSync(target, constants.W_OK);
+    writeAtomic(target, source);
   } else {
-    mkdirSync(dirname(draft.file), { recursive: true, mode: 0o700 });
-    writeNew(draft.file, source);
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    writeNew(file, source);
   }
 }
 
 export function saveProfile(draft: Draft, prepared: Awaited<ReturnType<typeof prepareProfile>>) {
   const { file, source, id, profile } = prepared;
-  saveDocument(draft.root, { ...draft, file }, source);
+  requireVersion(draft.root);
+  const current = snapshot(file);
+  if (current.source !== draft.source || current.target !== draft.target) throw new Error('Configuration changed on disk; reopen the profile');
+  saveDocument(file, source, current.target);
   Object.assign(draft, { file, source, id, profile, target: realpathSync.native(file) });
 }
 
@@ -104,11 +103,11 @@ export function resolveDraft(catalog: Catalog, draft: Draft, changes: Changes): 
 }
 
 export async function saveSettings(catalog: Catalog, patch: Partial<Settings>): Promise<Catalog> {
-  const draft = snapshot(settingsFile(catalog.root));
-  const current = await readSettings(draft.file, parseConfiguration(draft.file, draft.source ?? ''));
-  const settings = { ...current, ...settingsFileSchema.parse(patch) };
-  saveDocument(catalog.root, draft, stringify(settings));
-  const warnings = new Map(catalog.warnings);
-  warnings.delete('settings.toml');
-  return { ...catalog, settings: { ...defaultSettings, ...settings }, warnings };
+  requireVersion(catalog.root);
+  const file = settingsFile(catalog.root);
+  const target = lstatSync(file, { throwIfNoEntry: false }) ? realpathSync.native(file) : undefined;
+  const current = target ? await loadSettings(catalog.root, console.error) ?? catalog.savedSettings : {};
+  const savedSettings = { ...current, ...settingsSchema.partial().parse(patch) };
+  saveDocument(file, stringify(savedSettings), target);
+  return { ...catalog, savedSettings, settings: { ...defaultSettings, ...savedSettings } };
 }

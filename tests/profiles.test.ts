@@ -1,8 +1,7 @@
 import { writeProfiles } from './config-fixture';
-import childProcess from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, chmodSync, statSync, symlinkSync, lstatSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync, chmodSync, statSync, symlinkSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse, stringify } from 'smol-toml';
@@ -124,36 +123,23 @@ test('open drafts stay independent of settings and other profile saves', async t
   assert.equal(two.catalog.settings.appearance, 'dark');
 });
 
-test('profile saves write validated fields and clear only that file\'s warnings', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'bartizan-profile-'));
-  try {
-    const file = join(dir, 'profiles/edit.toml');
-    const profile = { host: 'example.invalid', auth: { password: { source: 'unknown', value: 'private' } },
-      host_keys: { public_keys: ['ssh-unknown ignored'] }, tags: [true, 'kept'], extra: 'untouched' };
-    writeProfiles(dir, { edit: stringify(profile), broken: 'port = false' });
-    const catalog = await loadCatalog(dir), draft = await profileDraft(catalog, 'edit');
-    assert.doesNotMatch(JSON.stringify(draft.profile), /ignored|private|untouched/);
-    assert.deepEqual(draft.profile?.tags, ['kept']);
-    assert.equal(resolveDraft(catalog, draft, changes).host, profile.host);
-    const prepared = await prepareProfile(catalog, draft, { ...changes, values: { port: 2222 } });
+test('converted, edited, and new profiles serialize in the same order', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'bartizan-profile-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  writeFileSync(join(root, 'config.yaml'), 'version: 2\n');
+  mkdirSync(join(root, 'profiles'));
+  writeFileSync(join(root, 'profiles/source.yaml'), 'tags: [ops]\nport: 2222\nhost: example.invalid\nlabel: Test\n');
+  writeFileSync(join(root, 'profiles/edit.toml'), 'tags = ["ops"]\nhost = "example.invalid"\nextra = 1\n');
+  const catalog = await loadCatalog(root, { startup: true });
+  const expected = readFileSync(join(root, 'profiles/source.toml'), 'utf8');
+  const values = { port: 2222, label: 'Test', host: 'example.invalid' };
+  for (const id of ['edit', undefined]) {
+    const draft = await profileDraft(catalog, id);
+    const prepared = await prepareProfile(catalog, draft, { ...changes, tags: ['ops'], values }, id ?? 'new');
     saveProfile(draft, prepared);
-    assert.deepEqual(structuredClone(parse(readFileSync(file, 'utf8'))), { host: profile.host, auth: {}, host_keys: {}, tags: ['kept'], port: 2222 });
-    assert.deepEqual([...prepared.catalog.warnings.keys()], ['profiles/broken.toml']);
-    assert.deepEqual(prepared.catalog, await loadCatalog(dir));
-  } finally { rmSync(dir, { recursive: true }); }
-});
-
-test('opening a draft checks only its own OpenSSH options from disk', async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'bartizan-profile-'));
-  try {
-    writeProfiles(dir, { edit: '' });
-    const catalog = await loadCatalog(dir);
-    writeProfiles(dir, { edit: 'ssh.LogLevel = "invalid"', other: 'ssh.ConnectTimeout = 377' });
-    const check = t.mock.method(childProcess, 'spawn');
-    const draft = await profileDraft(catalog, 'edit');
-    assert.deepEqual(draft.profile?.ssh, {});
-    assert.equal(check.mock.callCount(), 1);
-  } finally { rmSync(dir, { recursive: true }); }
+    assert.equal(readFileSync(prepared.file, 'utf8'), expected);
+  }
+  assert.match(expected, /^label = "Test"\nhost = "example.invalid"\nport = 2222\ntags = /);
 });
 
 test('comments alone leave empty defaults and an editable incomplete profile', async t => {
@@ -161,7 +147,6 @@ test('comments alone leave empty defaults and an editable incomplete profile', a
   t.after(() => rmSync(root, { recursive: true }));
   writeProfiles(root, { example: '# template\n' }, '# port = 2222\n');
   const catalog = await loadCatalog(root);
-  assert.equal(catalog.warnings?.size, 0);
   assert.deepEqual(catalog.defaults, {});
   const draft = await profileDraft(catalog, 'example');
   assert.deepEqual(draft.profile, {});

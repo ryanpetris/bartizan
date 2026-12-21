@@ -161,25 +161,13 @@ onRender(() => {
 });
 
 export function describeError(error: unknown): { message: string; fields: Record<string, string> } {
+  if (error && typeof error === 'object' && 'fields' in error)
+    return error as { message: string; fields: Record<string, string> };
   let message = error instanceof Error ? error.message : String(error);
   message = message.replace(/^Error invoking remote method '[^']+': /, '').replace(/^(Error|TypeError): /, '');
-  const fields: Record<string, string> = {};
-  if (message.trimStart().startsWith('[')) {
-    try {
-      const issues = JSON.parse(message) as { path?: (string | number)[]; message?: string }[];
-      for (const issue of issues)
-        fields[(issue.path ?? []).filter((part) => typeof part === 'string').join('.')] ??=
-          issue.message ?? 'Invalid value';
-      message = Object.entries(fields)
-        .map(([path, text]) => (path ? `${path}: ${text}` : text))
-        .join('\n');
-    } catch {
-      /* not an issue list */
-    }
-  }
   const lines = message.split('\n');
   if (lines[0].startsWith('Command failed:') && lines.length > 1) message = lines.slice(1).join('\n').trim();
-  return { message, fields };
+  return { message, fields: {} };
 }
 
 /** Reports an action's failures under the connection, and its label, as they are when the action starts. */

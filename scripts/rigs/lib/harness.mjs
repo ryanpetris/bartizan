@@ -168,13 +168,16 @@ export async function writeConfig(directory, profiles, settings = {}, defaults) 
  * Launches the application, with a configuration directory when one is given. State events are recorded in the main process
  * after a reload, so `state()` returns the latest state the renderer received. `errors` collects uncaught page errors.
  */
-export async function launch(directory, config, { args = [], env = {}, colorScheme = null, beforeReload } = {}) {
+export async function launch(directory, config, { args = [], env = {}, colorScheme = null, continueOnError = false, beforeReload } = {}) {
   const executable = process.env.BARTIZAN_EXECUTABLE;
   const application = await _electron.launch({
     chromiumSandbox: true, colorScheme, executablePath: executable,
     args: [...(executable ? [] : ['.']), ...graphicsArgs, ...(config ? ['--config', config] : []), ...args],
     env: { ...process.env, BARTIZAN_DATA_DIR: join(directory, 'state'), XDG_CACHE_HOME: join(directory, 'cache'), XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || directory, ...env },
   });
+  if (continueOnError) {
+    execFileSync('xdotool', ['search', '--sync', '--onlyvisible', '--name', '^Configuration failed to load$', 'windowfocus', 'key', 'Right', 'Return'], { timeout: 10000 });
+  }
   const page = await application.firstWindow();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
