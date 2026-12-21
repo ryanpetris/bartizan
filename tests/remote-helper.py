@@ -71,12 +71,8 @@ def run():
                         if (kind is None or result["type"] == kind) and predicate(result):
                             return result
                 raise AssertionError("No matching message: " + str(kind))
-            def listed(m):
-                return [m["session"]] if "session" in m else m.get("sessions", [])
-
             def removed(session):
-                message(predicate=lambda m: m.get("key") == session["key"] or
-                        m["type"] == "sessions.snapshot" and session["source"] in m["sources"]
+                message("sessions.snapshot", lambda m: session["source"] in m["sources"]
                         and all(s["key"] != session["key"] for s in m["sessions"]))
 
             first = message()
@@ -91,11 +87,11 @@ def run():
             child.stdin.write(b'{"type":"sessions.configure","enabled":true}\n'); child.stdin.flush()
             assert message("sessions.snapshot")["sessions"]
             tmux("new-window", "-d", "-t", "$0", "sleep 300")
-            changed = message(predicate=lambda m: any(s["source"] == found["source"] and s["detail"].startswith("2 windows") for s in listed(m)))
-            updated = list(listed(changed))
+            changed = message('sessions.snapshot', lambda m: any(s["source"] == found["source"] and s["detail"].startswith("2 windows") for s in m["sessions"]))
+            updated = list(changed["sessions"])
             while changed.get("more"):
                 changed = message()
-                updated.extend(listed(changed))
+                updated.extend(changed["sessions"])
             assert len({s["key"] for s in updated if s["source"] == found["source"] and s["detail"].startswith("2 windows")}) == 101
             for i in range(50):
                 tmux("kill-session", "-t", "=group-" + str(i))
@@ -110,8 +106,8 @@ def run():
             subprocess.run(second + ["kill-server"], check=True)
             removed(other)
             tmux("rename-session", "-t", "$0", "renamed")
-            message(predicate=lambda m: any(s["key"] == found["key"] and s["label"] == "renamed"
-                                            for s in listed(m)))
+            message('sessions.snapshot', lambda m: any(s["key"] == found["key"] and s["label"] == "renamed"
+                                            for s in m["sessions"]))
             tmux("kill-server")
             removed(found)
             child.stdin.write(b'{"type":"sessions.refresh"}\n'); child.stdin.flush()

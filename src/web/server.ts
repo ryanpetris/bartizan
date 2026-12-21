@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import serveStatic from 'serve-static';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createBackend } from '../backend/app';
-import { dispatch, maxRequestBytes } from '../transport';
+import { dispatch, type Message } from '../transport';
 import { bindAddress, confirmRemote, serverOptions, isLoopback } from './options';
 
 export async function serve(args: string[], dataDirectory?: string) {
@@ -25,13 +25,14 @@ export async function serve(args: string[], dataDirectory?: string) {
       if (file.startsWith(notices)) response.setHeader('Content-Type', 'text/plain; charset=UTF-8');
     },
   });
-  const clients = new WebSocketServer({ noServer: true, maxPayload: maxRequestBytes, perMessageDeflate: false });
+  const clients = new WebSocketServer({ noServer: true, perMessageDeflate: false });
   const owners = new WeakMap<WebSocket, string>();
   const limit = 8 * 1024 * 1024;
   // A client far behind, on output still to be sent or output it has yet to process, reconnects to the live output.
-  const send = (socket: WebSocket, message: unknown) => {
+  const send = (socket: WebSocket, message: Message) => {
     if (socket.readyState !== WebSocket.OPEN) return;
-    if (socket.bufferedAmount > limit || backend.behind(owners.get(socket)!, limit)) { socket.close(1013, 'Client is too slow'); return; }
+    const event = 'event' in message ? message.event : undefined;
+    if (socket.bufferedAmount > limit || (event?.type === 'data' && backend.behind(owners.get(socket)!, event.id, limit))) { socket.close(1013, 'Client is too slow'); return; }
     socket.send(JSON.stringify(message));
   };
   const backend = await createBackend({

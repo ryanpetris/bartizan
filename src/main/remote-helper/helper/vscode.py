@@ -41,8 +41,6 @@ class VSCode:
         text = "\n".join(lines).strip()
         if not text:
             raise ValueError("Visual Studio Code did not provide its license notice")
-        if len(text.encode("utf-16-le")) // 2 > 32768:
-            raise ValueError("Visual Studio Code notice is too large")
         digest = hashlib.sha256(text.encode()).hexdigest()
         consent_file = self.data / "consent" / (digest + ".json")
         if read_json(consent_file) != {"accepted": True}:

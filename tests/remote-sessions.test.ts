@@ -23,7 +23,7 @@ test('helper messages validate reconciliation boundaries and preserve literal co
   if (parsed?.type !== 'sessions.snapshot') return;
   assert.equal(parsed.sessions[0].label, 'work  end');
   assert.equal(parsed.sessions[0].commands.resume, value.commands.resume);
-  for (const invalid of [snapshot([], [value]), snapshot(['one'], [value, value]), { type: 'sessions.upsert', source: 'other', session: value }, snapshot(['one'], [{ ...value, commands: { resume: 'null\0byte' } }])]) {
+  for (const invalid of [snapshot([], [value]), snapshot(['one'], [value, value]), snapshot(['one'], [{ ...value, commands: { resume: 'null\0byte' } }])]) {
     assert.throws(() => helperMessageReader()(JSON.stringify(invalid)));
   }
 });
@@ -76,7 +76,7 @@ test('snapshots remove only confirmed sources and keep errors separate from inco
     entry.receiveHelperMessage(snapshot(['one'], [], [{ source: 'two', message: 'timeout' }]));
     assert.deepEqual(entry.info.remoteSessions!.sessions.map(s => s.key), ['b']);
     const incoming = session('b', 'two');
-    entry.receiveHelperMessage({ type: 'sessions.upsert', source: 'two', session: incoming });
+    entry.receiveHelperMessage(snapshot(['two'], [incoming]));
     assert.equal(entry.info.remoteSessions!.sessions[0].error, 'attach failed');
     assert.equal(incoming.error, undefined);
     entry.receiveHelperMessage(snapshot([], [], [{ message: 'Directory unavailable' }]));
@@ -104,9 +104,7 @@ test('fresh records and retained failed sources coexist across large inventories
     entry.receiveHelperMessage(snapshot(['fresh'], [session('new', 'fresh')], [{ source: 'failed', message: 'timeout' }]));
     assert.equal(entry.info.remoteSessions!.sessions.length, 102);
     assert.ok(entry.info.remoteSessions!.sessions.some(s => s.key === 'new'));
-    entry.receiveHelperMessage({ type: 'sessions.upsert', source: 'fresh', session: session('newer', 'fresh') });
-    assert.equal(entry.remoteSessions.size, 103);
-    entry.receiveHelperMessage({ type: 'sessions.remove', source: 'fresh', key: 'new' });
+    entry.receiveHelperMessage(snapshot(['fresh'], [session('newer', 'fresh')], [{ source: 'failed', message: 'timeout' }]));
     assert.equal(entry.remoteSessions.size, 102);
     assert.ok(entry.remoteSessions.has('0'));
     assert.ok(entry.remoteSessions.has('newer'));

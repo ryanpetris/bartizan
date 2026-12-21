@@ -10,7 +10,6 @@ import { Configuration } from '../core/configuration';
 import { Errors, errorMessageLimit } from '../core/errors';
 import { vncDestinationSchema } from '../main/vnc';
 import { type Capabilities, type Settings, type State, type Event } from '../shared';
-import { maxTerminalInputChunk } from '../transport';
 import { profileDraft, profileChangesSchema, profileSaveSchema, prepareProfile, saveProfile, saveSettings, resolveDraft, draftSpec, type Draft } from '../core/profiles';
 
 export type Handler = (...args: any[]) => unknown;
@@ -199,7 +198,7 @@ export async function createBackend(options: BackendOptions) {
   });
   handle('capabilities', () => capabilities);
   handle('input', (id, data, attempt) => {
-    if (typeof id !== 'string' || typeof data !== 'string' || data.length > maxTerminalInputChunk || attempt !== undefined && typeof attempt !== 'string') throw new Error('Invalid terminal input');
+    if (typeof id !== 'string' || typeof data !== 'string' || attempt !== undefined && typeof attempt !== 'string') throw new Error('Invalid terminal input');
     const terminal = sessions.terminals.get(id);
     if (!terminal) throw new Error('Terminal session is closed');
     return terminal.input(data, attempt);
@@ -231,8 +230,7 @@ export async function createBackend(options: BackendOptions) {
     },
     /** Starts counting a client's unacknowledged terminal output from zero, and pacing terminals to it. */
     attach(owner: string) { sessions.attach(owner); },
-    /** Whether a client has fallen more than `limit` behind on some terminal's output. */
-    behind: (owner: string, limit: number) => sessions.behind(owner, limit),
+    behind: (owner: string, id: string, limit: number) => sessions.behind(owner, id, limit),
     /** Stops counting a client's terminal output and pacing terminals to it. */
     detach(owner: string) { sessions.detach(owner); },
     release(owner: string) { drafts.delete(owner); },

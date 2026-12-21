@@ -175,11 +175,11 @@ await withDirectory('links', async (directory, cleanup) => {
   await expect.poll(app.menu.open).toBe(false);
   console.log('With remote mouse reporting on, right clicks on plain and OSC 8 links open the link menu and Shift+right clicks elsewhere the terminal menu, without reaching the remote side; Shift+F10 offers every link on screen, each in a submenu the keys and the pointer open.');
 
-  await show(`\x1b[?1000l\x1b[?1006l\x1b]8;;https://user:secret@example.invalid/\x07credentials link\x1b]8;;\x07\r\n\x1b]8;;javascript:alert(1)\x07script link\x1b]8;;\x07\r\n\x1b]8;;https://example.invalid/${'x'.repeat(8200)}\x07long link\x1b]8;;\x07\r\nftp://example.invalid/file`);
-  for (const [row, link] of [[0, true], [1, false], [2, true], [3, false]]) await menu(rightClick(row, link), terminalMenu);
+  await show(`\x1b[?1000l\x1b[?1006l\x1b]8;;https://user:secret@example.invalid/\x07credentials link\x1b]8;;\x07\r\n\x1b]8;;javascript:alert(1)\x07script link\x1b]8;;\x07\r\nftp://example.invalid/file`);
+  for (const [row, link] of [[0, true], [1, false], [2, false]]) await menu(rightClick(row, link), terminalMenu);
   await menu(shiftF10, single);
   await copied(osc);
-  console.log('Links with credentials, other schemes or excessive length offer no link menu, and Shift+F10 falls back to recent valid hyperlinks.');
+  console.log('Links with credentials or other schemes offer no link menu, and Shift+F10 falls back to recent valid hyperlinks.');
 
   const wrapped = origin + '/' + 'x'.repeat(220);
   await show(wrapped + '\r\nhttps://[2001:0db8::1]/');
@@ -194,6 +194,11 @@ await withDirectory('links', async (directory, cleanup) => {
   await application.evaluate(({ clipboard }) => clipboard.writeText(''));
   await popup.keyboard.press('Enter');
   await expect.poll(clipboard).toBe(wrapped);
+
+  const longLink = origin + '/' + 'x'.repeat(8200);
+  await show('\x1b]8;;' + longLink + '\x07long link\x1b]8;;\x07');
+  await menu(rightClick(0), single);
+  await copied(longLink);
 
   await show('\x1b[?2004hPASTE-SCREEN');
   const inputCount = () => application.evaluate(() => globalThis.rigInputs.length);

@@ -125,8 +125,8 @@ test('output pauses while every client is behind and resumes once one catches up
   assert.deepEqual(calls, ['pause', 'resume', 'pause']);
   sessions.detach('b');
   assert.deepEqual(calls, ['pause', 'resume', 'pause']);
-  assert.equal(sessions.behind('a', pause * 2), true);
-  assert.equal(sessions.behind('b', 0), false);
+  assert.equal(sessions.behind('a', id, pause * 2), true);
+  assert.equal(sessions.behind('b', id, 0), false);
   sessions.processed('a', id, pause * 10);
   sessions.processed('missing', id, pause);
   assert.deepEqual(calls, ['pause', 'resume', 'pause', 'resume'], 'Acknowledgements beyond what was sent count as caught up');

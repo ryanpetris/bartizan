@@ -20,7 +20,7 @@ export function externalBrowserAvailable() {
 }
 
 export function linkURL(input: string) {
-  if (input.length > 8192 || /[\u0000-\u0020\u007f]/.test(input)) throw new Error('Invalid link');
+  if (/[\u0000-\u0020\u007f]/.test(input)) throw new Error('Invalid link');
   const url = new URL(input);
   if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) throw new Error('Enter an HTTP or HTTPS URL');
   return input;

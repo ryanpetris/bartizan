@@ -109,8 +109,7 @@ export class VncController {
   async write(attempt: string, data: Uint8Array) {
     const child = this.current(attempt);
     if (!child || this.exited || child.stdin.destroyed) throw new Error('VNC channel is closed');
-    // A blocked server must not grow the stdin queue or leave a partially delivered RFB stream in use.
-    if (!(data instanceof Uint8Array) || data.byteLength > vncLimits.chunk || child.stdin.writableLength + data.byteLength > vncLimits.input) {
+    if (!(data instanceof Uint8Array) || data.byteLength > vncLimits.chunk) {
       this.failure('VNC input limit exceeded'); throw new Error('VNC input limit exceeded');
     }
     if (!data.byteLength) return;

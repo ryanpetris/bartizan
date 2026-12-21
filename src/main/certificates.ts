@@ -23,7 +23,7 @@ export class Certificates {
     contents.on('certificate-error', (event, address, error, certificate, callback, mainFrame) => {
       event.preventDefault();
       const decide = mainFrame ? callback : (allow: boolean) => setImmediate(callback, allow);
-      if (!errors.has(error) || address.length > 8192 || certificate.data.length > 65536) { decide(false); return; }
+      if (!errors.has(error) || certificate.data.length > 65536) { decide(false); return; }
       let info: CertificateChallenge;
       try {
         const url = new URL(address);

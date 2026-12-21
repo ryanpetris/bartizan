@@ -89,7 +89,7 @@ def pairing(output, origin):
     else:
         raise ValueError("T3 Code did not create a pairing link")
     url = record["pairUrl"]
-    if not isinstance(url, str) or len(url) > 8192 or loopback(url) != origin:
+    if not isinstance(url, str) or loopback(url) != origin:
         raise ValueError("T3 Code created an invalid pairing link")
     return url
 
@@ -199,32 +199,30 @@ class T3:
     def serve(self, program, base, lock):
         launch = self.launch
         home = str(Path.home())
-        # Another program can take the chosen port before the server binds it.
-        for _ in range(3):
-            origin = "http://127.0.0.1:{}".format(free_port())
-            # The server announces a credential on its output, which goes unread.
-            process = subprocess.Popen([program, "serve", "--host", "127.0.0.1", "--port", origin.rsplit(":", 1)[1], "--base-dir", str(base), home],
-                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-                                       env=dict(os.environ, T3CODE_NO_BROWSER="1"), cwd=home)
-            try:
-                deadline = time.monotonic() + 90
-                while process.poll() is None:
-                    launch.check()
-                    if time.monotonic() > deadline:
-                        raise ValueError("T3 Code startup timed out")
-                    # The record follows startup, so a launch that finds it after the lock is released uses this server.
-                    if answers(origin + "/", timeout=2) and (running(base) or (0, ""))[1] == origin and process.poll() is None:
-                        # Only a launch holding the lock registers a server, and it found none.
-                        with launch.manager.lock:
-                            launch.manager.servers["t3"] = server = Server(process, origin, lock.open("a"))
-                            self.use(server)
-                        launch.emit("spawned", pid=process.pid)
-                        return origin
-                    launch.cancel.wait(0.2)
-            except BaseException:
-                stop(process, 10)
-                raise
+        origin = "http://127.0.0.1:{}".format(free_port())
+        # The server announces a credential on its output, which goes unread.
+        process = subprocess.Popen([program, "serve", "--host", "127.0.0.1", "--port", origin.rsplit(":", 1)[1], "--base-dir", str(base), home],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                                   env=dict(os.environ, T3CODE_NO_BROWSER="1"), cwd=home)
+        try:
+            deadline = time.monotonic() + 90
+            while process.poll() is None:
+                launch.check()
+                if time.monotonic() > deadline:
+                    raise ValueError("T3 Code startup timed out")
+                # The record follows startup, so a launch that finds it after the lock is released uses this server.
+                if answers(origin + "/", timeout=2) and (running(base) or (0, ""))[1] == origin and process.poll() is None:
+                    # Only a launch holding the lock registers a server, and it found none.
+                    with launch.manager.lock:
+                        launch.manager.servers["t3"] = server = Server(process, origin, lock.open("a"))
+                        self.use(server)
+                    launch.emit("spawned", pid=process.pid)
+                    return origin
+                launch.cancel.wait(0.2)
+        except BaseException:
             stop(process, 10)
+            raise
+        stop(process, 10)
         raise ValueError("T3 Code exited while starting")
 
     def output(self, args):

@@ -345,7 +345,7 @@ export class BrowserTabController {
     let data: string | undefined;
     for (const address of icons) {
       if (!current()) return;
-      if (!/^https?:\/\//i.test(address) || address.length > 8192) continue;
+      if (!/^https?:\/\//i.test(address)) continue;
       try {
         const response = await entry.session.fetch(address, { signal: AbortSignal.timeout(15000) });
         if (!response.ok || Number(response.headers.get('content-length')) > faviconLimit) {

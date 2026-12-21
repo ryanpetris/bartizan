@@ -210,8 +210,8 @@ test('helper demand controls recovery while live helpers remain available', { ti
   const { connection } = connectionFixture(directory);
   connection.info.remoteSessions = { sessions: [], loading: true, errors: [] };
   let enabled = true, releaseOnFailure = false;
-  const helper = new RemoteHelper('/unused', { host: 'example.invalid' }, (message, publishState) => {
-    connection.receiveHelperMessage(message, publishState);
+  const helper = new RemoteHelper('/unused', { host: 'example.invalid' }, message => {
+    connection.receiveHelperMessage(message);
     messages.push(message);
     if (message.type === 'helper.error' && releaseOnFailure) helper.setNeeded(false);
   }, () => {
@@ -232,25 +232,6 @@ test('helper demand controls recovery while live helpers remain available', { ti
   assert.deepEqual(initialized, [false]);
   const child = (helper as unknown as { child: ReturnType<typeof spawn> }).child;
   await waitFor(() => messages.some(message => message.type === 'sessions.snapshot'));
-  await t.test('a shared-pane change publishes one state and every incremental event', t => {
-    const changes = Array.from({ length: 1001 }, (_, i) => ({
-      type: 'sessions.upsert', source: 'socket',
-      session: { source: 'socket', key: String(i), label: String(i), detail: '~/work', group: 'tmux', attached: false, commands: {} },
-    }));
-    connection.receiveHelperMessage({ type: 'sessions.snapshot', sources: ['socket'], errors: [],
-      sessions: changes.map(({ session }) => ({ ...session, detail: '~' })) });
-    const states = t.mock.method(connection, 'changed');
-    const projections = t.mock.method(connection, 'publishRemoteSessions');
-    const first = messages.length;
-    for (const [i, change] of changes.entries()) {
-      child.stdout!.emit('data', JSON.stringify(i === changes.length - 1 ? change : { ...change, more: true }) + '\n');
-    }
-    assert.deepEqual(messages.slice(first), changes);
-    assert.equal(states.mock.callCount(), 1);
-    assert.equal(projections.mock.callCount(), 1);
-    assert.deepEqual(connection.info.remoteSessions!.sessions.map(({ detail }) => detail), changes.map(change => change.session.detail));
-    messages.splice(first);
-  });
   // An SSH read can contain the end of one full-size record and the start of another.
   const completed = { type: 'sessions.snapshot', sources: [], sessions: [], errors: [] };
   const line = JSON.stringify(completed).padEnd(1024 * 1024);

@@ -131,9 +131,9 @@ export function reattached() {
     }
   fitVisible();
 }
-/** A link the browser can open: an HTTP or HTTPS URL of at most 8192 characters with a host, and no whitespace, control characters or credentials. */
+/** A link the browser can open: an HTTP or HTTPS URL with a host, and no whitespace, control characters or credentials. */
 function webLink(value: string | undefined): value is string {
-  if (!value || value.length > 8192 || /[\s\x00-\x1f\x7f-\x9f]/.test(value)) return false;
+  if (!value || /[\s\x00-\x1f\x7f-\x9f]/.test(value)) return false;
   try {
     const url = new URL(value);
     return (

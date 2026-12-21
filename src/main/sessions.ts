@@ -54,10 +54,8 @@ export class Sessions {
     terminal.unprocessed.set(client, Math.max(0, unprocessed - size));
     terminal.pace();
   }
-  /** Whether a client has more than `limit` of some terminal's output unprocessed. */
-  behind(client: string, limit: number) {
-    for (const terminal of this.terminals.values()) if ((terminal.unprocessed.get(client) ?? 0) > limit) return true;
-    return false;
+  behind(client: string, id: string, limit: number) {
+    return (this.terminals.get(id)?.unprocessed.get(client) ?? 0) > limit;
   }
   /**
    * Connects to a profile, or to what the overrides describe. A profile has one entry, and so does a `destination`, whose

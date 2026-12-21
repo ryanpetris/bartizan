@@ -92,9 +92,9 @@ export class ConnectionController {
       this.helper?.stop(); this.helper = undefined;
     } else if (this.helper) this.helper.setNeeded(needed);
     else if (needed) {
-      const helper = new RemoteHelper(this.socket, this.transport!.spec, (message, publishState) => {
+      const helper = new RemoteHelper(this.socket, this.transport!.spec, message => {
         if (this.helper !== helper) return;
-        this.receiveHelperMessage(message, publishState);
+        this.receiveHelperMessage(message);
         this.receive(message);
       }, () => [this.integration.configuration()], record => this.processes.report(record));
       this.helper = helper;
@@ -157,7 +157,7 @@ export class ConnectionController {
   removeTerminal(terminal: TerminalController) {
     this.terminals.delete(terminal.info.id); this.terminalIndex.delete(terminal.info.id);
   }
-  receiveHelperMessage(message: HelperMessage, publishState = true) {
+  receiveHelperMessage(message: HelperMessage) {
     if (message.type === 'helper.error') { for (const application of this.applications.values()) application.fail(message.message); }
     else if (message.type === 'applications.spawned') this.applications.get(message.launchId)?.receiveSpawned(message);
     else if ('launchId' in message) this.applications.get(message.launchId)?.receive(message);
@@ -172,13 +172,9 @@ export class ConnectionController {
       for (const session of message.sessions) this.remoteSessions.set(session.key, { ...session, error: previous.get(session.key)?.error });
       for (const session of previous.values()) if (!covered.has(session.source) && (failed.has(undefined) || failed.has(session.source)) && !this.remoteSessions.has(session.key)) this.remoteSessions.set(session.key, session);
       state.errors = message.errors; state.loading = false;
-    } else if (message.type === 'sessions.remove') {
-      if (this.remoteSessions.get(message.key)?.source === message.source) this.remoteSessions.delete(message.key);
-    } else if (message.type === 'sessions.upsert') {
-      const error = this.remoteSessions.get(message.session.key)?.error;
-      this.remoteSessions.set(message.session.key, { ...message.session, error });
     }
-    if (publishState) { this.publishRemoteSessions(); this.changed(); }
+    this.publishRemoteSessions();
+    this.changed();
   }
   publishRemoteSessions() {
     if (this.info.remoteSessions) this.info.remoteSessions.sessions = [...this.remoteSessions.values()];

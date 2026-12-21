@@ -203,11 +203,11 @@ async function openWindow() {
   overlays.created = fieldMenu;
   fieldMenu(window.webContents);
   const point = z.strictObject({ x: z.number().finite(), y: z.number().finite() });
-  handle('link-menu', (id: unknown, url: unknown, at: unknown) => linkMenus.show(window.webContents, terminalConnection(id), z.union([z.string().max(8192), z.array(z.string().max(8192)).max(64)]).parse(url), point.parse(at)));
+  handle('link-menu', (id: unknown, url: unknown, at: unknown) => linkMenus.show(window.webContents, terminalConnection(id), z.union([z.string(), z.array(z.string()).max(64)]).parse(url), point.parse(at)));
   handle('menu-chosen', (id: unknown, item: unknown) => menus.choose(z.number().int().parse(id), z.number().int().nullable().parse(item)));
-  handle('open-link', (id: unknown, url: unknown) => linkMenus.open(terminalConnection(id), linkURL(z.string().max(8192).parse(url)), undefined, `terminal:${id}`));
+  handle('open-link', (id: unknown, url: unknown) => linkMenus.open(terminalConnection(id), linkURL(z.string().parse(url)), undefined, `terminal:${id}`));
   handle('order-items', (id, keys) => {
-    const parsed = z.array(z.string().max(128)).safeParse(keys), browsers = typeof id === 'string' ? sessions.entries.get(id)?.browsers : undefined;
+    const parsed = z.array(z.string()).safeParse(keys), browsers = typeof id === 'string' ? sessions.entries.get(id)?.browsers : undefined;
     if (parsed.success && browsers) browsers.order = parsed.data;
   });
   handle('certificate-answer', (id: unknown, allow: unknown) => browsers.answerCertificate(z.string().uuid().parse(id), z.boolean().parse(allow)));
@@ -244,7 +244,7 @@ async function openWindow() {
       const entry = browsers.entries.get(workspaceId);
       if (!entry && (operation === 'close' || operation === 'close-workspace')) return;
       if (!entry) throw new Error('Browser is closed');
-      await browsers.action(workspaceId, operation, tabId, z.string().max(8192).optional().parse(url), true);
+      await browsers.action(workspaceId, operation, tabId, z.string().optional().parse(url), true);
     });
   });
   const findSchema = z.strictObject({ text: z.string(), forward: z.boolean(), next: z.boolean() }).nullable();

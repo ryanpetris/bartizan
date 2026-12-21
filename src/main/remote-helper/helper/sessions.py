@@ -11,7 +11,7 @@ import stat
 import subprocess
 import sys
 import time
-from .messages import MAX_BYTES, emit, emit_snapshot
+from .messages import MAX_BYTES, emit_snapshot
 
 
 INTERVAL = 2.0
@@ -160,7 +160,7 @@ def candidates():
 
 
 def monitor(applications):
-    known, previous = {}, {}
+    known, previous = {}, None
     enabled = None
     next_scan = next_snapshot = 0.0
     pending = bytearray()
@@ -169,8 +169,7 @@ def monitor(applications):
         if enabled is not None and now >= next_scan:
             paths, errors = candidates() if enabled else ({}, [])
             known.update(paths)
-            full = now >= next_snapshot
-            covered, sessions, changes = [], [], []
+            covered, sessions = [], []
             deadline = time.monotonic() + 10
             for path, backend in list(known.items()):
                 source = identity(backend, path)
@@ -191,30 +190,15 @@ def monitor(applications):
                 except Exception as error:
                     errors.append(dict(source=source, message=(backend + ": " + path + ": " + str(error))[:1024]))
                     continue
-                current = {s["key"]: s for s in found}
-                if full:
-                    covered.append(source)
-                    sessions.extend(found)
-                else:
-                    old = previous.get(source, {})
-                    for key in old.keys() - current.keys():
-                        changes.append(dict(type="sessions.remove", source=source, key=key))
-                    for key, session in current.items():
-                        if old.get(key) != session:
-                            changes.append(dict(type="sessions.upsert", source=source, session=session))
-                previous[source] = current
-            if full:
+                covered.append(source)
+                sessions.extend(found)
+                if path not in paths and not found:
+                    del known[path]
+            snapshot = sessions, errors
+            if now >= next_snapshot or snapshot != previous:
                 emit_snapshot(covered, sessions, errors)
+                previous = snapshot
                 next_snapshot = time.monotonic() + SNAPSHOT_INTERVAL
-                for path in list(known):
-                    source = identity(known[path], path)
-                    if path not in paths and source in covered and not previous.get(source):
-                        del known[path]
-                        previous.pop(source, None)
-            for index, change in enumerate(changes):
-                if index + 1 < len(changes):
-                    change["more"] = True
-                emit(change)
             next_scan = time.monotonic() + INTERVAL if enabled else next_snapshot
         if select.select([sys.stdin], [], [], max(0, next_scan - time.monotonic()) if enabled is not None else None)[0]:
             chunk = os.read(sys.stdin.fileno(), 4096)
@@ -231,7 +215,6 @@ def monitor(applications):
                     enabled = message["enabled"]
                     if not enabled:
                         known.clear()
-                        previous.clear()
                     next_scan = next_snapshot = 0.0
                 elif message.get("type") == "sessions.refresh":
                     next_scan = next_snapshot = 0.0

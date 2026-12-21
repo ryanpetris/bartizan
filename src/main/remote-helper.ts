@@ -26,11 +26,9 @@ const schema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('helper.ready'), pid }),
   z.object({ type: z.literal('applications.spawned'), launchId, pid }),
   z.object({ type: z.literal('applications.progress'), launchId, phase: z.enum(['checking', 'downloading', 'extracting', 'starting', 'loading']), component: z.string().min(1).pipe(printable(128)).optional(), release: key.optional(), usingCachedRelease: z.boolean().optional(), transfer: z.object({ receivedBytes: z.number().int().nonnegative(), totalBytes: z.number().int().nonnegative().optional() }).optional() }),
-  z.object({ type: z.literal('applications.consent'), launchId, consentId: key, content: z.object({ text: z.string().min(1).max(32768), prompt: z.string().max(4096).optional() }) }),
-  z.object({ type: z.literal('applications.ready'), launchId, release: key.optional(), view: z.object({ kind: z.literal('browser'), url: z.string().max(8192).refine(value => { try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname) && !url.username && !url.password; } catch { return false; } }) }) }),
+  z.object({ type: z.literal('applications.consent'), launchId, consentId: key, content: z.object({ text: z.string().min(1), prompt: z.string().max(4096).optional() }) }),
+  z.object({ type: z.literal('applications.ready'), launchId, release: key.optional(), view: z.object({ kind: z.literal('browser'), url: z.string().refine(value => { try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname) && !url.username && !url.password; } catch { return false; } }) }) }),
   z.object({ type: z.literal('applications.ended'), launchId, reason: z.enum(['cancelled', 'stopped', 'exited', 'failed']), exitCode: z.number().int().optional(), error: z.object({ code: key, message: printable(2048) }).optional() }),
-  z.object({ type: z.literal('sessions.upsert'), source: key, session, more: z.literal(true).optional() }),
-  z.object({ type: z.literal('sessions.remove'), source: key, key, more: z.literal(true).optional() }),
   z.object({ type: z.literal('sessions.snapshot'), more: z.literal(true).optional(), sources: z.array(key), sessions: z.array(session),
     errors: z.array(z.object({ source: key.optional(), message: printable(1024) })) }),
 ]);
@@ -38,9 +36,8 @@ const schema = z.discriminatedUnion('type', [
 export function helperMessageReader() {
   const keys = new Set<string>();
   let pending: Extract<HelperMessage, { type: 'sessions.snapshot' }> | undefined;
-  return (line: string): (HelperMessage & { more?: true }) | undefined => {
+  return (line: string): HelperMessage | undefined => {
     const message = schema.parse(JSON.parse(line));
-    if (message.type === 'sessions.upsert' && message.source !== message.session.source) throw new Error('Session source does not match');
     if (message.type !== 'sessions.snapshot') return message;
     for (const session of message.sessions) {
       if (keys.has(session.key)) throw new Error('Invalid session snapshot');
@@ -76,7 +73,7 @@ export class RemoteHelper {
   private ready?: Promise<void>;
   private resolveReady?: () => void;
   private rejectReady?: (error: Error) => void;
-  constructor(private socket: string, private spec: Spec, private receive: (message: HelperMessage, publishState?: boolean) => void, private initialize: () => HelperRequest[], private report: (record: ProcessReport) => void) {
+  constructor(private socket: string, private spec: Spec, private receive: (message: HelperMessage) => void, private initialize: () => HelperRequest[], private report: (record: ProcessReport) => void) {
     this.report({ id: this.id, name: 'Bartizan Helper', status: 'starting' });
     this.start();
   }
@@ -140,8 +137,7 @@ export class RemoteHelper {
             continue;
           }
           if (message.type === 'sessions.snapshot') arm(90000);
-          const { more, ...event } = message;
-          this.receive(event, !more);
+          this.receive(message);
         } catch (error) { fail(error instanceof Error ? error.message : 'Invalid helper message'); return; }
       }
       if (Buffer.byteLength(buffer) > maxRecordBytes) fail('Remote helper message is too large');

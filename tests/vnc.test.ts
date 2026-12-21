@@ -227,21 +227,17 @@ test('master checks distinguish unavailable transport from an inconclusive probe
   });
 });
 
-test('writes own their bytes, bound stalled input and reject stale attempts', async t => {
+test('writes own their bytes, bound individual writes and reject stale attempts', async t => {
   const { vnc, child } = viewer(t);
   const attempt = vnc.info.attempt, source = Uint8Array.from([255, 0, 128]);
   const write = vnc.write(attempt, source);
   source.fill(1);
   assert.deepEqual(child.inputs[0], Buffer.from([255, 0, 128]));
   child.callbacks.shift()!(); await write;
-  const queued: Promise<unknown>[] = [];
-  for (let i = 0; i < vncLimits.input / vncLimits.chunk; i++) queued.push(vnc.write(attempt, new Uint8Array(vncLimits.chunk)).catch(error => error));
-  assert.equal(child.stdin.writableLength, vncLimits.input);
-  await assert.rejects(vnc.write(attempt, Uint8Array.of(1)), /limit exceeded/);
+  await assert.rejects(vnc.write(attempt, new Uint8Array(vncLimits.chunk + 1)), /limit exceeded/);
   assert.equal(vnc.info.status, 'closed');
   assert.equal(child.killed, 1);
   for (const callback of child.callbacks) callback();
-  await Promise.all(queued);
   vnc.start(transport);
   await assert.rejects(vnc.write(attempt, Uint8Array.of(1)), /no longer current/);
   const reading = vnc.read(vnc.info.attempt);

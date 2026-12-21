@@ -21,8 +21,6 @@ export type HelperRequest = { type: 'sessions.refresh' } | { type: 'sessions.con
 export type ApplicationSpawned = { type: 'applications.spawned'; launchId: string; pid: number };
 export type HelperMessage = ApplicationMessage | ApplicationSpawned
   | { type: 'helper.ready'; pid: number }
-  | { type: 'sessions.upsert'; source: string; session: RemoteSession }
-  | { type: 'sessions.remove'; source: string; key: string }
   | { type: 'sessions.snapshot'; sources: string[]; sessions: RemoteSession[]; errors: SessionFailure[] }
   | { type: 'helper.error'; message: string };
 export type HelperEnvelope<M = HelperMessage> = { connectionId: string; message: M };

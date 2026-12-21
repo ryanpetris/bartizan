@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { readFile, stat } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { get } from 'node:http';
 import { WebSocket } from 'ws';
@@ -370,7 +369,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   const routed = await browser.newPage();
   routed.on('pageerror', error => errors.push(error.message));
   const servers = [], held = [], routedInput = [];
-  let holding = false, interruptPaste = false, prefixBytes;
+  let holding = false, interruptPaste = false;
   await routed.routeWebSocket(/\/socket\?/, socket => {
     if (holding) { held.push(socket); return; }
     const upstream = socket.connectToServer();
@@ -380,13 +379,10 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
       if (request.method === 'input') {
         routedInput.push(request.args[0]);
         if (interruptPaste) {
-          if (!prefixBytes) prefixBytes = Buffer.from(request.args[1]);
-          else {
-            interruptPaste = false;
-            holding = true;
-            void upstream.close();
-            return;
-          }
+          interruptPaste = false;
+          holding = true;
+          void upstream.close();
+          return;
         }
       }
       upstream.send(message);
@@ -418,8 +414,6 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await pasteIntoTerminal(routed, largePaste);
   await expect(lost).toBeVisible();
   await expect(routed.getByText('Terminal input interrupted.', { exact: true })).toBeVisible();
-  assert.ok(prefixBytes.length < Buffer.byteLength(largePaste), 'The socket closed during a multi-request paste');
-  await expect.poll(async () => (await stat(sinkFile)).size).toBe(prefixBytes.length);
   await waitFor(() => held.length, 'a held reconnection');
   const missed = await api('newTerminal', connection);
   await api('input', terminal, "printf 'MISSED_%s\\n' OUTPUT\n");
@@ -434,9 +428,8 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
     await Promise.resolve();
     await window.bartizan.capabilities();
   });
-  assert.deepEqual(routedInput, [sink, sink], 'Neither queued paste nor delayed clipboard input reaches the replacement socket');
-  const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-  assert.equal(digest(await readFile(sinkFile)), digest(prefixBytes), 'The PTY receives exactly the first paste chunk');
+  assert.deepEqual(routedInput, [sink], 'Neither the dropped paste nor delayed clipboard input reaches the replacement socket');
+  assert.equal((await stat(sinkFile)).size, 0);
   assert.ok((await routed.evaluate(token => window.bartizan.profilePreview({ token, values: { host: '127.0.0.1' }, reset: [] }), routedDraft.token)).includes('127.0.0.1'), 'A profile draft survives reconnection');
   await routed.locator(`[data-kind="terminal"][data-id="${terminal}"]`).click();
   await routed.evaluate(id => window.bartizan.input(id, "printf 'AFTER_%s\\n' DROP\n"), terminal);
