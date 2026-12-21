@@ -113,20 +113,13 @@ export function Button({
     </button>
   );
 }
-/** Whether text is something other than nothing or a decimal number within a float's range, as a number field reads one. */
-export const notNumber = (text: string) =>
-  !/^\s*(-?(\d+(\.\d+)?|\.\d+)(e[-+]?\d+)?)?\s*$/i.test(text) || Math.abs(Number(text)) > 3.4028234663852886e38;
-/**
- * The whole number one step up or down takes text to, from `min` to `max`, as a number field's spin buttons step: a value
- * beyond the range steps to its nearer end, and text that is no number steps from zero. There is none where the value is
- * already at the end it steps towards.
- */
+export const wholeNumber = (text: string) => /^\d+$/.test(text.trim()) ? Number(text) : NaN;
+
 export function stepNumber(text: string, direction: 1 | -1, min: number, max: number): number | undefined {
-  let value = text.trim() && !notNumber(text) ? Number(text) : NaN;
-  if (!Number.isFinite(value)) value = Math.min(Math.max(0, min - direction), max - direction);
-  if (direction > 0 ? value < min : value > max) return direction > 0 ? min : max;
+  const value = /^\d+(\.\d+)?$/.test(text.trim()) ? Number(text) : NaN;
+  if (!Number.isFinite(value)) return Math.max(min, direction);
   if (direction > 0 ? value >= max : value <= min) return undefined;
-  return Math.min(max, Math.max(min, direction > 0 ? Math.floor(value) + 1 : Math.ceil(value) - 1));
+  return direction > 0 ? Math.max(min, Math.floor(value) + 1) : Math.min(max, Math.ceil(value) - 1);
 }
 /**
  * A field for a whole number from `min` to `max`, whose buttons and Up and Down keys step it as a number field's do.
@@ -150,6 +143,7 @@ export function NumberField({
   steps?: boolean;
   inputRef?: RefObject<HTMLInputElement | null>;
 }) {
+  const number = wholeNumber(value);
   const own = useRef<HTMLInputElement>(null),
     input = inputRef ?? own;
   // A held button steps on from the value its last step made.
@@ -211,7 +205,7 @@ export function NumberField({
         role="spinbutton"
         aria-valuemin={min}
         aria-valuemax={max}
-        aria-valuenow={value.trim() && !notNumber(value) ? Number(value) : undefined}
+        aria-valuenow={Number.isFinite(number) ? number : undefined}
         value={value}
         onChange={(event) => onValue(event.target.value, false)}
         onKeyDown={(event) => {

@@ -207,7 +207,7 @@ async function openWindow() {
   handle('menu-chosen', (id: unknown, item: unknown) => menus.choose(z.number().int().parse(id), z.number().int().nullable().parse(item)));
   handle('open-link', (id: unknown, url: unknown) => linkMenus.open(terminalConnection(id), linkURL(z.string().max(8192).parse(url)), undefined, `terminal:${id}`));
   handle('order-items', (id, keys) => {
-    const parsed = z.array(z.string().max(128)).max(2000).safeParse(keys), browsers = typeof id === 'string' ? sessions.entries.get(id)?.browsers : undefined;
+    const parsed = z.array(z.string().max(128)).safeParse(keys), browsers = typeof id === 'string' ? sessions.entries.get(id)?.browsers : undefined;
     if (parsed.success && browsers) browsers.order = parsed.data;
   });
   handle('certificate-answer', (id: unknown, allow: unknown) => browsers.answerCertificate(z.string().uuid().parse(id), z.boolean().parse(allow)));
@@ -247,7 +247,7 @@ async function openWindow() {
       await browsers.action(workspaceId, operation, tabId, z.string().max(8192).optional().parse(url), true);
     });
   });
-  const findSchema = z.strictObject({ text: z.string().max(4096), forward: z.boolean(), next: z.boolean() }).nullable();
+  const findSchema = z.strictObject({ text: z.string(), forward: z.boolean(), next: z.boolean() }).nullable();
   handle('find', (id: unknown, tab: unknown, request: unknown) => browsers.find(z.string().parse(id), z.string().parse(tab), findSchema.parse(request)));
   handle('download', (id: unknown, action: unknown, download: unknown) => browsers.download(z.string().parse(id), z.enum(['cancel', 'show', 'clear']).parse(action), z.string().optional().parse(download)));
   const dimension = z.number().int().nonnegative();

@@ -221,7 +221,7 @@ class Launch:
                     payload, = unpacked.iterdir()
                     if not os.access(payload / executable, os.X_OK):
                         raise ValueError("Application archive contains no executable")
-                    atomic_json(payload / "release.json", release)
+                    (payload / "release.json").write_text(json.dumps(release))
                     old = stage / "previous"
                     if directory.exists():
                         os.rename(directory, old)

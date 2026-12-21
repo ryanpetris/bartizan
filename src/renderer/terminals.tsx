@@ -574,7 +574,6 @@ export function write(id: string, data: string) {
   if (retired.has(id)) return;
   const chunks = pending.get(id) ?? [];
   chunks.push(data);
-  if (chunks.length > 512) acknowledge(id, chunks.shift()!.length);
   pending.set(id, chunks);
 }
 

@@ -226,6 +226,13 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await size().press('Enter');
   await expect(size()).toHaveValue('13');
   assert.equal((await state()).settings.terminalFontSize, 13);
+  await size().fill('12.5');
+  await expect(size()).toHaveAttribute('aria-invalid', 'true');
+  await size().press('ArrowDown');
+  await expect.poll(async () => (await saved())?.terminalFontSize).toBe(12);
+  await size().fill('12.5');
+  await size().press('ArrowUp');
+  await expect.poll(async () => (await saved())?.terminalFontSize).toBe(13);
   await size().fill('32');
   await size().press('Enter');
   const sample = dialog.locator('.font-sample');

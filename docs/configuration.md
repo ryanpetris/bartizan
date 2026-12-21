@@ -75,7 +75,7 @@ Bartizan skips invalid settings, unknown fields, invalid list entries, and malfo
 
 After editing files on disk, choose **Reload Configuration** in Connect. App settings apply on reload, and connection settings take effect on subsequent connections.
 
-UI editors validate changes before saving. Each UI save atomically writes only its own file, `settings.yaml` for app settings or `profiles/<id>.yaml` for a profile. Saves preserve comments, unrelated ignored YAML in that file, file permissions, and symlinks, though YAML formatting may change. If a profile's own file changes on disk after its form opens, reopen the form before saving. Changes to other files do not invalidate an open draft.
+UI editors validate changes before saving. Each editor writes only its own file, `settings.yaml` for app settings or `profiles/<id>.yaml` for a profile. Bartizan creates new files directly. For an existing file, it writes a temporary file in the same directory and renames it over the original. Saves preserve comments, unrelated ignored YAML in that file, file permissions, and symlinks, though YAML formatting may change. If a profile's own file changes on disk after its form opens, reopen the form before saving. Changes to other files do not invalidate an open draft.
 
 ## App Settings
 

@@ -7,7 +7,7 @@ import { Askpass } from '../main/askpass';
 import { Sessions } from '../main/sessions';
 import { maxPtyDimension } from '../main/terminal';
 import { Configuration } from '../core/configuration';
-import { Errors } from '../core/errors';
+import { Errors, errorMessageLimit } from '../core/errors';
 import { vncDestinationSchema } from '../main/vnc';
 import { defaultSettings, type Capabilities, type Settings, type State, type Event } from '../shared';
 import { maxTerminalInputChunk } from '../transport';
@@ -106,7 +106,7 @@ export async function createBackend(options: BackendOptions) {
     if (entry.info.attempt === token) { entry.stop(); changed(); }
   });
 
-  const errorSchema = z.strictObject({ source: z.string().min(1).max(64), message: z.string().min(1).max(16384), connectionId: z.string().max(256).optional(), label: z.string().max(4096).optional() });
+  const errorSchema = z.strictObject({ source: z.string().min(1).max(64), message: z.string().min(1).max(errorMessageLimit), connectionId: z.string().max(256).optional(), label: z.string().max(4096).optional() });
   handle('report-error', (input: unknown) => {
     const entry = errorSchema.parse(input);
     reportError(entry.source, entry.message, entry.connectionId, entry.label);
@@ -185,7 +185,7 @@ export async function createBackend(options: BackendOptions) {
     return entry.info.id;
   }));
   handle('helper-message', (id: unknown, message: unknown) => sessions.messages.send(z.string().parse(id), z.object({ type: z.literal('sessions.refresh') }).parse(message)));
-  handle('resume-remote-sessions', (id: unknown, keys: unknown, takeover: unknown) => sessions.get(z.string().parse(id)).resumeRemoteSessions(z.array(z.string().max(8192)).max(1000).parse(keys), z.boolean().parse(takeover)));
+  handle('resume-remote-sessions', (id: unknown, keys: unknown, takeover: unknown) => sessions.get(z.string().parse(id)).resumeRemoteSessions(z.array(z.string().max(8192)).parse(keys), z.boolean().parse(takeover)));
   handle('kill-remote-session', (id: unknown, key: unknown) => sessions.get(z.string().parse(id)).killRemoteSession(z.string().max(8192).parse(key)));
   handle('new-terminal', (id: unknown) => serialize(async () => sessions.get(z.string().parse(id)).newTerminal()));
   handle('reconnect-terminal', (id: unknown) => serialize(async () => {

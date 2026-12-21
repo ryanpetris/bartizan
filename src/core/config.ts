@@ -372,5 +372,5 @@ async function splitConfiguration(root: string, file: string, document: Document
   accessSync(target, constants.W_OK);
   if (Object.keys(result.data.profiles ?? {}).length) mkdirSync(directory, { recursive: true, mode: 0o700 });
   for (const [path, source] of files) writeFileSync(path, source, { flag: 'wx', mode: 0o600 });
-  writeAtomic(target, source, statSync(target).mode & 0o777);
+  writeAtomic(target, source);
 }

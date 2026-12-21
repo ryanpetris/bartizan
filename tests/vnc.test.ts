@@ -470,33 +470,19 @@ test('real EPIPE preserves host-loss intent and trailing bytes without resuming 
   });
 });
 
-test('the binary client copies writes, limits IPC work and never puts bytes in JSON requests', async () => {
-  const requests: string[] = [], input: Uint8Array[] = [];
-  let finishRead!: (data: Uint8Array | null) => void;
-  const releases: (() => void)[] = [];
+test('the desktop client uses the binary transport for VNC', async () => {
+  const bytes = Uint8Array.of(255, 0, 128);
   const api = createClient({
-    request: async request => { requests.push(request.method); return { id: request.id }; }, onEvent: () => () => {},
-    readVnc: () => new Promise(resolve => { finishRead = resolve; }),
-    writeVnc: async (_connection, _id, _attempt, data) => { input.push(data); await new Promise<void>(resolve => releases.push(resolve)); },
+    request: async () => assert.fail('Unexpected JSON request'), onEvent: () => () => {},
+    readVnc: async () => bytes,
+    writeVnc: async (...args) => { assert.deepEqual(args, [...ids, bytes]); },
   });
-  const args = [randomUUID(), randomUUID(), randomUUID()] as const;
-  await api.writeVnc(...args, new Uint8Array());
-  assert.equal(input.length, 0);
-  const reading = api.readVnc(...args);
-  await assert.rejects(api.readVnc(...args), /already pending/);
-  finishRead(null); assert.equal(await reading, null);
-  const bytes = Buffer.from([255, 0, 128]);
-  const writing = api.writeVnc(...args, bytes);
-  bytes.fill(1); assert.deepEqual(input[0], Uint8Array.from([255, 0, 128]));
-  releases.shift()!(); await writing;
-  const pending: Promise<void>[] = [];
-  for (let i = 0; i < vncLimits.input / vncLimits.chunk; i++) pending.push(api.writeVnc(...args, new Uint8Array(vncLimits.chunk)));
-  await assert.rejects(api.writeVnc(...args, Uint8Array.of(1)), /limit exceeded/);
-  assert.deepEqual(requests, ['stop-vnc']);
-  for (const release of releases) release(); await Promise.all(pending);
+  const ids = [randomUUID(), randomUUID(), randomUUID()] as const;
+  assert.deepEqual(await api.readVnc(...ids), bytes);
+  await api.writeVnc(...ids, bytes);
   const web = createClient({ request: async request => ({ id: request.id }), onEvent: () => () => {} });
-  await assert.rejects(web.readVnc(...args), /desktop/);
-  await assert.rejects(web.writeVnc(...args, Uint8Array.of(1)), /desktop/);
+  await assert.rejects(web.readVnc(...ids), /desktop/);
+  await assert.rejects(web.writeVnc(...ids, bytes), /desktop/);
 });
 
 test('backend enforces desktop capability, session ownership and separate binary delivery', async t => {

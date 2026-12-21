@@ -31,7 +31,6 @@ import {
   sessionTabs,
   renumber,
   tabIntents,
-  selectedIntents,
   connectionOf,
   openTerminal,
   openBrowser,
@@ -122,12 +121,10 @@ function applyState(state: State) {
   renumber();
   tabState.prune(state);
   recordVisits(state);
-  // A chosen tab gives way once state shows it, or shortly after the main process answered, in case it chose otherwise since.
   for (const [workspaceId, tabId] of tabIntents) {
-    const workspace = state.workspaces.find((w) => w.id === workspaceId), answered = selectedIntents.get(workspaceId);
-    if (!workspace?.tabs.some((t) => t.id === tabId) || workspace.activeTab === tabId || answered !== undefined && performance.now() - answered > 1000) {
+    const workspace = state.workspaces.find((w) => w.id === workspaceId);
+    if (!workspace?.tabs.some((t) => t.id === tabId) || workspace.activeTab === tabId) {
       tabIntents.delete(workspaceId);
-      selectedIntents.delete(workspaceId);
     }
   }
   for (const [workspaceId, tabId] of neighbours) activateTab(workspaceId, tabId);

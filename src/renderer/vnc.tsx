@@ -3,7 +3,7 @@ import type RFB from '@novnc/novnc';
 import type { Credentials } from '@novnc/novnc';
 import { normalizeHost, type VncSession } from '../shared';
 import { api, store, render, run, report, connectionOf, describeError, dialogOpen, onViewActivated, openVnc, vncName } from './store';
-import { Button, Icon, IconButton, NumberField, SecretInput, useUnsavedNotice } from './ui';
+import { Button, Icon, IconButton, NumberField, wholeNumber, SecretInput, useUnsavedNotice } from './ui';
 import { openModal } from './dialogs';
 import { openMenu } from './menu';
 import { Select } from './select';
@@ -640,7 +640,7 @@ function NewVncDialog({ connectionId }: { connectionId: string }) {
   });
   async function submit() {
     const name = normalizeHost(hostname.trim()),
-      number = /^\s*\d+\s*$/.test(port) ? Number(port) : NaN;
+      number = wholeNumber(port);
     const found = { hostname: name ? undefined : 'Invalid hostname', port: number >= 1 && number <= 65535 ? undefined : 'Invalid port' };
     setErrors(found);
     if (!name || found.port) {

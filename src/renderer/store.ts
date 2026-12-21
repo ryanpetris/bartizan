@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { cut, errorMessageLimit } from '../core/errors';
 import {
   defaultSettings,
   type State,
@@ -181,16 +182,13 @@ export function describeError(error: unknown): { message: string; fields: Record
   return { message, fields };
 }
 
-/** Cuts text to a length without splitting a character. */
-const cut = (text: string, length: number) =>
-  text.length > length ? text.slice(0, /[\uD800-\uDBFF]/.test(text[length - 1]) ? length - 1 : length) : text;
 /** Reports an action's failures under the connection, and its label, as they are when the action starts. */
 export function reporter(source: string, connectionId?: string) {
   const name = connectionId === undefined ? undefined : connectionOf(connectionId)?.label;
   const label = name === undefined ? undefined : cut(name, 4096);
   return (error: unknown) => {
     const text = describeError(error).message;
-    const message = text.trim() ? cut(text, 16384) : 'Unknown error';
+    const message = text.trim() ? cut(text, errorMessageLimit) : 'Unknown error';
     // A report that cannot be delivered is dropped rather than reported again.
     api.reportError({ source, message, connectionId, label }).catch(() => {});
   };
@@ -412,8 +410,6 @@ export function selectedRow(selection: NonNullable<Selection>): Row | undefined 
 
 /** Tabs the user chose whose selection the main process has not confirmed yet. */
 export const tabIntents = new Map<string, string>();
-/** When the main process answered that it selected each session's chosen tab; a state soon after shows it. */
-export const selectedIntents = new Map<string, number>();
 export const activeTab = (workspace: Workspace) =>
   workspace.tabs.find((t) => t.id === (tabIntents.get(workspace.id) ?? workspace.activeTab));
 /** Makes a tab its browser session's active tab. */
@@ -421,18 +417,13 @@ export function activateTab(workspaceId: string, tabId: string) {
   const workspace = store.state.workspaces.find((w) => w.id === workspaceId);
   if (!workspace || tabId === (tabIntents.get(workspaceId) ?? workspace.activeTab)) return;
   tabIntents.set(workspaceId, tabId);
-  selectedIntents.delete(workspaceId);
   const failed = reporter('browser', workspace.connectionId);
-  // The reply can arrive before the state that includes the selection, so a selection made stays until that state.
-  void api.browser(workspaceId, 'select', tabId).then(
-    () => { if (tabIntents.get(workspaceId) === tabId) selectedIntents.set(workspaceId, performance.now()); },
-    (error: unknown) => {
-      failed(error);
-      if (tabIntents.get(workspaceId) !== tabId) return;
-      tabIntents.delete(workspaceId);
-      render();
-    },
-  );
+  void api.browser(workspaceId, 'select', tabId).catch((error: unknown) => {
+    failed(error);
+    if (tabIntents.get(workspaceId) !== tabId) return;
+    tabIntents.delete(workspaceId);
+    render();
+  });
 }
 export function selectTab(workspaceId: string, tabId?: string) {
   if (tabId) activateTab(workspaceId, tabId);

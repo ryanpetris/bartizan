@@ -1,4 +1,4 @@
-import { accessSync, constants, lstatSync, mkdirSync, realpathSync, statSync } from 'node:fs';
+import { accessSync, constants, lstatSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Document, isMap, isNode, isScalar, isSeq, visit } from 'yaml';
 import { z } from 'zod';
@@ -115,17 +115,17 @@ export async function prepareProfile(catalog: Catalog, draft: Draft, changes: Ch
   return { file, id: target, source: document.toString({ lineWidth: 0 }), catalog: { ...catalog, profiles, warnings }, profile: raw };
 }
 
-/** Refuses a changed source or target before the atomic replacement. */
+/** Refuses a changed source or target before saving. */
 function saveDocument(root: string, draft: Snapshot, source: string) {
   requireVersion2(root);
   const current = snapshot(draft.file);
   if (current.source !== draft.source || current.target !== draft.target) throw new Error('Configuration changed on disk; reopen the profile');
   if (current.target) {
     accessSync(current.target, constants.W_OK);
-    writeAtomic(current.target, source, statSync(current.target).mode & 0o777);
+    writeAtomic(current.target, source);
   } else {
     mkdirSync(dirname(draft.file), { recursive: true, mode: 0o700 });
-    writeAtomic(draft.file, source);
+    writeFileSync(draft.file, source, { flag: 'wx', mode: 0o600 });
   }
 }
 

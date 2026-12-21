@@ -1,13 +1,19 @@
-import { writeFileSync, chmodSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { chmodSync, closeSync, openSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-/** Replaces a file atomically using a temporary file in the same directory. */
-export function writeAtomic(file: string, source: string, mode = 0o600): void {
-  const directory = mkdtempSync(join(dirname(file), '.bartizan-'));
+/** Replace an existing file only after the full write succeeds. */
+export function writeAtomic(file: string, source: string): void {
+  const mode = statSync(file).mode & 0o777;
+  const temporary = join(dirname(file), `.${randomUUID()}.tmp`);
+  const fd = openSync(temporary, 'wx', 0o600);
   try {
-    const temporary = join(directory, 'data');
-    writeFileSync(temporary, source, { mode });
+    try { writeFileSync(fd, source); }
+    finally { closeSync(fd); }
     chmodSync(temporary, mode);
     renameSync(temporary, file);
-  } finally { rmSync(directory, { recursive: true, force: true }); }
+  } catch (error) {
+    unlinkSync(temporary);
+    throw error;
+  }
 }

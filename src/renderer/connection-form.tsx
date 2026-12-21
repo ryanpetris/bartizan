@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { settings, setting, type SectionId, type Method, type ProfileField } from '../profile-fields';
 import type { Spec } from '../core/config';
 import { builtins, profileIdPattern, type ProfileDraft, type ProfileChanges } from '../shared';
-import { Icon, IconButton, Button, NumberField, notNumber, useUnsavedNotice } from './ui';
+import { Icon, IconButton, Button, NumberField, wholeNumber, useUnsavedNotice } from './ui';
 import { api, store, render, run, describeError, report, profileName, activeConnection, focusConnection } from './store';
 import { openModal } from './dialogs';
 import { openMenu } from './menu';
@@ -63,11 +63,10 @@ function read(path: string, value: FieldValue, baseline: unknown): unknown {
   if (!def.kind) {
     if (def.numeric && /^\d+$/.test(value.text.trim())) return Number(value.text);
     if (def.number) {
-      if (notNumber(value.text)) throw new Error('Enter a number');
       if (!value.text.trim()) return undefined;
-      const number = Number(value.text),
+      const number = wholeNumber(value.text),
         [min, max] = def.number;
-      if (!Number.isInteger(number) || number < min || number > max)
+      if (!(number >= min && number <= max))
         throw new Error(`Enter a whole number from ${min} to ${max}`);
       return number;
     }

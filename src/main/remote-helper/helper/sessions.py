@@ -135,8 +135,6 @@ def candidates():
         try:
             with os.scandir(path) as entries:
                 for entry in entries:
-                    if len(paths) >= 1024:
-                        raise ValueError("Too many session sockets")
                     if backend == "herdr":
                         if entry.is_dir(follow_symlinks=False):
                             add(backend, os.path.join(entry.path, "herdr.sock"))
@@ -144,7 +142,7 @@ def candidates():
                         add(backend, entry.path)
         except FileNotFoundError:
             pass
-        except (OSError, ValueError) as error:
+        except OSError as error:
             errors.append(dict(message=(path + ": " + str(error))[:1024]))
 
     if shutil.which("tmux"):

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Errors, newestErrorFirst } from '../src/core/errors';
+import { Errors, errorMessageLimit, newestErrorFirst } from '../src/core/errors';
 
 test('current errors survive history clearing and resolve on recovery', async () => {
   let time = 10, updates = 0;
@@ -68,6 +68,16 @@ test('a burst emits one bounded snapshot per turn', async () => {
   assert.equal(updates[1].history.length, 0);
 });
 
+
+test('long diagnostics keep whole characters and group by the text shown', () => {
+  const errors = new Errors(() => {});
+  const prefix = 'x'.repeat(errorMessageLimit - 1);
+  for (const suffix of ['a', 'b']) errors.report({ source: 'test', message: prefix + '\u{10400}' + suffix });
+  for (const suffix of ['a', 'b']) errors.sync(prefix + '\u{10400}' + suffix);
+  const { history, current } = errors.snapshot();
+  assert.deepEqual(history.map(entry => [entry.message, entry.count]), [[prefix, 2], [prefix, 1]]);
+  assert.equal(current[0].message, prefix);
+});
 
 test('independent current problems resolve separately and survive config updates', () => {
   const errors = new Errors(() => {});

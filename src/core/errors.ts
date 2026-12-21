@@ -1,5 +1,15 @@
 import type { ErrorEntry, ErrorLog, ErrorReport } from '../shared';
 
+export const errorMessageLimit = 16384;
+
+/** Cuts text to a length without splitting a character. */
+export const cut = (text: string, length: number) =>
+  text.length > length ? text.slice(0, /[\uD800-\uDBFF]/.test(text[length - 1]) ? length - 1 : length) : text;
+
+function truncate(input: ErrorReport) {
+  return { ...input, message: cut(input.message, errorMessageLimit) };
+}
+
 /** IDs increase by magnitude within backend and page-local errors. */
 export const newestErrorFirst = (a: ErrorEntry, b: ErrorEntry) => b.lastTime - a.lastTime || Math.abs(b.id) - Math.abs(a.id);
 
@@ -24,22 +34,24 @@ export class Errors {
   }
   private add(input: ErrorReport, kind: ErrorEntry['kind']) {
     const time = this.now();
-    const entry: ErrorEntry = { ...input, label: input.label ?? (input.connectionId ? 'Connection' : 'App'), message: input.message.slice(0, 16384), id: ++this.nextId, kind, time, lastTime: time, count: 1 };
+    const entry: ErrorEntry = { ...input, label: input.label ?? (input.connectionId ? 'Connection' : 'App'), id: ++this.nextId, kind, time, lastTime: time, count: 1 };
     this.history.push(entry);
     if (this.history.length > 200) this.history.shift();
     return entry;
   }
   report(input: ErrorReport) {
+    input = truncate(input);
     const last = this.history.at(-1);
-    if (last?.kind === 'event' && last.source === input.source && last.connectionId === input.connectionId && last.message === input.message.slice(0, 16384)) {
+    if (last?.kind === 'event' && last.source === input.source && last.connectionId === input.connectionId && last.message === input.message) {
       last.count++;
       last.lastTime = this.now();
     } else this.add(input, 'event');
     this.notify();
   }
   setCurrent(key: string, input?: ErrorReport) {
+    if (input) input = truncate(input);
     const previous = this.current.get(key);
-    if (previous && input && previous.message === input.message.slice(0, 16384) &&
+    if (previous && input && previous.message === input.message &&
         previous.connectionId === input.connectionId && previous.terminalId === input.terminalId &&
         previous.label === (input.label ?? (input.connectionId ? 'Connection' : 'App'))) return;
     if (!previous && !input) return;

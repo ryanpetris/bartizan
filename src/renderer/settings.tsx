@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Settings as SettingsValue } from '../shared';
-import { NumberField, moveFocus } from './ui';
+import { NumberField, moveFocus, wholeNumber } from './ui';
 import { themeIds, themes } from '../themes';
 import { registry } from './themes';
 import { api, store, render, report } from './store';
@@ -35,7 +35,10 @@ const sections: readonly (readonly [SectionId, string])[] = [
 ];
 /** Text typed into a field that is saved once confirmed. */
 type Drafts = { interfaceFont?: string; terminalFont?: string; terminalFontSize?: string };
-const validSize = (text: string) => /^\s*\d+\s*$/.test(text) && Number(text) >= 8 && Number(text) <= 32;
+const validSize = (text: string) => {
+  const size = wholeNumber(text);
+  return size >= 8 && size <= 32;
+};
 /** The arrow keys, Home and End move a radio group's choice, as they move a group of radio buttons'. */
 function radioKeys(event: KeyboardEvent<HTMLElement>) {
   const options = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];

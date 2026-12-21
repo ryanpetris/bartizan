@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { notNumber, stepNumber } from '../src/renderer/ui';
+import { wholeNumber, stepNumber } from '../src/renderer/ui';
 
-test('number fields read text as a number field does', () => {
-  for (const text of ['', ' ', '13', ' 13 ', '-4', '12.5', '.5', '1e3', '1E-2', '3e38']) assert.equal(notNumber(text), false, text);
-  for (const text of ['abc', '1,5', '+3', '5.', '1e', '--1', '1 2', '0x10', 'Infinity', '4e38', '1e400']) assert.equal(notNumber(text), true, text);
+test('number fields accept decimal digits and surrounding spaces', () => {
+  assert.equal(wholeNumber(' 013 '), 13);
+  assert.equal(wholeNumber('0'), 0);
+  for (const text of ['', ' ', '1.5', '1e3', '-1', '0x10', '1 2']) assert.ok(Number.isNaN(wholeNumber(text)), text);
 });
 
 test('number fields step whole numbers within their range as spin buttons do', () => {
@@ -20,7 +21,7 @@ test('number fields step whole numbers within their range as spin buttons do', (
   assert.equal(stepNumber('40', -1, 8, 32), 32);
   assert.equal(stepNumber('40', 1, 8, 32), undefined);
   // Text that is no number steps from zero, into the range.
-  for (const text of ['', 'abc']) {
+  for (const text of ['', 'abc', '0x10', '0b11', '0o10', '1e2']) {
     assert.equal(stepNumber(text, 1, 8, 32), 8);
     assert.equal(stepNumber(text, -1, 8, 32), 8);
     assert.equal(stepNumber(text, 1, 0, 100000), 1);
