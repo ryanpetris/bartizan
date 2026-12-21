@@ -2,9 +2,13 @@
 
 # Configuration
 
-Bartizan reads `config.yaml` from its application data directory, normally `~/.config/bartizan/` on Linux. Start with `bartizan --config ./config.yaml` to choose another file. The command-line path resolves against your working directory. A missing file is created with `version: 1`.
+Bartizan keeps `config.yaml` and `ssh/known_hosts` in its application data directory. On Linux, that is `$XDG_CONFIG_HOME/bartizan`, or `~/.config/bartizan` by default. On macOS, it is Bartizan's directory under `~/Library/Application Support/`. `BARTIZAN_DATA_DIR` selects a different data directory.
+
+Start with `bartizan --config ./config.yaml` to choose another file. `--config` selects only the YAML file and leaves the data directory unchanged. The command-line path resolves against your working directory, and Bartizan creates a missing file with `version: 1`.
 
 A second launch focuses the existing instance. Quit the running instance before starting with a different configuration.
+
+The desktop app runs browser sessions in memory with HTTP caching disabled. On Linux, Electron puts its disposable files under `$XDG_CACHE_HOME/bartizan`, or `~/.cache/bartizan` by default. On macOS, it uses `~/Library/Caches/app.bartizan.desktop`. Each data directory has its own `electron-<hash>` subdirectory there. With Bartizan closed, you can delete that subdirectory without losing profiles or SSH trust decisions.
 
 ## File Structure
 

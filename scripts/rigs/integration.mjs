@@ -76,7 +76,7 @@ await withDirectory('integration', async (directory, cleanup) => {
   await expect(search).toHaveValue('r');
   await search.fill('');
   await testProfileLaunch(app, config, url('autoclose'));
-  await testHostKeyPins(app, config, sshd.hostKey, `${sshd.identity}.pub`);
+  await testHostKeyPins(app, config, trust, sshd.hostKey, `${sshd.identity}.pub`);
   // The hidden application menu holds page shortcuts and the fullscreen accelerator.
   const menu = await application.evaluate(({ Menu, BrowserWindow }) => ({ visible: BrowserWindow.getAllWindows()[0].isMenuBarVisible(), items: Menu.getApplicationMenu().items.flatMap(item => item.submenu.items.map(entry => ({ label: entry.label, role: entry.role ?? null, accelerator: entry.accelerator }))) }));
   assert.equal(menu.visible, false);

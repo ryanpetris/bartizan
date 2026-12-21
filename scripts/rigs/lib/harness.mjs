@@ -161,7 +161,7 @@ export async function launch(directory, config, { args = [], env = {}, colorSche
   const application = await _electron.launch({
     chromiumSandbox: true, colorScheme, executablePath: executable,
     args: [...(executable ? [] : ['.']), ...graphicsArgs, ...(config ? ['--config', config] : []), ...args],
-    env: { ...process.env, BARTIZAN_DATA_DIR: join(directory, 'state'), ...env },
+    env: { ...process.env, BARTIZAN_DATA_DIR: join(directory, 'state'), XDG_CACHE_HOME: join(directory, 'cache'), ...env },
   });
   const page = await application.firstWindow();
   const errors = [];

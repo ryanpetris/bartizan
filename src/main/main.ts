@@ -1,6 +1,7 @@
 import { app, BrowserWindow, WebContentsView, Menu, ipcMain, dialog, nativeTheme, clipboard, type IpcMainInvokeEvent, type IpcMainEvent } from 'electron';
-import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { hash, randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { configurationFile } from '../core/config';
@@ -26,17 +27,31 @@ if (process.env.ELECTRON_DISABLE_SANDBOX || ['no-sandbox', 'disable-seccomp-filt
   app.exit(1);
 }
 app.enableSandbox();
-if (process.env.BARTIZAN_DATA_DIR) app.setPath('userData', process.env.BARTIZAN_DATA_DIR);
-app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'disable_non_proxied_udp');
+const directory = resolve(process.env.BARTIZAN_DATA_DIR || app.getPath('userData'));
 let onInstance = () => {};
 let closing: Promise<void> | undefined, exiting = false;
 app.on('second-instance', () => onInstance());
-if (!app.requestSingleInstanceLock()) app.quit();
-else void app.whenReady().then(async () => {
+// Lock the data directory even when two launches use different cache roots.
+app.setPath('userData', directory);
+// A graceful quit lets Chromium initialize a profile in the data directory.
+if (!app.requestSingleInstanceLock()) app.exit(0);
+else {
+  const xdg = process.env.XDG_CACHE_HOME;
+  const cache = process.platform === 'darwin'
+    ? join(app.getPath('home'), 'Library', 'Caches', 'app.bartizan.desktop')
+    : join(xdg && isAbsolute(xdg) ? xdg : join(app.getPath('home'), '.cache'), 'bartizan');
+  const profile = join(cache, `electron-${hash('sha256', directory)}`);
+  mkdirSync(profile, { recursive: true, mode: 0o700 });
+  app.setPath('userData', profile);
+  app.commandLine.appendSwitch('disable-http-cache');
+  app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'disable_non_proxied_udp');
+  void app.whenReady().then(openWindow);
+}
+async function openWindow() {
   observeGraphics();
   Menu.setApplicationMenu(null);
   let file: string;
-  try { file = configurationFile(args, process.cwd(), join(app.getPath('userData'), 'config.yaml')); }
+  try { file = configurationFile(args, process.cwd(), join(directory, 'config.yaml')); }
   catch (error) { console.error(String(error)); app.exit(1); return; }
   let settings = { ...defaultSettings };
   nativeTheme.themeSource = settings.appearance;
@@ -48,7 +63,7 @@ else void app.whenReady().then(async () => {
     return { height, color: modal ? '#00000000' : color, symbolColor: modal ? modalSymbolColor : symbolColor };
   };
   // Remote programs wait for terminals to process their output, so the page keeps its pace while the window is hidden.
-  const window = new BrowserWindow({ show: false, width: 1250, height: 820, minWidth: 800, minHeight: 500, title: 'Bartizan', titleBarStyle: 'hidden', titleBarOverlay: process.platform === 'darwin' ? true : titleBarOverlay(), webPreferences: { preload: join(__dirname, '../preload/preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } });
+  const window = new BrowserWindow({ show: false, width: 1250, height: 820, minWidth: 800, minHeight: 500, title: 'Bartizan', titleBarStyle: 'hidden', titleBarOverlay: process.platform === 'darwin' ? true : titleBarOverlay(), webPreferences: { partition: 'bartizan', preload: join(__dirname, '../preload/preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } });
   const overlays = new Overlays(window, updateTitleBar);
   function updateTitleBar() {
     if (process.platform !== 'darwin' && !window.isDestroyed()) window.setTitleBarOverlay(titleBarOverlay(overlays.holdsModal()));
@@ -76,7 +91,7 @@ else void app.whenReady().then(async () => {
   });
   const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) => event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === origin;
   const backend = await createBackend({
-    file, directory: app.getPath('userData'), helper: join(__dirname, 'askpass.cjs'),
+    file, directory, helper: join(__dirname, 'askpass.cjs'),
     capabilities: { embeddedBrowser: true, nativeFilePicker: true, externalBrowser: externalBrowserAvailable(), vnc: true }, send,
     appearance(value) { settings = value; nativeTheme.themeSource = settings.appearance; updateTitleBar(); },
     extend({ sessions, send, handle, serialize, terminalConnection, reportError }) {
@@ -329,7 +344,7 @@ else void app.whenReady().then(async () => {
   });
   if (developmentURL) await window.loadURL(origin);
   else await window.loadFile(html);
-});
+}
 app.on('window-all-closed', () => app.quit());
 // Quitting waits a few seconds at most for SSH processes to end and their temporary files to go.
 app.on('will-quit', event => {

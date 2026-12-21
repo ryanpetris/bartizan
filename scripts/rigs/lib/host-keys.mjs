@@ -2,13 +2,12 @@ import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
 import { openConnect } from './profile-launch.mjs';
 import { chooseOption } from './harness.mjs';
 
-export async function testHostKeyPins(app, config, publicKey, otherPublicKey) {
-  const { application, page, state, api } = app;
+export async function testHostKeyPins(app, config, trustFile, publicKey, otherPublicKey) {
+  const { page, state, api } = app;
   const original = await readFile(config, 'utf8');
   const fingerprint = execFileSync('ssh-keygen', ['-lf', publicKey, '-E', 'sha256'], { encoding: 'utf8' }).split(' ')[1];
   const key = (await readFile(publicKey, 'utf8')).trim();
@@ -23,7 +22,6 @@ export async function testHostKeyPins(app, config, publicKey, otherPublicKey) {
     await writeFile(config, stringify(document));
     await api('reloadConfig');
   };
-  const trustFile = join(await application.evaluate(({ app }) => app.getPath('userData')), 'ssh', 'known_hosts');
   const trust = await readFile(trustFile, 'utf8');
   await page.evaluate(() => {
     window.rigPinOutput = '';

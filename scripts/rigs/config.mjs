@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { access, readFile, writeFile } from 'node:fs/promises';
+import { access, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { withDirectory, launch, waitFor } from './lib/harness.mjs';
@@ -88,7 +88,7 @@ await withDirectory('config', async (directory, cleanup) => {
 
   const executable = await app.application.evaluate(({ app }) => ({ path: process.execPath, args: process.defaultApp ? [app.getAppPath()] : [] }));
   const other = join(directory, 'other.yaml');
-  const child = spawn(executable.path, [...executable.args, '--config', other], { cwd: directory, env: { ...process.env, BARTIZAN_DATA_DIR: data }, stdio: ['ignore', 'ignore', 'pipe'] });
+  const child = spawn(executable.path, [...executable.args, '--config', other], { cwd: directory, env: { ...process.env, BARTIZAN_DATA_DIR: data, XDG_CACHE_HOME: join(directory, 'other-cache') }, stdio: ['ignore', 'ignore', 'pipe'] });
   let output = '';
   child.stderr.setEncoding('utf8').on('data', chunk => { output += chunk; });
   const timer = setTimeout(() => child.kill('SIGKILL'), 15000);
@@ -100,8 +100,15 @@ await withDirectory('config', async (directory, cleanup) => {
   assert.equal(after.file, file);
   assert.equal(after.defaults.port, 2201);
   await assert.rejects(access(other), { code: 'ENOENT' });
+  await assert.rejects(access(join(directory, 'other-cache', 'bartizan')), { code: 'ENOENT' });
   console.log('A second instance exits without creating or opening its configuration.');
 
+  const profile = await app.application.evaluate(({ app }) => app.getPath('userData'));
+  assert.ok(profile.startsWith(join(directory, 'cache', 'bartizan', 'electron-')));
+  await app.close();
+  app = undefined;
+  assert.deepEqual((await readdir(data)).sort(), ['config.yaml', 'ssh']);
+  await rm(profile, { recursive: true });
   ({ state } = await start());
   assert.deepEqual((await state()).profiles.map(p => p.id), ['fixture']);
   const custom = join(directory, 'nested', 'custom.yml');
