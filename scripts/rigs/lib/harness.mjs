@@ -1,7 +1,8 @@
+import { stringify } from 'yaml';
 import { _electron } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -149,11 +150,22 @@ export async function startSshd(directory, { host = '127.0.0.1', passphrase = ''
   return { host, port, pid: child.pid, hostKey: `${hostKey}.pub`, identity, log: () => log, stop: () => child.kill() };
 }
 
-/** YAML for a profile that signs in to a rig sshd with its identity. */
-export const sshProfile = (sshd, extra = '') => `    host: "${sshd.host}"\n    port: ${sshd.port}\n    auth:\n      method: key\n      identity_files: [${JSON.stringify(sshd.identity)}]\n    host_keys:\n      policy: accept-new\n${extra}`;
+export const sshProfile = sshd => ({
+  host: sshd.host, port: sshd.port, auth: { method: 'key', identity_files: [sshd.identity] }, host_keys: { policy: 'accept-new' },
+});
+
+export async function writeConfig(directory, profiles, settings = {}, defaults) {
+  const root = join(directory, 'configuration');
+  await mkdir(join(root, 'profiles'), { recursive: true });
+  await writeFile(join(root, 'config.yaml'), 'version: 2\n');
+  await writeFile(join(root, 'settings.yaml'), stringify(settings));
+  if (defaults) await writeFile(join(root, 'defaults.yaml'), stringify(defaults));
+  for (const [id, profile] of Object.entries(profiles)) await writeFile(join(root, 'profiles', id + '.yaml'), stringify(profile));
+  return root;
+}
 
 /**
- * Launches the application, with a configuration file when one is given. State events are recorded in the main process
+ * Launches the application, with a configuration directory when one is given. State events are recorded in the main process
  * after a reload, so `state()` returns the latest state the renderer received. `errors` collects uncaught page errors.
  */
 export async function launch(directory, config, { args = [], env = {}, colorScheme = null, beforeReload } = {}) {

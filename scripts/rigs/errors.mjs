@@ -1,13 +1,13 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withDirectory, launch, chooseOption } from './lib/harness.mjs';
 
 await withDirectory('errors', async (directory, cleanup) => {
   const config = join(directory, 'config.yaml');
   await writeFile(config, 'version: [\n');
-  const app = await launch(directory, config);
+  const app = await launch(directory, directory);
   cleanup(app.close);
   const { application, page, api, errors } = app;
   // The error panel draws in the modal overlay, which a reload replaces.
@@ -44,17 +44,19 @@ await withDirectory('errors', async (directory, cleanup) => {
   await expect(current()).toContainText('Invalid YAML');
   await expect(page.locator('#error-count')).toHaveText('1');
   await dialogs.keyboard.press('Escape');
-  const partial = 'version: 1\nprofiles:\n  bad.id: {}\n  other.id: {}\n  kept:\n    host: example.invalid\n    host_keys: {public_keys: ["ssh-unknown ignored"]}\n';
-  await writeFile(config, partial);
+  await writeFile(config, 'version: 2\n');
+  await mkdir(join(directory, 'profiles'));
+  for (const id of ['bad.id', 'other.id']) await writeFile(join(directory, 'profiles', id + '.yaml'), '{}');
+  await writeFile(join(directory, 'profiles/kept.yaml'), 'host: example.invalid\nhost_keys: {public_keys: ["ssh-unknown ignored"]}\n');
   await api('reloadConfig');
   await expect(page.locator('.profile-row[data-id="kept"]')).toBeVisible();
   await button().click();
-  await expect(current()).toContainText('profiles.kept.host_keys.public_keys.0');
-  await expect(current()).toContainText('profiles.bad.id');
-  await expect(current()).toContainText('profiles.other.id');
+  await expect(current()).toContainText('profiles/kept.yaml: host_keys.public_keys.0');
+  await expect(current()).toContainText('profiles/bad.id.yaml');
+  await expect(current()).toContainText('profiles/other.id.yaml');
   await clearHistory().click();
   await dialogs.keyboard.press('Escape');
-  await writeFile(config, 'version: 1\n');
+  await rm(join(directory, 'profiles'), { recursive: true });
   await api('reloadConfig');
   await expect(page.locator('#error-count')).toBeHidden();
   await button().click();

@@ -2,50 +2,84 @@
 
 # Configuration
 
-Bartizan keeps `config.yaml` and `ssh/known_hosts` in its application data directory. On Linux, that is `$XDG_CONFIG_HOME/bartizan`, or `~/.config/bartizan` by default. On macOS, it is Bartizan's directory under `~/Library/Application Support/`. `BARTIZAN_DATA_DIR` selects a different data directory.
+Bartizan reads `config.yaml` along with optional `settings.yaml`, `defaults.yaml`, and `profiles/<id>.yaml` files from its configuration directory. By default, that directory is the application data directory. On Linux, it is `$XDG_CONFIG_HOME/bartizan`, or `~/.config/bartizan` when `XDG_CONFIG_HOME` is unset. On macOS, it is Bartizan's directory under `~/Library/Application Support/`. `BARTIZAN_DATA_DIR` selects a different data directory.
 
-Start with `bartizan --config ./config.yaml` to choose another file. `--config` selects only the YAML file and leaves the data directory unchanged. The command-line path resolves against your working directory, and Bartizan creates a missing file with `version: 1`.
+Pass `--config DIR` to `bartizan` or `bartizan serve` to use a different configuration directory, such as `bartizan --config ./config` or `bartizan serve --config ./config`. The `--config` path resolves against your working directory. `--config` changes only where Bartizan reads and writes YAML configuration files. SSH host key trust in `ssh/known_hosts` and the desktop app's single-instance lock stay tied to the application data directory, including when `BARTIZAN_DATA_DIR` is set.
 
-A second launch focuses the existing instance. Quit the running instance before starting with a different configuration.
+At startup, Bartizan creates `config.yaml` with only `version: 2` if the file does not exist. Bartizan creates `settings.yaml` when you first save app settings and `profiles/` when you first save a profile. You can add `settings.yaml` or `defaults.yaml` at any time.
+
+A second desktop launch focuses the existing instance for that data directory. Quit the running instance before starting with a different configuration directory, or set `BARTIZAN_DATA_DIR` for a separate instance.
 
 The desktop app runs browser sessions in memory with HTTP caching disabled. On Linux, Electron puts its disposable files under `$XDG_CACHE_HOME/bartizan`, or `~/.cache/bartizan` by default. On macOS, it uses `~/Library/Caches/app.bartizan.desktop`. Each data directory has its own `electron-<hash>` subdirectory there. With Bartizan closed, you can delete that subdirectory without losing profiles or SSH trust decisions.
 
-## File Structure
+## Directory Layout
 
-The top-level fields are `version`, `settings`, `defaults`, and `profiles`. Only `version` is required, and it must be `1`. Bartizan skips invalid settings, unknown fields, invalid list entries, and malformed profiles. It names skipped items in Errors. Invalid YAML or an unsupported version prevents reload and keeps the previous configuration active. UI editors validate changes, while unrelated edits preserve ignored YAML.
+The configuration directory holds four kinds of YAML files.
+
+- `config.yaml` holds only `version` at the top level. `version` is required and must be `2`.
+- `settings.yaml` is optional and holds app settings at the top level, with no `version` key.
+- `defaults.yaml` is optional and holds direct connection fields at the top level, with no wrapper mapping. Both direct connections and saved profiles inherit from it.
+- `profiles/<id>.yaml` is optional and holds one saved profile per `.yaml` file directly under `profiles/`, with profile fields at the top level and no wrapper mapping.
+
+The filename without `.yaml` supplies the profile ID. Profile IDs accept letters, digits, `_`, and `-`, and `__proto__` is not allowed. Edit `label` to change the display name shown in the UI, or rename the `.yaml` file to change the profile ID.
+
+`config.yaml`
 
 ```yaml
-version: 1
-settings:
-  appearance: system
-  terminalAppearance: dark
-  terminalFontSize: 14
-defaults:
-  username: demo
-  auth:
-    method: key
-    identity_files: [./keys/demo_ed25519]
-profiles:
-  development:
-    label: Development
-    host: dev.example.com
-    tags: [web, development]
-  staging:
-    label: Staging
-    host: staging.example.com
-    port: 2222
-    tags: [web, staging]
+version: 2
+```
+
+`settings.yaml`
+
+```yaml
+appearance: system
+terminalAppearance: dark
+terminalFontSize: 14
+```
+
+`defaults.yaml`
+
+```yaml
+username: demo
+auth:
+  method: key
+  identity_files: [./keys/demo_ed25519]
+```
+
+`profiles/development.yaml`
+
+```yaml
+label: Development
+host: dev.example.com
+tags: [web, development]
+```
+
+`profiles/staging.yaml`
+
+```yaml
+label: Staging
+host: staging.example.com
+port: 2222
+tags: [web, staging]
 ```
 
 These are example destinations and credentials. Substitute your server and key file.
 
-Profiles inherit built-in defaults, then `defaults`, then their own fields. Nested mappings merge by field. Lists replace inherited lists; an empty list clears one. A credential source replaces the entire inherited credential source.
+Direct connections inherit built-in defaults, then `defaults.yaml`. Saved profiles inherit built-in defaults, then `defaults.yaml`, then their own `profiles/<id>.yaml`. Nested mappings merge by field. Lists replace inherited lists, and an empty list `[]` clears an inherited list. A credential source replaces the entire inherited credential source.
 
-Profile IDs use letters, digits, `_` and `-`; `__proto__` is not allowed. Tags belong to profiles, not defaults. Tags are trimmed and deduplicated without regard to case.
+Tags belong only in profile files, not in `defaults.yaml`. Bartizan trims tags and deduplicates them without regard to case. YAML anchors and aliases apply only within a single file.
 
-After editing the file, choose **Reload Configuration** in Connect. Connection settings take effect on subsequent connections. App settings apply on reload. Saving through the UI edits the YAML document and retains comments, though formatting may change. If the file changed after a profile form opened, reopen the form before saving.
+On startup, if `config.yaml` has `version: 1`, Bartizan reads it and writes `settings.yaml`, `defaults.yaml`, and one `profiles/<id>.yaml` file per profile as needed. Conversion requires a valid version 1 configuration and no existing split files. If Bartizan reports an invalid field or a conflicting file, correct it and restart Bartizan. Bartizan creates no backup and atomically replaces `config.yaml` with `version: 2` only after every file write succeeds. If a write fails, the original `config.yaml` remains intact.
+
+Bartizan skips invalid settings, unknown fields, invalid list entries, and malformed profiles, and names skipped items in Errors. Syntax errors in any YAML file or an invalid `config.yaml`, including an unsupported `version`, prevent reload and keep the last good configuration active. At startup, the same errors leave Bartizan with built-in settings and no saved profiles or connection overrides.
+
+After editing files on disk, choose **Reload Configuration** in Connect. App settings apply on reload, and connection settings take effect on subsequent connections.
+
+UI editors validate changes before saving. Each UI save atomically writes only its own file, `settings.yaml` for app settings or `profiles/<id>.yaml` for a profile. Saves preserve comments, unrelated ignored YAML in that file, file permissions, and symlinks, though YAML formatting may change. If a profile's own file changes on disk after its form opens, reopen the form before saving. Changes to other files do not invalidate an open draft.
 
 ## App Settings
+
+App settings sit at the top level of `settings.yaml`, with no `version` key.
 
 | Setting | Default | Accepted values |
 | --- | --- | --- |
@@ -58,29 +92,29 @@ After editing the file, choose **Reload Configuration** in Connect. Connection s
 | `terminalLigatures` | `true` | Boolean |
 | `terminalWebgl` | `true` | Boolean |
 | `alwaysShowFocusOutlines` | `false` | Boolean |
-| `remoteSessionIntegration` | `true` | Discover tmux, screen and Herdr sessions on the host |
+| `remoteSessionIntegration` | `true` | Discover tmux, screen, and Herdr sessions on the host |
 
-Console uses `terminalFont` for its interface as well; `interfaceFont` applies to the other themes.
+Console uses `terminalFont` for its interface as well, while `interfaceFont` applies to the other themes.
 
 ## Connection Fields
 
-The fields below work in `defaults` or an individual profile, except `tags`.
+The fields below work at the top level of `defaults.yaml` or any `profiles/<id>.yaml` file, except `tags`, which belongs only in profile files.
 
 | Field | Behavior |
 | --- | --- |
-| `label` | Display name; otherwise the profile ID or direct connection's host |
+| `label` | Display name, defaulting to the profile ID or the direct connection host |
 | `host` | Required when connecting. Accepts an ASCII or internationalized hostname, an IPv4 address, or an IPv6 address |
 | `username` | Remote account, which may contain spaces or `@`. When omitted or empty, OpenSSH uses the local account name |
-| `port` | Integer from 1 to 65535; default 22 |
-| `tags` | List of search tags, only in profiles |
+| `port` | Integer from 1 to 65535, defaulting to 22 |
+| `tags` | List of search tags, allowed only in profile files |
 | `terminal.font` | Override the global terminal font |
 | `terminal.font_size` | Override the global size, from 8 to 32 |
 | `terminal.ligatures` | Override the global ligature setting |
 | `terminal.webgl` | Override the global WebGL setting |
-| `remote_sessions` | Boolean; overrides the global remote sessions setting |
-| `terminal.scrollback` | Integer from 0 to 100000; default 5000 lines |
+| `remote_sessions` | Boolean that overrides the global remote sessions setting |
+| `terminal.scrollback` | Integer from 0 to 100000, defaulting to 5000 lines |
 
-Key, agent socket and credential file paths resolve relative to the configuration file. `~` and `~/` expand to your home directory. Environment variables are not expanded.
+Key, agent socket, and credential file paths resolve relative to the configuration root directory, even inside `profiles/<id>.yaml`. `~` and `~/` expand to your home directory. Environment variables are not expanded.
 
 ## Authentication
 
@@ -116,7 +150,7 @@ password: {source: literal, value: example-password}
 
 Prompting is the default. File sources must contain a single UTF-8 line; one trailing newline is stripped. Credentials have a maximum length of 1023 UTF-8 bytes and cannot contain NUL, CR or LF.
 
-Bartizan supplies a configured password or passphrase once per connection for its matching OpenSSH prompt. Retries and other prompts come to you. Keyboard-interactive prompts are answered interactively. Literal credentials are plain text in your YAML file, but are redacted from renderer state, the form and command preview.
+Bartizan supplies a configured password or passphrase once per connection for its matching OpenSSH prompt. Retries and other prompts come to you. Keyboard-interactive prompts are answered interactively. Literal credentials sit in plain text in your YAML files, and Bartizan redacts them from renderer state, the form, and the command preview.
 
 ## Host Keys
 

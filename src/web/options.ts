@@ -1,12 +1,13 @@
+import { configPath } from '../core/config';
 import { parseArgs } from 'node:util';
 import { isIP } from 'node:net';
 import { lookup } from 'node:dns/promises';
 import { createInterface } from 'node:readline/promises';
 
 export function serverOptions(args: string[]) {
-  const { values } = parseArgs({ args, options: { host: { type: 'string', default: '127.0.0.1' }, port: { type: 'string', default: '3000' }, config: { type: 'string' }, 'allow-remote': { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h' } } });
+  const { values } = parseArgs({ args, options: { host: { type: 'string', default: '127.0.0.1' }, port: { type: 'string', default: '3000' }, config: { type: 'string', multiple: true }, 'allow-remote': { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h' } } });
   if (!values.host || !/^\d+$/.test(values.port!) || Number(values.port) > 65535) throw new Error('Expected --host ADDRESS and --port 0–65535');
-  return { host: values.host, port: Number(values.port), config: values.config, allowRemote: values['allow-remote'], help: values.help };
+  return { host: values.host, port: Number(values.port), config: configPath(values.config), allowRemote: values['allow-remote'], help: values.help };
 }
 export const isLoopback = (address: string) => address === '::1' || (isIP(address) === 4 && address.startsWith('127.'));
 /** Bind the address we checked, rather than resolving a hostname again when listening. */

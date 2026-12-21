@@ -4,7 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { writeFile, readFile, mkdir, chmod, rm, access, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { userInfo } from 'node:os';
-import { withDirectory, startSshd, sshProfile, launch, freePort } from './lib/harness.mjs';
+import { withDirectory, startSshd, sshProfile, launch, freePort, writeConfig } from './lib/harness.mjs';
 
 execFileSync('python3', ['-B', 'tests/remote-applications.py'], { stdio: 'inherit' });
 execFileSync('python3', ['-B', 'tests/vscode-startup.py'], { stdio: 'inherit' });
@@ -43,8 +43,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   const shell = join(directory, 'shell');
   await executable(shell, `#!/bin/sh\nexport HOME='${home}'\nunset T3CODE_HOME\nexport PATH='${bin}':/usr/bin:/bin\nexport SHELL='${login}'\nexport TMUX_TMPDIR='${directory}'\nexport XDG_CACHE_HOME='${cache}'\nexport XDG_DATA_HOME='${data}'\nif [ -z "$SSH_ORIGINAL_COMMAND" ]; then exec /bin/sh; fi\nexec /bin/sh -c "$SSH_ORIGINAL_COMMAND"\n`);
   const sshd = await startSshd(directory, { config: `ForceCommand ${shell}\n` }); cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nsettings:\n  remoteSessionIntegration: false\nprofiles:\n  test:\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { test: sshProfile(sshd) }, { remoteSessionIntegration: false });
   const app = await launch(directory, config); cleanup(app.close);
   const { api, page, waitState, application } = app;
   const connection = await api('connect', { profileId: 'test' });

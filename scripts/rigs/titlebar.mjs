@@ -2,9 +2,7 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { launch, sshProfile, startSshd, waitFor, withDirectory } from './lib/harness.mjs';
+import { launch, sshProfile, startSshd, waitFor, withDirectory, writeConfig } from './lib/harness.mjs';
 import { openSettings, closeSettings } from './lib/settings.mjs';
 
 await withDirectory('titlebar', async (directory, cleanup) => {
@@ -13,8 +11,7 @@ await withDirectory('titlebar', async (directory, cleanup) => {
   await waitFor(() => execFileSync('xprop', ['-root', '_NET_SUPPORTING_WM_CHECK'], { encoding: 'utf8' }).includes('window id #'), 'the window manager');
   const sshd = await startSshd(directory);
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nprofiles:\n  fixture:\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { fixture: sshProfile(sshd) });
   const app = await launch(directory, config);
   let closed = false;
   cleanup(() => closed || app.close());

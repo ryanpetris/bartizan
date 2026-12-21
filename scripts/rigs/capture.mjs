@@ -1,10 +1,8 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { join } from 'node:path';
-import { withDirectory, startSshd, sshProfile, launch, waitFor } from './lib/harness.mjs';
+import { withDirectory, startSshd, sshProfile, launch, waitFor, writeConfig } from './lib/harness.mjs';
 
 await withDirectory('capture', async (directory, cleanup) => {
   const server = createServer((_request, response) => {
@@ -28,8 +26,7 @@ await withDirectory('capture', async (directory, cleanup) => {
   const url = `http://127.0.0.1:${server.address().port}`;
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nsettings:\n  remoteSessionIntegration: false\nprofiles:\n  rig:\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { rig: sshProfile(sshd) }, { remoteSessionIntegration: false });
   const wm = spawn('openbox', ['--sm-disable'], { stdio: 'ignore' });
   cleanup(() => wm.kill());
   await waitFor(() => execFileSync('xprop', ['-root', '_NET_SUPPORTING_WM_CHECK'], { encoding: 'utf8' }).includes('window id #'));

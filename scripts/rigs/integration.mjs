@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
-import { withDirectory, startSshd, launch, waitFor } from './lib/harness.mjs';
+import { withDirectory, startSshd, launch, waitFor, sshProfile, writeConfig } from './lib/harness.mjs';
 import { handleAuthentication, testAuthentication } from './lib/http-auth.mjs';
 import { testTerminalRendering } from './lib/terminal-rendering.mjs';
 import { testClipboard } from './lib/clipboard.mjs';
@@ -60,10 +60,12 @@ await withDirectory('integration', async (directory, cleanup) => {
   // The identity path exercises OpenSSH token escaping.
   const sshd = await startSshd(directory, { passphrase: 'rig-passphrase', name: '100%identity' });
   cleanup(sshd.stop);
-  const profile = (host, policy) => `    host: "${host}"\n    port: ${sshd.port}\n    auth:\n      method: key\n      identity_files: [${JSON.stringify(sshd.identity)}]\n      passphrase: {source: literal, value: rig-passphrase}\n    host_keys:\n      policy: ${policy}\n`;
-  const config = join(directory, 'rig.yaml');
-  // `ask` uses another host name, so its trust decisions stay apart from the other profiles'.
-  await writeFile(config, `version: 1\nprofiles:\n  rig:\n${profile('127.0.0.1', 'accept-new')}  other:\n${profile('127.0.0.1', 'accept-new')}  ask:\n${profile('localhost', 'ask')}  template:\n    host: "127.0.0.1"\n    port: ${sshd.port}\n    auth:\n      method: key\n  broken: {}\n`);
+  const profile = sshProfile(sshd);
+  profile.auth.passphrase = { source: 'literal', value: 'rig-passphrase' };
+  const config = await writeConfig(directory, {
+    rig: profile, other: profile, ask: { ...profile, host: 'localhost', host_keys: { policy: 'ask' } },
+    template: { host: sshd.host, port: sshd.port, auth: { method: 'key' } }, broken: {},
+  });
   const trust = join(directory, 'state', 'ssh', 'known_hosts');
   let app = await launch(directory, config);
   cleanup(() => app.close());
@@ -75,7 +77,7 @@ await withDirectory('integration', async (directory, cleanup) => {
   await page.keyboard.type('r');
   await expect(search).toHaveValue('r');
   await search.fill('');
-  await testProfileLaunch(app, config, url('autoclose'));
+  await testProfileLaunch(app, join(config, 'profiles/rig.yaml'), url('autoclose'));
   await testHostKeyPins(app, config, trust, sshd.hostKey, `${sshd.identity}.pub`);
   // The hidden application menu holds page shortcuts and the fullscreen accelerator.
   const menu = await application.evaluate(({ Menu, BrowserWindow }) => ({ visible: BrowserWindow.getAllWindows()[0].isMenuBarVisible(), items: Menu.getApplicationMenu().items.flatMap(item => item.submenu.items.map(entry => ({ label: entry.label, role: entry.role ?? null, accelerator: entry.accelerator }))) }));
@@ -96,16 +98,17 @@ await withDirectory('integration', async (directory, cleanup) => {
   await waitState(s => s.connections.find(c => c.id === retained)?.status === 'connected');
   await api('disconnect', retained);
   const terminalsBeforeFailure = (await state()).terminals.map(t => t.id);
-  const validConfig = await readFile(config, 'utf8');
+  const otherFile = join(config, 'profiles/other.yaml');
+  const validConfig = await readFile(otherFile, 'utf8');
   const incomplete = parse(validConfig);
-  incomplete.profiles.other.auth = { method: 'key' };
-  await writeFile(config, stringify(incomplete));
+  incomplete.auth = { method: 'key' };
+  await writeFile(otherFile, stringify(incomplete));
   await api('reloadConfig');
   for (let attempt = 0; attempt < 2; attempt++) {
     await assert.rejects(api('connect', { profileId: 'other' }));
     assert.deepEqual((await state()).terminals.map(t => t.id), terminalsBeforeFailure);
   }
-  await writeFile(config, validConfig);
+  await writeFile(otherFile, validConfig);
   await api('reloadConfig');
   await api('removeConnection', retained);
   console.log('Failed transport setup on a retained connection leaves no extra terminal tabs.');
@@ -286,7 +289,7 @@ await withDirectory('integration', async (directory, cleanup) => {
   await recordOutput(page);
   await checkSandbox(application);
   await testSessionUI(app, next);
-  await testProfileTags(app, config, next);
+  await testProfileTags(app, join(config, 'profiles/rig.yaml'), next);
   const final1 = await api('newTerminal', next);
   const final2 = await api('newTerminal', next);
   for (const id of [final1, final2]) await api('input', id, 'stty -echo; exec sh\n');

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { get } from 'node:http';
 import { WebSocket } from 'ws';
 import electron from 'electron';
 import { tabToResults } from './lib/profile-launch.mjs';
-import { withDirectory, startSshd, sshProfile, waitFor, chooseOption } from './lib/harness.mjs';
+import { withDirectory, startSshd, sshProfile, waitFor, chooseOption, writeConfig } from './lib/harness.mjs';
 import { checkFontLoading } from './lib/font-loading.mjs';
 import { checkTerminalPaste, largePaste, pasteIntoTerminal } from './lib/terminal-input.mjs';
 import { checkTerminalCommands } from './lib/terminal-commands.mjs';
@@ -182,8 +182,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   const prefix = runtime === 'node' ? ['out/main/server.cjs'] : [...(process.env.BARTIZAN_EXECUTABLE ? [] : ['.']), 'serve'];
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nsettings:\n  terminalWebgl: false\ndefaults:\n  remote_sessions: false\nprofiles:\n  fixture:\n${sshProfile(sshd, '    tags: [web]\n')}  untagged:\n    label: Untagged Web\n    host: ${longHost}\n`);
+  const config = await writeConfig(directory, { fixture: { ...sshProfile(sshd), tags: ['web'] }, untagged: { label: 'Untagged Web', host: longHost } }, { terminalWebgl: false }, { remote_sessions: false });
   const refused = spawn(executable, [...prefix, '--host', '0.0.0.0', '--port', '0'], { stdio: ['ignore', 'pipe', 'pipe'] });
   let warning = ''; refused.stderr.on('data', chunk => warning += chunk);
   assert.equal(await new Promise(resolve => refused.on('exit', resolve)), 1);

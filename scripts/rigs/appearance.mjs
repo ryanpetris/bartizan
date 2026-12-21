@@ -13,15 +13,15 @@ const railBackground = { dark: 'rgb(15, 16, 21)', light: 'rgb(228, 229, 238)' };
 const pageBackground = { dark: 'rgb(26, 28, 35)', light: 'rgb(252, 252, 253)' };
 
 await withDirectory('appearance', async (directory, cleanup) => {
-  const config = join(directory, 'config.yaml');
-  const saved = async () => parse(await readFile(config, 'utf8')).settings;
+  const config = join(directory, 'settings.yaml');
+  const saved = async () => parse(await readFile(config, 'utf8'));
   let app;
   cleanup(() => app?.close());
   const start = async () => {
     const previous = app;
     app = undefined;
     await previous?.close();
-    app = await launch(directory, config, { colorScheme: null });
+    app = await launch(directory, directory, { colorScheme: null });
     return app;
   };
   const themeSource = () => app.application.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
@@ -34,7 +34,6 @@ await withDirectory('appearance', async (directory, cleanup) => {
   const failure = `Could not save settings ${config}`;
   const section = name => showSection(settingsDialog(), name);
 
-  await writeFile(config, 'version: 1\n');
   let { page, state, api } = await start();
   assert.equal((await state()).settings.appearance, 'system');
   assert.equal(await themeSource(), 'system');
@@ -305,7 +304,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await closeSettings(page);
   console.log('A failed save is reported in the dialog, or as a toast once the dialog has closed, and leaves the settings unchanged.');
 
-  await writeFile(config, 'version: [\n');
+  await writeFile(config, 'appearance: [\n');
   ({ page, state } = await start());
   assert.equal(await themeSource(), 'system');
   await page.getByRole('button', { name: 'Errors', exact: true }).click();

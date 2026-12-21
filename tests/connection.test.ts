@@ -13,7 +13,7 @@ import { Configuration } from '../src/core/configuration';
 import { defaultSettings } from '../src/shared';
 
 function catalog() {
-  return { file: '', defaults: { host: 'example.invalid' }, settings: { ...defaultSettings, remoteSessionIntegration: false },
+  return { root: '', defaults: { host: 'example.invalid' }, settings: { ...defaultSettings, remoteSessionIntegration: false },
     profiles: [{ id: 'inherit', tags: [], spec: {} }, { id: 'override', tags: [], spec: { remote_sessions: false, terminal: { font_size: 18 } } }] };
 }
 

@@ -6,7 +6,7 @@ import { sshArgs } from '../src/core/ssh';
 import { defaultSettings } from '../src/shared';
 
 test('automatic authentication uses OpenSSH default identity paths unless files are selected', () => {
-  const catalog = { defaults: {}, profiles: [], file: '', settings: defaultSettings };
+  const catalog = { defaults: {}, profiles: [], root: '', settings: defaultSettings };
   const spec = resolveSpec(catalog, undefined, { host: 'example.invalid' });
   const identities = (args: string[]) => execFileSync('ssh', ['-G', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).split('\n').filter(line => line.startsWith('identityfile '));
   assert.deepEqual(identities(sshArgs(spec, '/tmp/trust')), identities(['-F', 'none', 'example.invalid']));

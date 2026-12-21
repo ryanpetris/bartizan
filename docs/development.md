@@ -13,10 +13,10 @@ npm ci
 npm start
 ```
 
-`npm ci` installs the lockfile's dependency versions and downloads the development Electron runtime with `install-electron`. The `node-pty` installer uses its prebuilt binary on macOS and compiles it on Linux. On macOS, the project postinstall step makes its prebuilt spawn helpers executable. Its Node-API binary runs in both Node and Electron. `npm start` builds the app and launches it. To use a separate configuration:
+`npm ci` installs the lockfile's dependency versions and downloads the development Electron runtime with `install-electron`. The `node-pty` installer uses its prebuilt binary on macOS and compiles it on Linux. On macOS, the project postinstall step makes its prebuilt spawn helpers executable. Its Node-API binary runs in both Node and Electron. `npm start` builds the app and launches it. Pass `--config` to use a separate configuration directory.
 
 ```sh
-npm start -- --config ./demo.yaml
+npm start -- --config ./demo-config
 ```
 
 For development with automatic updates:
@@ -27,9 +27,9 @@ npm run dev
 
 Vite serves the renderer on loopback with React Fast Refresh and CSS updates, including styles in overlays. Component edits can preserve React state; edits outside refresh boundaries reload the renderer. Preload edits also reload the renderer. Main-process and backend edits restart Electron and disconnect live sessions. Renderer reloads keep the backend running.
 
-Pass application arguments after an extra separator, for example `npm run dev -- -- --config ./demo.yaml`. `npm start`, `npm run build` and packaging use the production build.
+Pass application arguments after an extra separator, for example `npm run dev -- -- --config ./demo-config`. `npm start`, `npm run build`, and packaging use the production build.
 
-The app uses one instance per application data directory. For an isolated development instance, set `BARTIZAN_DATA_DIR` to a separate directory before launching. `--config` selects only the YAML file; it does not isolate the trust store or running instance.
+The app uses one instance per application data directory. For an isolated development instance, set `BARTIZAN_DATA_DIR` to a separate directory before launching. `--config` selects only the configuration directory, leaving SSH trust and the single-instance lock tied to the data directory.
 
 ## Checks
 

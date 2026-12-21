@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { networkInterfaces, userInfo } from 'node:os';
 import { join } from 'node:path';
-import { withDirectory, startSshd, launch, waitFor } from './lib/harness.mjs';
+import { withDirectory, startSshd, launch, waitFor, writeConfig } from './lib/harness.mjs';
 import { tabToResults } from './lib/profile-launch.mjs';
 
 const scoped = process.env.BARTIZAN_RIG_SCOPED_IPV6 ?? Object.entries(networkInterfaces()).flatMap(([name, addresses]) => (addresses ?? [])
@@ -13,9 +13,11 @@ const scoped = process.env.BARTIZAN_RIG_SCOPED_IPV6 ?? Object.entries(networkInt
 await withDirectory('connect', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { host: '::1', config: scoped ? `ListenAddress ${scoped}\n` : '' });
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  const source = `version: 1\ndefaults:\n  remote_sessions: false\n  port: ${sshd.port}\n  auth:\n    method: key\n    identity_files: [${JSON.stringify(sshd.identity)}]\n  host_keys:\n    policy: accept-new\nprofiles:\n  loopback:\n    label: IPv6 profile\n    host: "[::1]"\n`;
-  await writeFile(config, source);
+  const config = await writeConfig(directory, { loopback: { label: 'IPv6 profile', host: '[::1]' } }, {}, {
+    remote_sessions: false, port: sshd.port, auth: { method: 'key', identity_files: [sshd.identity] }, host_keys: { policy: 'accept-new' },
+  });
+  const profileFile = join(config, 'profiles/loopback.yaml'), defaults = join(config, 'defaults.yaml');
+  const source = await readFile(profileFile, 'utf8'), shared = await readFile(defaults, 'utf8');
   const app = await launch(directory, config);
   cleanup(app.close);
   const { page, api, waitState, recordOutput, output, errors } = app;
@@ -50,7 +52,7 @@ await withDirectory('connect', async (directory, cleanup) => {
 
   const connectWithPin = async publicKey => {
     const key = (await readFile(publicKey, 'utf8')).trim();
-    await writeFile(config, `${source}    host_keys:\n      policy: ask\n      public_keys: [${JSON.stringify(key)}]\n`);
+    await writeFile(profileFile, `${source}host_keys:\n  policy: ask\n  public_keys: [${JSON.stringify(key)}]\n`);
     await api('reloadConfig');
     return api('connect', { profileId: 'loopback' });
   };
@@ -96,7 +98,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   await openConnect();
   await api('removeConnection', mismatched);
   await assert.rejects(readFile(join(directory, 'state', 'ssh', 'known_hosts')), { code: 'ENOENT' });
-  await writeFile(config, source);
+  await writeFile(profileFile, source);
   await api('reloadConfig');
   console.log('A matching public host key pin connects. A mismatch fails without prompting, and neither writes known_hosts.');
 
@@ -114,11 +116,11 @@ await withDirectory('connect', async (directory, cleanup) => {
   const profileIcon = options.first().locator('.identicon');
   await expect(profileIcon).toBeVisible();
   const profilePattern = await profileIcon.innerHTML();
-  await writeFile(config, source.replace('IPv6 profile', 'Renamed profile'));
+  await writeFile(profileFile, source.replace('IPv6 profile', 'Renamed profile'));
   await api('reloadConfig');
   await expect(options.first()).toContainText('Renamed profile');
   assert.equal(await profileIcon.innerHTML(), profilePattern, 'A display name change keeps the profile icon');
-  await writeFile(config, source);
+  await writeFile(profileFile, source);
   await api('reloadConfig');
   await expect(options.first()).toContainText('IPv6 profile');
   await search.fill('[::1]:22');
@@ -320,18 +322,18 @@ await withDirectory('connect', async (directory, cleanup) => {
   await verify('::1', undefined, undefined, { choose: true });
   console.log('The New Profile form and a host target connect to a bracketed IPv6 address.');
 
-  await writeFile(config, source.replace('defaults:\n', `defaults:\n  username: ${JSON.stringify(userInfo().username)}\n`));
+  await writeFile(defaults, `${shared}username: ${JSON.stringify(userInfo().username)}\n`);
   await api('reloadConfig');
   await openConnect();
   await search.fill('[::1]');
   const defaultUserPreview = await directOption.locator('.identicon').innerHTML();
   await directOption.click();
   await verify('::1', undefined, userInfo().username, { preview: defaultUserPreview });
-  await writeFile(config, source);
+  await writeFile(defaults, shared);
   await api('reloadConfig');
   console.log('Quick-connect icons match their connection badges with explicit, default and omitted usernames.');
 
-  await writeFile(config, source.replace(`port: ${sshd.port}`, 'port: 1'));
+  await writeFile(defaults, shared.replace(`port: ${sshd.port}`, 'port: 1'));
   await api('reloadConfig');
   for (const destination of [`[::1]:${sshd.port}`, `${userInfo().username}@[::1]:${sshd.port}`]) {
     await openConnect();
@@ -341,7 +343,7 @@ await withDirectory('connect', async (directory, cleanup) => {
     await search.press('Enter');
     await verify('::1', undefined, destination.includes('@') ? userInfo().username : undefined);
   }
-  await writeFile(config, source);
+  await writeFile(defaults, shared);
   await api('reloadConfig');
   console.log('Explicit IPv6 ports connect through SSH and override the configured default.');
 
@@ -446,7 +448,8 @@ await withDirectory('connect', async (directory, cleanup) => {
     assert.equal((await app.state()).connections.length, 0, invalid);
   }
   await leaveConnect();
-  assert.equal(await readFile(config, 'utf8'), source);
+  assert.equal(await readFile(profileFile, 'utf8'), source);
+  assert.equal(await readFile(defaults, 'utf8'), shared);
   assert.deepEqual(errors, []);
   console.log('Invalid destinations that match no profile offer nothing to connect, and connecting never writes the configuration.');
 });

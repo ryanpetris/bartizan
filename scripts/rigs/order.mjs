@@ -1,15 +1,13 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { withDirectory, startSshd, sshProfile, launch } from './lib/harness.mjs';
+import { withDirectory, startSshd, sshProfile, launch, writeConfig } from './lib/harness.mjs';
 
 await withDirectory('order', async (directory, cleanup) => {
   // Keep locally installed applications out of the connection menus.
   const sshd = await startSshd(directory, { config: `SetEnv HOME=${directory} PATH=/usr/bin:/bin` });
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nsettings:\n  remoteSessionIntegration: false\nprofiles:\n  one:\n    label: One\n${sshProfile(sshd)}  two:\n    label: Two\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { one: { ...sshProfile(sshd), label: 'One' }, two: { ...sshProfile(sshd), label: 'Two' } }, { remoteSessionIntegration: false });
   const app = await launch(directory, config);
   cleanup(app.close);
   const { page, api, waitState, errors } = app;

@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
-import { configurationFile } from '../core/config';
+import { configurationDirectory } from '../core/config';
 import { createBackend } from '../backend/app';
 import { dispatch, type Request } from '../transport';
 import { graphicsLog, observeGraphics } from './graphics';
@@ -50,8 +50,8 @@ else {
 async function openWindow() {
   observeGraphics();
   Menu.setApplicationMenu(null);
-  let file: string;
-  try { file = configurationFile(args, process.cwd(), join(directory, 'config.yaml')); }
+  let config: string;
+  try { config = configurationDirectory(args, process.cwd(), directory); }
   catch (error) { console.error(String(error)); app.exit(1); return; }
   let settings = { ...defaultSettings };
   nativeTheme.themeSource = settings.appearance;
@@ -91,7 +91,7 @@ async function openWindow() {
   });
   const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) => event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === origin;
   const backend = await createBackend({
-    file, directory, helper: join(__dirname, 'askpass.cjs'),
+    config, directory, helper: join(__dirname, 'askpass.cjs'),
     capabilities: { embeddedBrowser: true, nativeFilePicker: true, externalBrowser: externalBrowserAvailable(), vnc: true }, send,
     appearance(value) { settings = value; nativeTheme.themeSource = settings.appearance; updateTitleBar(); },
     extend({ sessions, send, handle, serialize, terminalConnection, reportError }) {

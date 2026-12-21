@@ -1,14 +1,12 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { withDirectory, startSshd, sshProfile, launch } from './lib/harness.mjs';
+import { withDirectory, startSshd, sshProfile, launch, writeConfig } from './lib/harness.mjs';
 import { checkTerminalRecovery } from './lib/terminal-recovery.mjs';
 
 await withDirectory('details', async (directory, cleanup) => {
   const sshd = await startSshd(directory); cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nsettings:\n  remoteSessionIntegration: false\nprofiles:\n  test:\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { test: sshProfile(sshd) }, { remoteSessionIntegration: false });
   const app = await launch(directory, config); cleanup(app.close);
   const { api, page, waitState, application } = app;
   const id = await api('connect', { profileId: 'test' });

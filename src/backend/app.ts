@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { ensureConfiguration, loadCatalog, resolveSpec, redactSpec, specSchema, type Catalog } from '../core/config';
+import { loadCatalog, settingsFile, resolveSpec, redactSpec, specSchema, type Catalog } from '../core/config';
 import { masterArgs } from '../core/ssh';
 import { Askpass } from '../main/askpass';
 import { Sessions } from '../main/sessions';
@@ -21,7 +21,7 @@ export type BackendExtension = {
   close(): void;
 };
 export type BackendOptions = {
-  file: string;
+  config: string;
   directory: string;
   helper: string;
   capabilities: Capabilities;
@@ -30,23 +30,21 @@ export type BackendOptions = {
   extend?(context: { sessions: Sessions; send(event: Event): void; handle(name: string, handler: Handler): void; serialize<T>(work: () => Promise<T>): Promise<T>; terminalConnection(id: unknown): string; reportError(source: string, message: string, connectionId?: string, label?: string): void }): BackendExtension;
 };
 export async function createBackend(options: BackendOptions) {
-  const { file, send, capabilities } = options;
+  const { config, send, capabilities } = options;
   const handlers = new Map<string, Handler>();
   const handle = (name: string, handler: Handler) => { handlers.set(name, handler); };
-  let initial: Catalog = { settings: { ...defaultSettings }, defaults: {}, profiles: [], file };
+  let initial: Catalog = { settings: { ...defaultSettings }, defaults: {}, profiles: [], root: config };
   let configError: string | undefined;
   try {
-    ensureConfiguration(file);
-    initial = await loadCatalog(file);
+    initial = await loadCatalog(config, { startup: true });
   } catch (error) { configError = String(error); }
   const configuration = new Configuration(initial);
-  const publicConfig = ({ file, settings, defaults, profiles }: Catalog) => ({
-    file, settings, defaults: redactSpec(defaults),
+  const publicConfig = ({ root, settings, defaults, profiles }: Catalog) => ({
+    file: settingsFile(root), settings, defaults: redactSpec(defaults),
     profiles: profiles.map(profile => ({ ...profile, spec: redactSpec(profile.spec) })),
   });
   let published = publicConfig(initial);
   const publish = (catalog: Catalog) => {
-    configError = undefined;
     published = publicConfig(catalog);
     configuration.publish(catalog);
     options.appearance?.(catalog.settings);
@@ -54,7 +52,8 @@ export async function createBackend(options: BackendOptions) {
   const errors = new Errors(log => send({ type: 'errors', log }));
   const reportError = (source: string, message: string, connectionId?: string, label?: string) => errors.report({ source, message, connectionId, label: connectionId ? label ?? sessions.entries.get(connectionId)?.info.label : 'App' });
   const state = (): State => {
-    errors.sync(configError ?? configuration.catalog.warning);
+    const { warnings } = configuration.catalog;
+    errors.sync(configError ?? (warnings?.size ? `Ignored configuration entries: ${[...warnings.values()].join('; ')}` : undefined));
     const desktop = extension?.state();
     const connections = [...sessions.entries.values()];
     return {
@@ -115,7 +114,9 @@ export async function createBackend(options: BackendOptions) {
   handle('clear-errors', () => errors.clear());
   handle('reload-config', () => serialize(async () => {
     try {
-      publish(await loadCatalog(file));
+      const next = await loadCatalog(config);
+      configError = undefined;
+      publish(next);
     } catch (error) { configError = String(error); throw error; }
     finally { changed(); }
   }));
@@ -137,7 +138,7 @@ export async function createBackend(options: BackendOptions) {
     drafts.set(client, current);
     const draft = await current.draft;
     const { tags = [], ...spec } = draft.profile ?? {};
-    return { token: current.token, id, file, spec: redactSpec(spec), tags };
+    return { token: current.token, id, file: draft.file, spec: redactSpec(spec), tags };
   });
   handle('profile-preview', async (input: unknown) => {
     const owner = client;

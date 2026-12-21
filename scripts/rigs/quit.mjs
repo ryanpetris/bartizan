@@ -1,14 +1,13 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { launch, sshProfile, startSshd, waitFor, withDirectory } from './lib/harness.mjs';
+import { launch, sshProfile, startSshd, waitFor, withDirectory, writeConfig } from './lib/harness.mjs';
 
 await withDirectory('quit', async (directory, cleanup) => {
   const sshd = await startSshd(directory);
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nprofiles:\n  first:\n${sshProfile(sshd)}  second:\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { first: sshProfile(sshd), second: sshProfile(sshd) });
   const temporary = join(directory, 'tmp');
   await mkdir(temporary);
   /** Launches the application with the given profiles connected; `closed()` waits for it to exit and checks it left no temporary directories. */

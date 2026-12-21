@@ -32,7 +32,7 @@ Debian packages support Debian 13, Ubuntu 24.04 and Ubuntu 26.04. Their filename
 
 You can also type a hostname or `user@host` into the search in Connect for a one-off connection using your configured defaults. Append `:port` for a custom port, with brackets around IPv6 addresses, such as `user@[2001:db8::1]:222`. Saved profiles appear in the same search.
 
-Bartizan uses its own SSH settings and trust store. It does not read your existing SSH configuration. Add connection details in the app or in the [configuration file](configuration.md).
+Bartizan uses its own SSH settings and trust store. It does not read your existing SSH configuration. Add connection details in the app or in the [configuration directory](configuration.md).
 
 For terminal controls, browsers, VNC and shortcuts, see [Using Bartizan](usage.md).
 
@@ -53,17 +53,17 @@ npm ci
 npm start -- serve
 ```
 
-The server defaults to `127.0.0.1:3000`. To choose the listening address, port and configuration file:
+The server defaults to `127.0.0.1:3000`. Pass CLI flags to choose the listening address, port, and configuration directory.
 
 ```sh
-bartizan serve --host localhost --port 8080 --config ./config.yaml
+bartizan serve --host localhost --port 8080 --config ./config
 ```
 
 For a standalone Node process, `npm run web` builds and starts the server. After building, `node out/main/server.cjs` starts the server without rebuilding. Port `0` asks the operating system to choose a free port; startup prints the actual address. `--help` lists the options.
 
 There is no application authentication. Binding to a non-loopback address prints a prominent warning and requires typing `yes`. `--allow-remote` bypasses confirmation but keeps the warning; without it, noninteractive remote startup exits. Protect remote access with an authenticated reverse proxy, VPN, or equivalent protection. All clients share the server's connections, terminals, settings and error history.
 
-The server runs SSH and reads configuration, keys and credential files on its own machine. File-path fields refer to that machine; native file-picker buttons are unavailable. `BARTIZAN_DATA_DIR` selects its data directory; otherwise it uses `bartizan` under `XDG_CONFIG_HOME` or the user's `.config` directory. `--config` changes only the configuration file.
+The server runs SSH and reads configuration, keys, and credential files on its own machine. File-path fields refer to that machine, and native file-picker buttons are unavailable. `BARTIZAN_DATA_DIR` selects its data directory. Otherwise it uses `bartizan` under `XDG_CONFIG_HOME` or the user's `.config` directory. `--config` selects a different configuration directory and leaves SSH trust in the data directory.
 
 Embedded browsers and VNC are unavailable. Terminal links open in ordinary browser tabs using the client's network, without Bartizan's SSH routing. Browser clipboard permissions apply. Closing a tab leaves SSH connections running on the server; stopping the server closes them. A page that loses its WebSocket connection shows an error and reconnects by itself, waiting longer between attempts up to ten seconds. Terminal output is streamed live and is not stored for replay: a page that opens or reconnects receives output from then on, and its terminals keep what they already show. A program waits for the fastest open page to take its output; a page that falls far behind it is disconnected and reconnects, missing the output in between. A page that stops answering pings is disconnected too, between 30 and 60 seconds after its last answer. A profile form left open keeps its changes through a reconnect within ten minutes.
 

@@ -5,8 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFile, readFile, mkdir, chmod, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { userInfo } from 'node:os';
-import { parse, stringify } from 'yaml';
-import { withDirectory, startSshd, sshProfile, launch } from './lib/harness.mjs';
+import { withDirectory, startSshd, sshProfile, launch, writeConfig } from './lib/harness.mjs';
 
 execFileSync('python3', ['-B', 'tests/remote-helper.py'], { stdio: 'inherit' });
 
@@ -24,8 +23,7 @@ await withDirectory('sessions', async (directory, cleanup) => {
   const tmuxAt = (path, ...args) => execFileSync('/usr/bin/tmux', ['-S', path, ...args], { encoding: 'utf8' });
   const tmux = (...args) => tmuxAt(socket, ...args);
   const sshd = await startSshd(directory, { config: `ForceCommand ${shell}\n` }); cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nsettings:\n  terminalWebgl: false\nprofiles:\n  test:\n${sshProfile(sshd)}  other:\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { test: sshProfile(sshd), other: sshProfile(sshd) }, { terminalWebgl: false });
   const app = await launch(directory, config); cleanup(app.close);
   const { api, page, waitState, chooseConnection, application, errors } = app;
   await page.evaluate(() => {
@@ -136,9 +134,7 @@ await withDirectory('sessions', async (directory, cleanup) => {
   assert.equal((await app.state()).connections.find(c => c.id === second).remoteSessions, undefined);
   assert.equal((await app.state()).connections.find(c => c.id === second).terminal.font_size, 18);
   assert.equal((await app.state()).connections.find(c => c.id === id).terminal.font_size, 22);
-  const currentConfig = parse(await readFile(config, 'utf8'));
-  delete currentConfig.profiles.other;
-  await writeFile(config, stringify(currentConfig));
+  await unlink(join(config, 'profiles/other.yaml'));
   await api('reloadConfig');
   await waitState(s => s.connections.find(c => c.id === second)?.remoteSessions?.sessions.length === 5, 'deleted profile inherits discovery');
   assert.equal((await app.state()).connections.find(c => c.id === second).terminal.font_size, 22);

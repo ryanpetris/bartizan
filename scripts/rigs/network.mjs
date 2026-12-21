@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { launch, waitFor, withDirectory } from './lib/harness.mjs';
+import { launch, waitFor, withDirectory, writeConfig } from './lib/harness.mjs';
 
 const password = 'bartizan-test-password';
 const sshFiles = [join(homedir(), '.ssh/config'), join(homedir(), '.ssh/known_hosts'), '/etc/ssh/ssh_config'];
@@ -31,24 +31,17 @@ await withDirectory('network', async (directory, cleanup) => {
   cleanup(() => process.kill(Number(/SSH_AGENT_PID=(\d+)/.exec(agentOutput)[1])));
   execFileSync('ssh-add', [join(directory, 'client')], { env: { ...process.env, SSH_AUTH_SOCK: agentSocket }, stdio: 'ignore' });
 
-  const literal = `{ source: literal, value: ${password} }`;
-  const automatic = `{ method: auto, agent: none, identity_files: [${JSON.stringify(join(directory, 'unauthorized'))}], password: ${literal} }`;
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1
-defaults:
-  host: 127.0.0.1
-  port: ${port}
-  username: node
-  host_keys: { policy: accept-new }
-profiles:
-  unchecked: { host_keys: { policy: "off" }, auth: ${automatic} }
-  strict: { host_keys: { policy: strict }, auth: ${automatic} }
-  password: { auth: { method: password, password: ${literal} } }
-  agent: { auth: { method: agent }, ssh: { ForwardAgent: true } }
-  interactive: { auth: { method: keyboard-interactive } }
-  cancelled: { auth: { method: password } }
-  changed: { auth: { method: password, password: ${literal} } }
-`);
+  const literal = { source: 'literal', value: password };
+  const automatic = { method: 'auto', agent: 'none', identity_files: [join(directory, 'unauthorized')], password: literal };
+  const config = await writeConfig(directory, {
+    unchecked: { host_keys: { policy: 'off' }, auth: automatic },
+    strict: { host_keys: { policy: 'strict' }, auth: automatic },
+    password: { auth: { method: 'password', password: literal } },
+    agent: { auth: { method: 'agent' }, ssh: { ForwardAgent: true } },
+    interactive: { auth: { method: 'keyboard-interactive' } },
+    cancelled: { auth: { method: 'password' } },
+    changed: { auth: { method: 'password', password: literal } },
+  }, {}, { host: '127.0.0.1', port, username: 'node', host_keys: { policy: 'accept-new' } });
   const app = await launch(directory, config, { env: { SSH_AUTH_SOCK: agentSocket } }); cleanup(app.close);
   const { application, api, waitState, recordOutput, output, errors } = app;
   await recordOutput();

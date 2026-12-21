@@ -1,8 +1,6 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { withDirectory, startSshd, sshProfile, launch } from './lib/harness.mjs';
+import { withDirectory, startSshd, sshProfile, launch, writeConfig } from './lib/harness.mjs';
 import { checkTerminalPaste } from './lib/terminal-input.mjs';
 
 /** Keeps the end of each terminal's output in the page, which floods of output would otherwise fill. */
@@ -18,8 +16,7 @@ const recordTails = page => page.evaluate(() => {
 await withDirectory('flow', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nsettings:\n  terminalWebgl: false\n  remoteSessionIntegration: false\nprofiles:\n  rig:\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { rig: sshProfile(sshd) }, { terminalWebgl: false, remoteSessionIntegration: false });
   const app = await launch(directory, config);
   cleanup(app.close);
   const { page, api, waitState, errors } = app;

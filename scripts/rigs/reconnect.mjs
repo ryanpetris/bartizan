@@ -1,14 +1,14 @@
+import { stringify } from 'yaml';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { withDirectory, startSshd, sshProfile, launch, freePort } from './lib/harness.mjs';
+import { withDirectory, startSshd, sshProfile, launch, freePort, writeConfig } from './lib/harness.mjs';
 
 await withDirectory('reconnect', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nsettings:\n  terminalWebgl: false\n  remoteSessionIntegration: false\nprofiles:\n  rig:\n${sshProfile(sshd)}  second:\n${sshProfile(sshd)}  third:\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { rig: sshProfile(sshd), second: sshProfile(sshd), third: sshProfile(sshd) }, { terminalWebgl: false, remoteSessionIntegration: false });
   const app = await launch(directory, config);
   cleanup(app.close);
   const { page, api, waitState, recordOutput, output, errors } = app;
@@ -152,10 +152,11 @@ await withDirectory('reconnect', async (directory, cleanup) => {
     window.rigErrorLog = { current: [], history: [] };
     window.bartizan.onEvent(event => { if (event.type === 'errors') window.rigErrorLog = event.log; });
   });
-  const saved = await readFile(config, 'utf8');
+  const rig = join(config, 'profiles/rig.yaml');
+  const saved = await readFile(rig, 'utf8');
   const refusedPort = await freePort();
   const badPort = saved.replace(`port: ${sshd.port}`, `port: ${refusedPort}`);
-  await writeFile(config, badPort);
+  await writeFile(rig, badPort);
   await api('reloadConfig');
   const refused = await api('connect', { profileId: 'rig' });
   const failed = await waitState(s => s.connections.some(c => c.id === refused && c.status === 'closed' && c.failure), 'initial SSH refusal');
@@ -180,10 +181,10 @@ await withDirectory('reconnect', async (directory, cleanup) => {
   assert.ok(secondFailure.history[0].resolvedAt);
   assert.deepEqual(secondFailure.current, [secondFailure.history[1]]);
   assert.equal(secondFailure.current[0].count, 1);
-  await writeFile(config, 'version: [');
+  await writeFile(rig, 'version: [');
   await assert.rejects(api('reloadConfig'));
   await expect(badge).toHaveText('2');
-  await writeFile(config, saved);
+  await writeFile(rig, saved);
   await api('reloadConfig');
   await expect(badge).toHaveText('1');
   assert.deepEqual(await refusalErrors(), secondFailure);
@@ -206,7 +207,7 @@ await withDirectory('reconnect', async (directory, cleanup) => {
   assert.deepEqual(recovered.current, []);
   assert.deepEqual(recovered.history.map(entry => entry.count), [1, 1]);
   assert.ok(recovered.history.every(entry => entry.resolvedAt));
-  await writeFile(config, badPort);
+  await writeFile(rig, badPort);
   await api('reloadConfig');
   await api('reconnect', refused);
   await expect(badge).toHaveText('1');
@@ -218,7 +219,8 @@ await withDirectory('reconnect', async (directory, cleanup) => {
   await mkdir(forwardingDirectory);
   const forwarding = await startSshd(forwardingDirectory, { config: 'MaxSessions 0\n' });
   cleanup(forwarding.stop);
-  await writeFile(config, saved + `  forwarding:\n${sshProfile(forwarding)}`);
+  await writeFile(rig, saved);
+  await writeFile(join(config, 'profiles/forwarding.yaml'), stringify(sshProfile(forwarding)));
   await api('reloadConfig');
   const owner = await api('connect', { profileId: 'forwarding' });
   const channelRefusal = await waitState(s => s.terminals.some(t => t.connectionId === owner && t.status === 'closed'), 'refused shell channel');

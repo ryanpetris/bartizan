@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { withDirectory, startSshd, sshProfile, launch, waitFor } from './lib/harness.mjs';
+import { withDirectory, startSshd, sshProfile, launch, waitFor, writeConfig } from './lib/harness.mjs';
 import { checkTerminalCommands } from './lib/terminal-commands.mjs';
 
 await withDirectory('links', async (directory, cleanup) => {
@@ -35,8 +35,7 @@ await withDirectory('links', async (directory, cleanup) => {
   await chmod(shell, 0o755);
   const sshd = await startSshd(directory, { config: `ForceCommand ${shell}\n` });
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nsettings:\n  terminalWebgl: false\n  remoteSessionIntegration: false\nprofiles:\n  rig:\n    label: Fixture\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { rig: { ...sshProfile(sshd), label: 'Fixture' } }, { terminalWebgl: false, remoteSessionIntegration: false });
   // An xdg-open on PATH makes the external browser available; opening it is recorded instead.
   const bin = join(directory, 'bin'), empty = join(directory, 'empty');
   await mkdir(bin);

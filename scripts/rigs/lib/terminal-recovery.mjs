@@ -1,21 +1,14 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
-import { parseDocument } from 'yaml';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { stringify } from 'yaml';
 import { createServer } from 'node:net';
 import { expect } from '@playwright/test';
-import { freePort, waitFor } from './harness.mjs';
+import { freePort, sshProfile, waitFor } from './harness.mjs';
 
-/**
- * Points the `recovery` profile of a configuration file at a port of `sshd`'s host, keeping what else the file holds. The
- * profile draws through the DOM renderer, whose cursor the check can see.
- */
 async function writeProfile(config, sshd, port) {
-  const document = parseDocument(await readFile(config, 'utf8'));
-  document.setIn(['profiles', 'recovery'], {
-    host: sshd.host, port, auth: { method: 'key', identity_files: [sshd.identity] }, host_keys: { policy: 'accept-new' }, terminal: { webgl: false },
-  });
-  await writeFile(config, document.toString());
+  await writeFile(join(config, 'profiles/recovery.yaml'), stringify({ ...sshProfile(sshd), port, terminal: { webgl: false } }));
 }
 
 /** Ends every connection an sshd serves by stopping the processes it started for them. */
@@ -38,7 +31,7 @@ async function silentPort() {
 
 /**
  * Checks what a terminal shows while it or its connection is not connected, and how it reconnects, in every theme, with
- * a `recovery` profile added to the configuration file `config`, which the page's backend reads. `state()` returns the
+ * a `recovery` profile added to the configuration directory `config`, which the page's backend reads. `state()` returns the
  * latest state the page received, `resize(width, height)` sizes the page, and `sizes` lists the sizes the header must
  * fit, the first of them the size to return to. Dropping the connection ends every connection `sshd` serves. With
  * `holdReply`, for a page whose API object can be wrapped, a reconnect's reply is held while Home is chosen, which stays

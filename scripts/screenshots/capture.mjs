@@ -2,7 +2,7 @@
 // builds a synthetic workspace, shows it in each theme and writes the animated screenshot to the output directory.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { withDirectory, startSshd, sshProfile, launch, waitFor } from '../rigs/lib/harness.mjs';
+import { withDirectory, startSshd, sshProfile, launch, waitFor, writeConfig } from '../rigs/lib/harness.mjs';
 import { writeWorkspace } from './workspace.mjs';
 import { startSite } from './site.mjs';
 import { encodeAnimatedPng } from './apng.mjs';
@@ -19,9 +19,8 @@ await withDirectory('screenshots', async (directory, cleanup) => {
   cleanup(sshd.stop);
   const server = await startSite(3000);
   cleanup(() => server.close());
-  const profile = (label, tags) => `    label: ${label}\n    tags: [${tags}]\n${sshProfile(sshd)}`;
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nsettings:\n  appearance: dark\nprofiles:\n  development:\n${profile('Development', 'demo')}  staging:\n${profile('Staging', 'staging')}  builds:\n${profile('Build Farm', 'ci')}`);
+  const profile = (label, tag) => ({ ...sshProfile(sshd), label, tags: [tag] });
+  const config = await writeConfig(directory, { development: profile('Development', 'demo'), staging: profile('Staging', 'staging'), builds: profile('Build Farm', 'ci') }, { appearance: 'dark' });
   const app = await launch(directory, config);
   cleanup(app.close);
   const { application, page, api, waitState, recordOutput, output, chooseConnection, errors } = app;

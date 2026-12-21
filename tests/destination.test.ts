@@ -1,7 +1,8 @@
+import { writeProfiles } from './config-fixture';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadCatalog, resolveSpec, specSchema } from '../src/core/config';
@@ -20,10 +21,9 @@ test('destinations share hostname and IP validation with profiles and SSH argume
   assert.deepEqual(parseDestination('user@[fe80::1%eth0]'), { host: 'fe80::1%eth0', username: 'user' });
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-destinations-'));
   try {
-    const file = join(directory, 'profiles.yaml');
-    writeFileSync(file, 'version: 1\nprofiles:\n  example:\n    host: "[::1]"\n');
-    assert.equal(resolveSpec(await loadCatalog(file), 'example', {}).host, '::1');
-    const catalog = { defaults: {}, profiles: [], file: '', settings: defaultSettings };
+    writeProfiles(directory, { example: 'host: "[::1]"' });
+    assert.equal(resolveSpec(await loadCatalog(directory), 'example', {}).host, '::1');
+    const catalog = { defaults: {}, profiles: [], root: '', settings: defaultSettings };
     const spec = resolveSpec(catalog, undefined, parseDestination('user@[fe80::1%eth0]:222')!);
     const args = sshArgs(spec, join(directory, 'trust'));
     assert.deepEqual(args.slice(-2), ['--', 'fe80::1%eth0']);

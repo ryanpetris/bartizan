@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { launch, menuHelpers, sshProfile, startSshd, waitFor, withDirectory } from './lib/harness.mjs';
+import { launch, menuHelpers, sshProfile, startSshd, waitFor, withDirectory, writeConfig } from './lib/harness.mjs';
 
 const bell = '.terminal-bell';
 const root = 'html';
@@ -134,8 +133,7 @@ async function checkNavigation(page, api, app) {
 await withDirectory('navigation-electron', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\ndefaults:\n  remote_sessions: false\nprofiles:\n  rig:\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { rig: sshProfile(sshd) }, {}, { remote_sessions: false });
   const server = createServer((_request, response) => { response.setHeader('Content-Type', 'text/html'); response.end('<title>Fixture</title><input value="Example">'); });
   await new Promise(resolve => server.listen(0, sshd.host, resolve));
   cleanup(() => { server.closeAllConnections(); server.close(); });
@@ -230,8 +228,7 @@ await withDirectory('navigation-electron', async (directory, cleanup) => {
 await withDirectory('navigation-web', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\ndefaults:\n  remote_sessions: false\nprofiles:\n  rig:\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { rig: sshProfile(sshd) }, {}, { remote_sessions: false });
   const server = spawn(process.execPath, ['out/main/server.cjs', '--port', '0', '--config', config], { env: { ...process.env, BARTIZAN_DATA_DIR: join(directory, 'state') } });
   cleanup(() => server.kill());
   let log = '';

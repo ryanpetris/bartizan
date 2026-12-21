@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { freePort, launch, sshProfile, startSshd, waitFor, withDirectory } from './lib/harness.mjs';
+import { freePort, launch, sshProfile, startSshd, waitFor, withDirectory, writeConfig } from './lib/harness.mjs';
 import { openSettings, closeSettings } from './lib/settings.mjs';
 
 const row = (page, kind, id) => page.locator(`[data-kind="${kind}"][data-id="${id}"]`);
@@ -15,8 +14,7 @@ const press = (page, keys) => page.keyboard.press(keys);
 await withDirectory('keyboard', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nsettings:\n  remoteSessionIntegration: false\nprofiles:\n  fixture:\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { fixture: sshProfile(sshd) }, { remoteSessionIntegration: false });
   const vncPort = await freePort();
   const desktop = spawn('Xtigervnc', ['-displayfd', '1', '-rfbport', String(vncPort), '-localhost', '-SecurityTypes', 'None', '-geometry', '320x200'], { stdio: ['ignore', 'pipe', 'ignore'] });
   cleanup(() => desktop.kill());

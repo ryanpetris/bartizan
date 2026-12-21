@@ -1,8 +1,8 @@
-import { accessSync, constants, lstatSync, realpathSync, statSync } from 'node:fs';
-import { basename, dirname, resolve } from 'node:path';
-import { Document, isMap, isNode, isScalar, visit } from 'yaml';
+import { accessSync, constants, lstatSync, mkdirSync, realpathSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { Document, isMap, isNode, isScalar, isSeq, visit } from 'yaml';
 import { z } from 'zod';
-import { readCatalog, readProfile, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolveSpec, specSchema, tagsSchema, type Catalog, type Spec } from './config';
+import { requireVersion2, settingsFile, profileFile, readSettings, readSpec, catalogProfile, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolveSpec, specSchema, tagsSchema, type Catalog, type Spec } from './config';
 import { rejectedOptions } from './ssh';
 import { writeAtomic } from './files';
 import { settings } from '../profile-fields';
@@ -17,145 +17,145 @@ export const profileSaveSchema = profileChangesSchema.extend({ id: profileIdSche
 });
 type Changes = z.infer<typeof profileChangesSchema>;
 type RawProfile = z.infer<typeof profileSchema>;
-/** A configuration snapshot taken when a form opens; `profile` holds the edited profile as written in the file. */
-export type Draft = { file: string; id?: string; source?: string; target: string; mode: number; profile?: RawProfile; error?: unknown };
+type Snapshot = { file: string; source?: string; target?: string };
+export type Draft = Snapshot & { root: string; id?: string; profile?: RawProfile };
 
-const emptyConfiguration = 'version: 1\n';
-
-function snapshot(file: string): { source?: string; target: string; mode: number } {
-  try { return { source: readConfiguration(file), target: realpathSync(file), mode: statSync(file).mode & 0o777 }; }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || lstatSync(file, { throwIfNoEntry: false })) throw error;
-    return { target: resolve(realpathSync(dirname(file)), basename(file)), mode: 0o600 };
-  }
+function snapshot(file: string): Snapshot {
+  if (!lstatSync(file, { throwIfNoEntry: false })) return { file };
+  return { file, source: readConfiguration(file), target: realpathSync.native(file) };
 }
 
-/** Captures the source document before editing; values remain relative to that source. */
-export async function profileDraft(catalog: Catalog, id?: string): Promise<Draft> {
-  const file = catalog.file;
-  if (id && !catalog.profiles.some(profile => profile.id === id)) throw new Error('Unknown profile');
-  try {
-    const saved = snapshot(file);
-    if (!id) return { file, ...saved };
-    const profile = await readProfile(file, parseConfiguration(file, saved.source ?? emptyConfiguration), id);
-    return { file, id, ...saved, profile };
-  } catch (error) {
-    if (id) throw error;
-    return { file, target: file, mode: 0o600, error };
-  }
+export async function profileDraft({ root, profiles }: Catalog, id?: string): Promise<Draft> {
+  if (id === undefined) return { root, file: join(root, 'profiles') };
+  if (!profiles.some(profile => profile.id === id)) throw new Error('Unknown profile');
+  const saved = snapshot(profileFile(root, id));
+  if (saved.source === undefined) throw new Error('Profile no longer exists');
+  const document = parseConfiguration(saved.file, saved.source);
+  const profile = await readSpec(saved.file, document, profileSchema);
+  return { root, id, ...saved, profile };
 }
 
-/** The document path of a profile; an unquoted numeric ID is keyed by its number. */
-function profilePath(document: Document, id: string): unknown[] {
-  const profiles = document.get('profiles', true);
-  return ['profiles', (isMap(profiles) && profiles.items.find(pair => isScalar(pair.key) && String(pair.key.value) === id)?.key) || id];
+/** Keep edits to an anchored value local to the field being changed. */
+function unshare(document: Document, path: string[], replace = true) {
+  const node = document.getIn(path, true);
+  if (!isNode(node)) return;
+  const edited = new Set<unknown>([node]);
+  if (replace) visit(node, (_, child) => { edited.add(child); });
+  visit(document, {
+    Alias(_, alias) {
+      const source = alias.resolve(document);
+      if (!source || !edited.has(alias) && !edited.has(source)) return;
+      // Resolve nested aliases here, before a later anchor can change their meaning.
+      const copy = document.createNode(alias.toJS(document));
+      copy.comment = alias.comment;
+      copy.commentBefore = alias.commentBefore;
+      return copy;
+    },
+  });
 }
 
-/** Replaces aliases inside the node at path, or pointing into it, with copies, so editing it changes nothing else. */
-function unshare(document: Document, path: unknown[]) {
-  for (let copied = true; copied;) {
-    copied = false;
-    const inside = new Set<unknown>();
-    const target = document.getIn(path, true);
-    if (isNode(target)) visit(target, (_, node) => { inside.add(node); });
-    visit(document, {
-      Alias(_, alias) {
-        const source = alias.resolve(document);
-        if (!source || !inside.has(alias) && !inside.has(source)) return;
-        const copy = source.clone() as typeof source;
-        visit(copy, { Value(_, node) { node.anchor = undefined; } });
-        copied = true;
-        return copy;
-      },
-    });
-  }
-}
-
-// A write replaces a malformed section only when the user edits that section.
-function prepareSection(document: Document, key: 'profiles' | 'settings') {
-  const node = document.get(key, true);
-  if (!node || isMap(node)) return;
-  unshare(document, [key]);
-  if (!isMap(document.get(key, true))) document.set(key, document.createNode({}));
-}
-
-/** Applies explicit field edits to one profile, leaving the rest of the document, including comments, in place. */
-function applyChanges(document: Document, id: string, changes: Changes) {
-  const root = profilePath(document, id);
-  if (!document.hasIn(root)) document.setIn(root, document.createNode({}));
-  unshare(document, root);
+function applyChanges(document: Document, changes: Changes) {
   for (const path of changes.reset) {
     const keys = path.split('.');
-    document.deleteIn([...root, ...keys]);
+    if (keys.length > 1) unshare(document, [keys[0]], false);
+    unshare(document, keys);
+    document.deleteIn(keys);
     for (let length = keys.length - 1; length > 0; length--) {
-      const table = document.getIn([...root, ...keys.slice(0, length)], true);
+      const table = document.getIn(keys.slice(0, length), true);
       if (!isMap(table) || table.items.length) break;
-      document.deleteIn([...root, ...keys.slice(0, length)]);
+      document.deleteIn(keys.slice(0, length));
     }
   }
-  const set = (path: unknown[], value: unknown) => {
+  const set = (path: string[], value: unknown) => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      if (value !== undefined) document.setIn(path, value);
+      if (value === undefined) return;
+      unshare(document, path);
+      const node = document.getIn(path, true);
+      if (isSeq(node) && Array.isArray(value)) {
+        const previous = node.items;
+        node.items = value.map(item => {
+          const index = previous.findIndex(entry => isScalar(entry) && typeof entry.value === 'string'
+            && (path[0] === 'tags' ? entry.value.trim() : entry.value) === item);
+          return index < 0 ? document.createNode(item) : previous.splice(index, 1)[0];
+        });
+      } else document.setIn(path, value);
       return;
     }
+    if (path.length) unshare(document, path, 'source' in value);
     // A credential replaces the whole mapping; the keys it keeps retain their comments.
     const node = document.getIn(path, true);
     if (node && !isMap(node)) document.setIn(path, document.createNode({}));
     if ('source' in value && isMap(node)) node.items = node.items.filter(pair => isScalar(pair.key) && Object.hasOwn(value, String(pair.key.value)));
     for (const [key, child] of Object.entries(value)) set([...path, key], child);
   };
-  set(root, changes.values);
-  if (changes.tags !== undefined) document.setIn([...root, 'tags'], changes.tags);
+  set([], changes.values);
+  if (changes.tags !== undefined) set(['tags'], changes.tags);
 }
 
 export async function prepareProfile(catalog: Catalog, draft: Draft, changes: Changes, id?: string) {
-  if (draft.error) throw draft.error;
   const target = id ?? draft.id;
   if (target === undefined) throw new Error('Profile ID is required');
   if (draft.id && target !== draft.id) throw new Error('Profile ID cannot be changed');
-  const document = parseConfiguration(draft.file, draft.source ?? emptyConfiguration);
-  prepareSection(document, 'profiles');
-  if (!draft.id && (catalog.profiles.some(profile => profile.id === target) || document.hasIn(profilePath(document, target)))) throw new Error('Profile ID already exists');
-  applyChanges(document, target, changes);
-  const source = document.toString({ lineWidth: 0 });
-  const next = await readCatalog(catalog.file, document);
-  return { id: target, source, catalog: next.catalog, profile: next.profiles![target] };
+  const file = profileFile(catalog.root, target);
+  if (!draft.id && (catalog.profiles.some(profile => profile.id === target) || lstatSync(file, { throwIfNoEntry: false }))) throw new Error('Profile ID already exists');
+  const document = draft.source === undefined ? new Document({}) : parseConfiguration(file, draft.source);
+  applyChanges(document, changes);
+  const warnings = new Map(catalog.warnings);
+  const ignored = new Set<string>();
+  const raw = await readSpec(file, document, profileSchema, ignored);
+  const updated = (id: string) => catalogProfile(catalog.root, id, raw, warnings, ignored);
+  const profiles = draft.id ? catalog.profiles.map(profile => {
+    if (profile.id === target) return updated(target);
+    // Another profile can be a symlink to the same file.
+    let path;
+    try { path = realpathSync.native(profileFile(catalog.root, profile.id)); }
+    catch { return profile; }
+    return path === draft.target ? updated(profile.id) : profile;
+  }) : [...catalog.profiles, updated(target)];
+  return { file, id: target, source: document.toString({ lineWidth: 0 }), catalog: { ...catalog, profiles, warnings }, profile: raw };
 }
 
 /** Refuses a changed source or target before the atomic replacement. */
-function saveDocument(draft: Draft, source: string) {
+function saveDocument(root: string, draft: Snapshot, source: string) {
+  requireVersion2(root);
   const current = snapshot(draft.file);
   if (current.source !== draft.source || current.target !== draft.target) throw new Error('Configuration changed on disk; reopen the profile');
-  if (current.source !== undefined) accessSync(draft.file, constants.W_OK);
-  writeAtomic(current.target, source, current.mode);
+  if (current.target) {
+    accessSync(current.target, constants.W_OK);
+    writeAtomic(current.target, source, statSync(current.target).mode & 0o777);
+  } else {
+    mkdirSync(dirname(draft.file), { recursive: true, mode: 0o700 });
+    writeAtomic(draft.file, source);
+  }
 }
 
 export function saveProfile(draft: Draft, prepared: Awaited<ReturnType<typeof prepareProfile>>) {
-  saveDocument(draft, prepared.source);
-  Object.assign(draft, { source: prepared.source, id: prepared.id, profile: prepared.profile });
+  const { file, source, id, profile } = prepared;
+  saveDocument(draft.root, { ...draft, file }, source);
+  Object.assign(draft, { file, source, id, profile, target: realpathSync.native(file) });
 }
 
 /** Resolves an unsaved draft as a connection without a profile. */
 export function draftSpec(draft: Draft, changes: Changes): Spec {
-  const document = new Document({ profiles: { draft: draft.profile ?? {} } });
-  applyChanges(document, 'draft', changes);
-  const { tags: _tags, ...spec }: RawProfile = document.toJS().profiles.draft;
-  return locate(spec, draft.file);
+  const document = new Document(draft.profile ?? {});
+  applyChanges(document, changes);
+  const { tags: _tags, ...spec }: RawProfile = document.toJS();
+  return locate(spec, draft.root);
 }
 
 export function resolveDraft(catalog: Catalog, draft: Draft, changes: Changes): Spec {
   return resolveSpec(catalog, undefined, draftSpec(draft, changes));
 }
 
-/** Saves application preferences, leaving the rest of the document in place. */
 export async function saveSettings(catalog: Catalog, patch: Partial<Settings>): Promise<Catalog> {
-  const draft = { file: catalog.file, ...snapshot(catalog.file) };
-  const document = parseConfiguration(draft.file, draft.source ?? emptyConfiguration);
-  const changes = Object.entries(settingsSchema.partial().parse(patch));
-  if (changes.length) prepareSection(document, 'settings');
-  for (const [key, value] of changes) document.setIn(['settings', key], value);
-  const source = document.toString({ lineWidth: 0 });
-  const next = (await readCatalog(catalog.file, document)).catalog;
-  saveDocument(draft, source);
-  return next;
+  const draft = snapshot(settingsFile(catalog.root));
+  const document = parseConfiguration(draft.file, draft.source ?? '');
+  for (const [key, value] of Object.entries(settingsSchema.partial().parse(patch))) {
+    unshare(document, [key]);
+    document.set(key, value);
+  }
+  const warnings = new Map(catalog.warnings);
+  const settings = await readSettings(draft.file, document, warnings);
+  saveDocument(catalog.root, draft, document.toString({ lineWidth: 0 }));
+  return { ...catalog, settings, warnings };
 }

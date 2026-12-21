@@ -12,23 +12,23 @@ test('format errors are bounded and do not disclose source credentials', async (
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-formats-'));
   try {
     for (const [name, source] of [
-      ['broken.yaml', 'version: 1\nprofiles: [private-value'],
+      ['broken.yaml', 'version: 1\ntheme: [private-value'],
       ['duplicate.yaml', 'version: 1\nversion: 1'],
       ['documents.yml', 'version: 1\n---\nversion: 1'],
-      ['custom.yaml', 'version: 1\nprofiles: !private-value {}'],
+      ['custom.yaml', 'version: 1\ntheme: !private-value {}'],
       ['scalar.yaml', 'version=1'],
-      ['unsupported.yaml', 'version: 2'],
-      ['missing.yaml', 'defaults: {}'],
+      ['unsupported.yaml', 'version: 99'],
+      ['missing.yaml', 'theme: tabs'],
       ['null.yaml', 'null'],
     ]) {
-      const file = join(dir, name); writeFileSync(file, source);
-      await assert.rejects(loadCatalog(file), error => error instanceof Error && !error.message.includes('private-value'));
+      writeFileSync(join(dir, 'config.yaml'), source);
+      await assert.rejects(loadCatalog(dir), error => error instanceof Error && !error.message.includes('private-value'), name);
     }
   } finally { rmSync(dir, { recursive: true }); }
 });
 
 test('omitted and blank usernames defer to OpenSSH, including cleared inherited users', () => {
-  const catalog = { defaults: {}, profiles: [], file: '', settings: defaultSettings };
+  const catalog = { defaults: {}, profiles: [], root: '', settings: defaultSettings };
   const host = 'example.invalid';
   for (const overrides of [{ host }, { host, username: '' }]) {
     const spec = resolveSpec(catalog, undefined, overrides);

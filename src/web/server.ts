@@ -10,7 +10,7 @@ import { bindAddress, confirmRemote, serverOptions, isLoopback } from './options
 
 export async function serve(args: string[], dataDirectory?: string) {
   const options = serverOptions(args);
-  if (options.help) { console.log('Usage: bartizan serve [--host ADDRESS] [--port PORT] [--config FILE] [--allow-remote]'); return; }
+  if (options.help) { console.log('Usage: bartizan serve [--host ADDRESS] [--port PORT] [--config DIR] [--allow-remote]'); return; }
   const address = await bindAddress(options.host);
   await confirmRemote(options.host, address, options.allowRemote);
   const directory = dataDirectory ?? process.env.BARTIZAN_DATA_DIR ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'bartizan');
@@ -35,7 +35,7 @@ export async function serve(args: string[], dataDirectory?: string) {
     socket.send(JSON.stringify(message));
   };
   const backend = await createBackend({
-    file: resolve(options.config ?? join(directory, 'config.yaml')), directory, helper: join(__dirname, 'askpass.cjs'),
+    config: options.config ?? resolve(directory), directory, helper: join(__dirname, 'askpass.cjs'),
     capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false },
     send: event => { for (const socket of clients.clients) send(socket, { event }); },
   });

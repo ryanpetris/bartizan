@@ -2,12 +2,12 @@ import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createServer as httpServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { join } from 'node:path';
 import { WebSocketServer } from 'ws';
-import { launch, sshProfile, startSshd, waitFor, withDirectory } from './lib/harness.mjs';
+import { launch, sshProfile, startSshd, waitFor, withDirectory, writeConfig } from './lib/harness.mjs';
 
 await withDirectory('tls', async (directory, cleanup) => {
   const requests = [];
@@ -53,8 +53,7 @@ await withDirectory('tls', async (directory, cleanup) => {
   const plain = `http://localhost:${plainPort}/`;
 
   const sshd = await startSshd(directory); cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nprofiles:\n  fixture:\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { fixture: sshProfile(sshd) });
   const app = await launch(directory, config); cleanup(app.close);
   const { application, page, api, state, waitState, errors } = app;
   await application.evaluate(({ app }) => {

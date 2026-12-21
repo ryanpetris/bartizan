@@ -1,9 +1,8 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { withDirectory, startSshd, sshProfile, launch, waitFor, graphicsArgs } from './lib/harness.mjs';
+import { withDirectory, startSshd, sshProfile, launch, waitFor, graphicsArgs, writeConfig } from './lib/harness.mjs';
 
 // Only the WebGL renderer joins characters, so the rig draws with software WebGL unless the harness already does.
 const softwareGL = graphicsArgs.length ? [] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
@@ -16,8 +15,7 @@ const drawn = `\x1b[?25l\x1b[2J\x1b[H${sample}`;
 await withDirectory('ligatures', async (directory, cleanup) => {
   const sshd = await startSshd(directory);
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nprofiles:\n  joined:\n${sshProfile(sshd)}  separate:\n${sshProfile(sshd, '    terminal:\n      ligatures: false\n')}`);
+  const config = await writeConfig(directory, { joined: sshProfile(sshd), separate: { ...sshProfile(sshd), terminal: { ligatures: false } } });
   const app = await launch(directory, config, { args: softwareGL });
   cleanup(app.close);
   const { application, page, api, state, waitState, recordOutput, output, errors } = app;

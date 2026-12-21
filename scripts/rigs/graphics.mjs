@@ -1,19 +1,18 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { openSettings, closeSettings, showSection } from './lib/settings.mjs';
-import { launch, sshProfile, startSshd, waitFor, withDirectory } from './lib/harness.mjs';
+import { launch, sshProfile, startSshd, waitFor, withDirectory, writeConfig } from './lib/harness.mjs';
 
 // BARTIZAN_RIG_DISPLAY selects the Ozone platform, such as wayland on a Wayland desktop.
 const display = process.env.BARTIZAN_RIG_DISPLAY || 'x11';
 
 await withDirectory('graphics', async (directory, cleanup) => {
   const sshd = await startSshd(directory); cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
   const profiles = Array.from({ length: 9 }, (_, i) => `rapid-${i}`);
-  const rapid = profiles.map(id => `  ${id}:\n${sshProfile(sshd)}`).join('');
-  await writeFile(config, `version: 1\nprofiles:\n${rapid}  fixture:\n${sshProfile(sshd)}  enabled:\n${sshProfile(sshd, '    terminal:\n      webgl: true\n')}  disabled:\n${sshProfile(sshd, '    terminal:\n      webgl: false\n')}`);
+  const config = await writeConfig(directory, {
+    ...Object.fromEntries(profiles.map(id => [id, sshProfile(sshd)])), fixture: sshProfile(sshd),
+    enabled: { ...sshProfile(sshd), terminal: { webgl: true } }, disabled: { ...sshProfile(sshd), terminal: { webgl: false } },
+  });
   const app = await launch(directory, config, { args: [`--ozone-platform=${display}`] }); cleanup(app.close);
   const { application, page, api, state, waitState, errors } = app;
   let logs = '';

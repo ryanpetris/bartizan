@@ -2,12 +2,12 @@ import { expect } from '@playwright/test';
 import { build } from 'esbuild';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
-import { withDirectory, startSshd, sshProfile, launch, waitFor } from './lib/harness.mjs';
+import { withDirectory, startSshd, sshProfile, launch, waitFor, writeConfig } from './lib/harness.mjs';
 import { openSettings, closeSettings } from './lib/settings.mjs';
 
 const controls = ['New Connection', 'Errors', 'Settings', 'Connection Details'];
@@ -21,8 +21,7 @@ await withDirectory('themes', async (directory, cleanup) => {
   cleanup(() => { http.closeAllConnections(); http.close(); });
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nprofiles:\n  rig:\n    label: Fixture\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { rig: { ...sshProfile(sshd), label: 'Fixture' } });
   // The native window controls take their strip only under a window manager.
   const wm = spawn('openbox', ['--sm-disable'], { stdio: 'ignore' });
   cleanup(() => wm.kill());
@@ -188,7 +187,7 @@ await withDirectory('themes', async (directory, cleanup) => {
     } else await dialog.getByRole('radio', { name: theme.name, exact: true }).click();
     await expect(dialog.getByRole('radio', { name: theme.name, exact: true })).toHaveAttribute('aria-checked', 'true');
     await page.waitForFunction(id => document.documentElement.dataset.theme === id, id);
-    await expect.poll(async () => parse(await readFile(config, 'utf8')).settings?.theme ?? 'rail').toBe(id);
+    await expect.poll(async () => parse(await readFile(join(config, 'settings.yaml'), 'utf8')).theme ?? 'rail').toBe(id);
     const headerMask = page.locator('.modal-probe');
     const tint = await dialog.evaluate(node => getComputedStyle(node, '::backdrop').backgroundColor);
     assert.notEqual(tint, 'rgba(0, 0, 0, 0)');

@@ -1,11 +1,11 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { openSettings, closeSettings, showSection } from './lib/settings.mjs';
-import { withDirectory, startSshd, sshProfile, launch, waitFor, chooseOption } from './lib/harness.mjs';
+import { withDirectory, startSshd, sshProfile, launch, waitFor, chooseOption, writeConfig } from './lib/harness.mjs';
 
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6"/></svg>';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8Dwn4EIAAD//wMAKQYC/rUbUjwAAAAASUVORK5CYII=', 'base64');
@@ -56,8 +56,7 @@ await withDirectory('browsing', async (directory, cleanup) => {
   const origin = `http://127.0.0.1:${http.address().port}`;
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nsettings:\n  terminalWebgl: false\nprofiles:\n  rig:\n    label: Fixture\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { rig: { ...sshProfile(sshd), label: 'Fixture' } }, { terminalWebgl: false });
   // Real keys reach the window through a window manager, as they do on a desktop.
   const wm = spawn('openbox', ['--sm-disable'], { stdio: 'ignore' });
   cleanup(() => wm.kill());

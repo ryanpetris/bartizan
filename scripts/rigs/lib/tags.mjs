@@ -14,7 +14,7 @@ export async function testProfileTags(app, config, connectionId) {
   await chip.click();
   const connection = page.locator('.rail-panel');
   const reload = async tags => {
-    await writeFile(config, original.replace('\n  rig:\n', `\n  rig:\n    tags: ${JSON.stringify(tags)}\n`));
+    await writeFile(config, `tags: ${JSON.stringify(tags)}\n${original}`);
     await page.evaluate(() => window.bartizan.reloadConfig());
   };
   try {

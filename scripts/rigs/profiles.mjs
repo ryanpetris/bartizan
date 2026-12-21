@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { withDirectory, startSshd, launch, chooseOption } from './lib/harness.mjs';
@@ -9,48 +9,46 @@ import { tabToResults } from './lib/profile-launch.mjs';
 await withDirectory('profiles', async (directory, cleanup) => {
   const sshd = await startSshd(directory);
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  const items = Array.from({ length: 150 }, (_, index) => `  item-${index}:\n    host: node-${index}.example.invalid\n`).join('');
-  const catalog = (incomplete = true) => `# Team profiles
-version: 1
-defaults:
-  port: ${sshd.port} # rig server
-  auth:
-    method: key
-    identity_files: [${JSON.stringify(sshd.identity)}]
-  host_keys:
-    policy: accept-new
-  ssh:
-    HostKeyAlgorithms: "+ssh-rsa"
-    ServerAliveInterval: 10
-profiles:
-  # Edited through the form
-  alpha:
-    label: Alpha
-    host: bücher.example.invalid
-    username: ""
-    tags: [database]
-    auth:
-      method: auto
-      agent: " /tmp/agent socket "
-      password:
-        source: literal
-        value: saved-secret
-      passphrase:
-        source: file
-        path: "keys/passphrase "
-    ssh:
-      Ciphers: aes256-ctr # only this cipher
-  beta:
-    label: Beta
-    host: 127.0.0.1
-    tags: [web]
-${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\n' : ''}${items}`;
-  await writeFile(config, catalog());
+  const config = join(directory, 'configuration');
+  const folder = join(config, 'profiles');
+  const file = id => join(folder, id + '.yaml');
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(config, 'defaults.yaml'), `# Team profiles
+port: ${sshd.port} # rig server
+auth:
+  method: key
+  identity_files: [${JSON.stringify(sshd.identity)}]
+host_keys:
+  policy: accept-new
+ssh:
+  HostKeyAlgorithms: "+ssh-rsa"
+  ServerAliveInterval: 10
+`);
+  await writeFile(file('alpha'), `# Edited through the form
+label: Alpha
+host: bücher.example.invalid
+username: ""
+tags:
+  - " database " # team tag
+auth:
+  method: auto
+  agent: " /tmp/agent socket "
+  password:
+    source: literal
+    value: saved-secret
+  passphrase:
+    source: file
+    path: "keys/passphrase "
+ssh:
+  Ciphers: aes256-ctr # only this cipher
+`);
+  await writeFile(file('beta'), 'label: Beta\nhost: 127.0.0.1\ntags: [web]\n');
+  await writeFile(file('incomplete'), 'label: Template\nusername: template-user\n');
+  for (let i = 0; i < 150; i++) await writeFile(file('item-' + i), `host: node-${i}.example.invalid\n`);
   const app = await launch(directory, config);
   cleanup(app.close);
   const { application, page, api, state, waitState, errors, menu } = app;
-  const profiles = async () => parse(await readFile(config, 'utf8')).profiles;
+  const readProfile = async id => parse(await readFile(file(id), 'utf8'));
   const dialogs = await app.modal();
   const connect = page.locator('.connect');
   const search = connect.getByRole('combobox', { name: 'Profile or Host', exact: true });
@@ -116,11 +114,11 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await expect(search).toHaveValue('item-');
   await expect.poll(() => scrollBox.evaluate(node => node.scrollTop)).toBe(0);
   await scrollBox.evaluate(node => node.scrollTop = 1500);
-  await writeFile(config, catalog().replace('item-0:', 'spare:'));
+  await rename(file('item-0'), file('spare'));
   await api('reloadConfig');
   await expect(rows.first()).toHaveAttribute('data-id', 'profile:item-1');
   await expect(rows.first()).toBeInViewport();
-  await writeFile(config, catalog());
+  await rename(file('spare'), file('item-0'));
   await api('reloadConfig');
   await expect(rows.first()).toHaveAttribute('data-id', 'profile:item-0');
   // The pointer chooses a result where it is, without scrolling the results.
@@ -238,7 +236,7 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await search.fill('template-user');
   await tabToResults(page);
   await expect(connect.locator('.profile-row[data-id="incomplete"] .profile-item')).toBeFocused();
-  await writeFile(config, catalog(false));
+  await rm(file('incomplete'));
   await api('reloadConfig');
   // A focused result that goes away gives focus and the highlight to the result in its place.
   await expect(connect.locator('.destination-item')).toBeFocused();
@@ -299,12 +297,12 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await form.locator('[name="port"]').fill('2222');
   await form.locator('[name="port"]').press('Enter');
   await expect(form).toBeHidden();
-  assert.deepEqual((await profiles()).alpha, {
-    label: 'Alpha edited', host: 'bücher.example.invalid', tags: ['database'], port: 2222,
+  assert.deepEqual(await readProfile('alpha'), {
+    label: 'Alpha edited', host: 'bücher.example.invalid', tags: [' database '], port: 2222,
     auth: { method: 'auto', agent: ' /tmp/agent socket ', password: { source: 'literal', value: 'saved-secret' }, passphrase: { source: 'file', path: 'keys/passphrase ' } },
     ssh: { Ciphers: 'aes256-ctr' },
   });
-  const text = await readFile(config, 'utf8');
+  const text = await readFile(file('alpha'), 'utf8') + await readFile(join(config, 'defaults.yaml'), 'utf8');
   for (const comment of ['# Team profiles', '# rig server', '# Edited through the form', '# only this cipher']) assert.ok(text.includes(comment), comment);
   console.log('Editing shows raw profile values and inherited placeholders, offers only Save, and Enter writes only the changed and reset fields while comments stay.');
 
@@ -351,8 +349,9 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await reset('Ciphers', 'ssh.Ciphers');
   await button('Save').click();
   await expect(form).toBeHidden();
-  const alpha = (await profiles()).alpha;
-  assert.deepEqual([alpha.auth.password.value, alpha.ssh, alpha.tags], ['replaced-secret', undefined, ['database', 'ops', 'qa', 'edge']]);
+  const alpha = await readProfile('alpha');
+  assert.match(await readFile(file('alpha'), 'utf8'), /" database " # team tag/);
+  assert.deepEqual([alpha.auth.password.value, alpha.ssh, alpha.tags], ['replaced-secret', undefined, [' database ', 'ops', 'qa', 'edge']]);
   const draft = await api('profileDraft', 'alpha');
   assert.doesNotMatch(JSON.stringify(draft), /replaced-secret/);
   await assert.rejects(api('profileSave', { token: draft.token, values: {}, reset: [], connect: true }), /Save the profile before connecting/);
@@ -384,17 +383,17 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await form.locator('[name="label"]').fill('Beta live');
   await form.locator('[name="label"]').press('Enter');
   await expect(form).toBeHidden();
-  assert.deepEqual((await profiles()).beta, { label: 'Beta live', host: '127.0.0.1', tags: ['web', 'live'] });
+  assert.deepEqual(await readProfile('beta'), { label: 'Beta live', host: '127.0.0.1', tags: ['web', 'live'] });
   assert.deepEqual((await state()).connections.map(c => [c.id, c.label, c.status]), [[beta, 'Beta live', 'connected']]);
   console.log('A connected profile shows the reconnect notice for unsaved or invalid changes other than tags, and saving leaves its connection running.');
 
   await edit('alpha');
-  const changed = `${await readFile(config, 'utf8')}\n`;
-  await writeFile(config, changed);
+  const changed = `${await readFile(file('alpha'), 'utf8')}\n`;
+  await writeFile(file('alpha'), changed);
   await form.locator('[name="label"]').fill('Conflict');
   await button('Save').click();
   await expect(form.locator('.form-error')).toContainText('Configuration changed on disk; reopen the profile');
-  assert.equal(await readFile(config, 'utf8'), changed);
+  assert.equal(await readFile(file('alpha'), 'utf8'), changed);
   await button('Cancel').click();
   console.log('A configuration changed on disk after the form opened is not overwritten.');
 
@@ -450,7 +449,7 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await form.locator('[name="label"]').fill('Template');
   await other('Save');
   await expect(form).toBeHidden();
-  assert.deepEqual((await profiles()).template, { label: 'Template' });
+  assert.deepEqual(await readProfile('template'), { label: 'Template' });
   assert.equal((await state()).connections.length, 1);
   await add.click();
   await expect(connect.locator('.profile-row[data-id="template"]')).toBeVisible();
@@ -472,7 +471,7 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await form.locator('[name="ssh.ConnectTimeout"]').press('Enter');
   await expect(form).toBeHidden();
   await waitState(s => s.connections.some(c => c.profileId === 'gamma-server' && c.status === 'connected'), 'gamma connected');
-  assert.deepEqual((await profiles())['gamma-server'], { label: 'Gamma Server', host: '127.0.0.1', ssh: { ConnectTimeout: '5m', ServerAliveCountMax: 1001, LogLevel: 'DEBUG1' } });
+  assert.deepEqual(await readProfile('gamma-server'), { label: 'Gamma Server', host: '127.0.0.1', ssh: { ConnectTimeout: '5m', ServerAliveCountMax: 1001, LogLevel: 'DEBUG1' } });
   await newProfile();
   await form.locator('#field-profile-id').fill('broken');
   await form.locator('[name="host"]').fill('127.0.0.1');
@@ -480,12 +479,12 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await form.locator('[name="ssh.Ciphers"]').fill('not-a-supported-cipher');
   await button('Save and Connect').click();
   await expect(fieldError('ssh.Ciphers')).toHaveText('OpenSSH rejected Ciphers');
-  assert.equal((await profiles()).broken, undefined);
+  await assert.rejects(readProfile('broken'), { code: 'ENOENT' });
   await button('Cancel').click();
   assert.equal((await state()).connections.length, 2);
-  console.log('New profiles put Host first, check changed fields as focus leaves them and save to the configuration file, incomplete ones included; Enter saves and connects after showing an error in its section.');
+  console.log('New profiles put Host first, check changed fields as focus leaves them and save to individual files, incomplete ones included; Enter saves and connects after showing an error in its section.');
 
-  const saved = await readFile(config, 'utf8');
+  const saved = await readdir(folder);
   await application.evaluate(({ ipcMain }) => {
     const handlers = ipcMain._invokeHandlers;
     const connect = handlers.get('request');
@@ -534,7 +533,7 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await other('Connect');
   await expect(form).toBeHidden();
   await waitState(s => s.connections.filter(c => !c.profileId && c.status === 'connected').length === 2, 'second unsaved connection');
-  assert.equal(await readFile(config, 'utf8'), saved);
+  assert.deepEqual(await readdir(folder), saved);
   console.log('A connection request finishing after Cancel leaves the next form open, a number field steps within its range, an incomplete number blocks Connect until cleared, and unsaved connections use the defaults without writing the file.');
 
   // The command preview copies the command it shows, and offers nothing to copy while it shows an error. In a short
@@ -581,7 +580,7 @@ ${incomplete ? '  incomplete:\n    label: Template\n    username: template-user\
   await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), windowSize);
   console.log('In a short window only the section in view scrolls. Copy writes a valid preview to the desktop clipboard even when the click commits a pending tag.');
 
-  await writeFile(config, 'version: 1\n');
+  await rm(folder, { recursive: true });
   await api('reloadConfig');
   await openConnect();
   await expect(connect.getByText('No Profiles', { exact: true })).toBeVisible();

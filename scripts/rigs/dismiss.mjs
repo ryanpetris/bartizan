@@ -1,14 +1,11 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { launch, selectList, sshProfile, startSshd, withDirectory } from './lib/harness.mjs';
+import { launch, selectList, sshProfile, startSshd, withDirectory, writeConfig } from './lib/harness.mjs';
 
 await withDirectory('dismiss', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { passphrase: 'rig-passphrase' });
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nprofiles:\n  fixture:\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { fixture: sshProfile(sshd) });
   const app = await launch(directory, config);
   cleanup(app.close);
   const { page, api, waitState, errors } = app;

@@ -5,7 +5,7 @@ import { cp, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import electron from 'electron';
 import { chromium, expect } from '@playwright/test';
-import { withDirectory, freePort, waitFor, modalOf, popupOf, tooltipOf, graphicsArgs, startSshd, sshProfile } from './lib/harness.mjs';
+import { withDirectory, freePort, waitFor, modalOf, popupOf, tooltipOf, graphicsArgs, startSshd, sshProfile, writeConfig } from './lib/harness.mjs';
 
 await withDirectory('dev', async (directory, cleanup) => {
   const checkout = join(directory, 'checkout');
@@ -17,8 +17,7 @@ await withDirectory('dev', async (directory, cleanup) => {
   await symlink(resolve('node_modules'), join(checkout, 'node_modules'), 'dir');
   const sshd = await startSshd(directory);
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nprofiles:\n  rig:\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { rig: sshProfile(sshd) });
   // electron-vite starts the replacement before Electron releases its profile and debugger port.
   const launcher = join(directory, 'electron');
   await writeFile(launcher, '#!/bin/sh\nexec flock --no-fork "$BARTIZAN_DATA_DIR.lock" "$ELECTRON" "$@"\n', { mode: 0o700 });

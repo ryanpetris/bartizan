@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { parse, stringify } from 'yaml';
 import { openConnect } from './profile-launch.mjs';
 import { chooseOption } from './harness.mjs';
 
 export async function testHostKeyPins(app, config, trustFile, publicKey, otherPublicKey) {
   const { page, state, api } = app;
-  const original = await readFile(config, 'utf8');
+  const rig = join(config, 'profiles/rig.yaml'), pinnedFile = join(config, 'profiles/pinned.yaml'), defaults = join(config, 'defaults.yaml');
+  const original = await readFile(rig, 'utf8');
   const fingerprint = execFileSync('ssh-keygen', ['-lf', publicKey, '-E', 'sha256'], { encoding: 'utf8' }).split(' ')[1];
   const key = (await readFile(publicKey, 'utf8')).trim();
   const wrongKey = (await readFile(otherPublicKey, 'utf8')).trim();
@@ -17,9 +19,8 @@ export async function testHostKeyPins(app, config, trustFile, publicKey, otherPu
   const close = async id => { await api('disconnect', id); await api('removeConnection', id); };
   /** Writes the configuration with a `pinned` copy of the rig profile and reloads it. */
   const pinned = async (host_keys, auth = {}) => {
-    const document = parse(original);
-    document.profiles.pinned = { ...document.profiles.rig, host_keys, auth: { ...document.profiles.rig.auth, ...auth } };
-    await writeFile(config, stringify(document));
+    const profile = parse(original);
+    await writeFile(pinnedFile, stringify({ ...profile, host_keys, auth: { ...profile.auth, ...auth } }));
     await api('reloadConfig');
   };
   const trust = await readFile(trustFile, 'utf8');
@@ -59,9 +60,8 @@ export async function testHostKeyPins(app, config, trustFile, publicKey, otherPu
       assert.equal(await readFile(trustFile, 'utf8'), trust);
     }
     for (const [path, value, label, emptyError] of [['fingerprints', fingerprint, 'Fingerprints', 'Add at least one fingerprint'], ['public_keys', key, 'Public Keys', 'Add at least one public key']]) {
-      const document = parse(original);
-      document.defaults = { host_keys: { [path]: [value] } };
-      await writeFile(config, stringify(document));
+      await writeFile(rig, original);
+      await writeFile(defaults, stringify({ host_keys: { [path]: [value] } }));
       await api('reloadConfig');
       const edit = async () => (await openConnect(page)).locator('.profile-row[data-id="rig"] .profile-edit').click();
       const dialogs = await app.modal();
@@ -101,7 +101,9 @@ export async function testHostKeyPins(app, config, trustFile, publicKey, otherPu
     console.log('Host key pins reject cached mismatches before authentication under every policy, accept matching keys in multiplexed terminals, preserve trust files, and support form inheritance, validation and explicit clearing.');
   } finally {
     await page.evaluate(() => window.rigPinOff());
-    await writeFile(config, original);
+    await rm(pinnedFile, { force: true });
+    await rm(defaults, { force: true });
+    await writeFile(rig, original);
     await api('reloadConfig');
   }
 }

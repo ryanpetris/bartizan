@@ -1,10 +1,10 @@
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { join } from 'node:path';
-import { withDirectory, sshProfile, launch, waitFor, chooseOption } from './lib/harness.mjs';
+import { withDirectory, sshProfile, launch, waitFor, chooseOption, writeConfig } from './lib/harness.mjs';
 import { password, startVncHost, vncProcesses } from './lib/vnc-server.mjs';
 
 const red = [204, 34, 51], green = [34, 187, 68], blue = [34, 68, 204], clipboardLimit = 128 * 1024;
@@ -20,8 +20,7 @@ await withDirectory('vnc', async (directory, cleanup) => {
   const host = await startVncHost(directory, cleanup);
   assert.equal(await reachable('127.0.0.1', 5900), false, 'Remote loopback is not desktop loopback');
   assert.equal(await reachable('192.0.2.20', 5901), false, 'The non-loopback target is reachable only inside the SSH host');
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nsettings:\n  remoteSessionIntegration: false\nprofiles:\n  fixture:\n${sshProfile(host.sshd)}  other:\n${sshProfile(host.sshd)}`);
+  const config = await writeConfig(directory, { fixture: sshProfile(host.sshd), other: sshProfile(host.sshd) }, { remoteSessionIntegration: false });
   const app = await launch(directory, config);
   cleanup(app.close);
   const { page, api, state, waitState, application } = app;
@@ -757,8 +756,11 @@ await withDirectory('vnc', async (directory, cleanup) => {
   assert.ok(history.some(s => s.vncs.some(v => v.id === first && v.status === 'closed')));
   assert.ok(history.every(s => s.connections.every(c => !c.processes.some(p => p.name === 'Bartizan Helper'))), 'The helper never starts');
   await host.assertNoHelper();
-  assert.equal((await readFile(config, 'utf8')).includes(password), false);
-  assert.equal((await readFile(config, 'utf8')).includes('192.0.2.20'), false);
+  for (const file of ['settings.yaml', 'profiles/fixture.yaml', 'profiles/other.yaml']) {
+    const source = await readFile(join(config, file), 'utf8');
+    assert.equal(source.includes(password), false);
+    assert.equal(source.includes('192.0.2.20'), false);
+  }
   assert.deepEqual(app.errors, []);
   console.log('Renderer reload and tab close release SSH channels; manual reconnect asks for credentials again, and the helper never starts.');
 

@@ -1,17 +1,16 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parse } from 'yaml';
-import { withDirectory, startSshd, sshProfile, launch, waitFor, chooseOption, selectList } from './lib/harness.mjs';
+import { withDirectory, startSshd, sshProfile, launch, waitFor, chooseOption, selectList, writeConfig } from './lib/harness.mjs';
 import { openSettings, showSection } from './lib/settings.mjs';
 import { checkFontLoading } from './lib/font-loading.mjs';
 
 await withDirectory('fonts', async (directory, cleanup) => {
   const sshd = await startSshd(directory);
   cleanup(sshd.stop);
-  const config = join(directory, 'config.yaml');
-  await writeFile(config, `version: 1\nprofiles:\n  alpha:\n    label: Override\n${sshProfile(sshd, '    terminal:\n      font: ""\n      font_size: 20\n')}  beta:\n    label: Inherited\n${sshProfile(sshd)}`);
+  const config = await writeConfig(directory, { alpha: { ...sshProfile(sshd), label: 'Override', terminal: { font: '', font_size: 20 } }, beta: { ...sshProfile(sshd), label: 'Inherited' } });
   const app = await launch(directory, config);
   cleanup(app.close);
   const { application, page, api, state, waitState, errors } = app;
@@ -114,10 +113,10 @@ await withDirectory('fonts', async (directory, cleanup) => {
   await form.getByRole('button', { name: 'Reset Font Size', exact: true }).click();
   await form.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(form).toBeHidden();
-  const saved = parse(await readFile(config, 'utf8'));
-  assert.equal(saved.profiles.alpha.terminal, undefined);
-  assert.equal(saved.settings.terminalFont, '');
-  assert.equal(saved.settings.interfaceFont, 'Inter');
+  const saved = parse(await readFile(join(config, 'settings.yaml'), 'utf8'));
+  assert.equal(parse(await readFile(join(config, 'profiles/alpha.yaml'), 'utf8')).terminal, undefined);
+  assert.equal(saved.terminalFont, '');
+  assert.equal(saved.interfaceFont, 'Inter');
   assert.deepEqual(errors, []);
   console.log('System Default is distinct from inheriting the global font, and resetting profile font fields saves the profile without them.');
 });

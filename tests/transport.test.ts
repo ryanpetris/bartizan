@@ -121,6 +121,8 @@ test('server CLI defaults to loopback, accepts host and port, and validates argu
   assert.equal(serverOptions(['--host', '0.0.0.0', '--allow-remote']).allowRemote, true);
   for (const port of ['-1', '65536', 'NaN', '3.5', '']) assert.throws(() => serverOptions(['--port', port]));
   assert.throws(() => serverOptions(['--unknown']));
+  assert.throws(() => serverOptions(['--config=']), /requires a directory path/);
+  assert.throws(() => serverOptions(['--config=a', '--config=b']), /only be specified once/);
   for (const host of ['127.0.0.1', '127.22.33.44', '::1']) assert.equal(isLoopback(host), true);
   for (const host of ['0.0.0.0', '::', '127.attacker.test', '127.0.0.999', '192.0.2.1']) assert.equal(isLoopback(host), false);
 });
@@ -137,7 +139,7 @@ test('backend shutdown drains active work and rejects queued work', async () => 
   const held = new Promise<void>(resolve => { release = resolve; });
   let finished = false, closed = false, queuedRan = false;
   const backend = await createBackend({
-    directory, file: join(directory, 'config.yaml'), helper: join(directory, 'askpass.cjs'),
+    directory, config: directory, helper: join(directory, 'askpass.cjs'),
     capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false }, send: () => {},
     extend({ handle, serialize }) {
       handle('hold', () => serialize(async () => { started(); await held; finished = true; }));
@@ -161,19 +163,20 @@ test('backend shutdown drains active work and rejects queued work', async () => 
 });
 
 test('state reuses redacted profiles until a successful configuration change', async () => {
-  const { mkdtemp, rm, writeFile } = await import('node:fs/promises');
+  const { mkdir, mkdtemp, rm, writeFile } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const { createBackend } = await import('../src/backend/app');
   const directory = await mkdtemp(join(tmpdir(), 'bartizan-state-'));
-  const file = join(directory, 'config.yaml');
+  const file = join(directory, 'profiles/test.yaml');
   const backend = await createBackend({
-    directory, file, helper: '', send() {},
+    directory, config: directory, helper: '', send() {},
     capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false },
   });
   try {
     const initial = backend.state();
-    await writeFile(file, 'version: 1\nprofiles:\n  test:\n    auth:\n      password: {source: literal, value: sample}\n');
+    await mkdir(join(directory, 'profiles'));
+    await writeFile(file, 'auth:\n  password: {source: literal, value: sample}\n');
     await backend.request('reload-config', []);
     const { profiles } = backend.state();
     assert.notEqual(profiles, initial.profiles);
