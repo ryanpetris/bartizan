@@ -1,9 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { quoteShell, channelArgs, sessionError, loginCommand } from '../src/main/remote-sessions';
 import { helperMessageReader } from '../src/main/remote-helper';
 import { HelperMessages, type HelperMessage, type RemoteSession } from '../src/helper-messages';
@@ -68,23 +65,20 @@ test('subscribers independently receive messages and unsubscribe without consumi
 });
 
 test('snapshots remove only confirmed sources and keep errors separate from incoming records', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'bartizan-helper-'));
-  try {
-    const { connection: entry } = connectionFixture(directory);
-    entry.info.remoteSessions = { sessions: [session('a'), { ...session('b', 'two'), error: 'attach failed' }], loading: true, errors: [] };
-    for (const session of entry.info.remoteSessions!.sessions) entry.remoteSessions.set(session.key, session);
-    entry.receiveHelperMessage(snapshot(['one'], [], [{ source: 'two', message: 'timeout' }]));
-    assert.deepEqual(entry.info.remoteSessions!.sessions.map(s => s.key), ['b']);
-    const incoming = session('b', 'two');
-    entry.receiveHelperMessage(snapshot(['two'], [incoming]));
-    assert.equal(entry.info.remoteSessions!.sessions[0].error, 'attach failed');
-    assert.equal(incoming.error, undefined);
-    entry.receiveHelperMessage(snapshot([], [], [{ message: 'Directory unavailable' }]));
-    assert.equal(entry.info.remoteSessions!.sessions.length, 1);
-    // A restarted helper has no memory of vanished sockets; its inventory still reconciles them.
-    entry.receiveHelperMessage(snapshot([], []));
-    assert.deepEqual(entry.info.remoteSessions!.sessions, []);
-  } finally { rmSync(directory, { recursive: true, force: true }); }
+  const { connection: entry } = connectionFixture();
+  entry.info.remoteSessions = { sessions: [session('a'), { ...session('b', 'two'), error: 'attach failed' }], loading: true, errors: [] };
+  for (const session of entry.info.remoteSessions!.sessions) entry.remoteSessions.set(session.key, session);
+  entry.receiveHelperMessage(snapshot(['one'], [], [{ source: 'two', message: 'timeout' }]));
+  assert.deepEqual(entry.info.remoteSessions!.sessions.map(s => s.key), ['b']);
+  const incoming = session('b', 'two');
+  entry.receiveHelperMessage(snapshot(['two'], [incoming]));
+  assert.equal(entry.info.remoteSessions!.sessions[0].error, 'attach failed');
+  assert.equal(incoming.error, undefined);
+  entry.receiveHelperMessage(snapshot([], [], [{ message: 'Directory unavailable' }]));
+  assert.equal(entry.info.remoteSessions!.sessions.length, 1);
+  // A restarted helper has no memory of vanished sockets; its inventory still reconciles them.
+  entry.receiveHelperMessage(snapshot([], []));
+  assert.deepEqual(entry.info.remoteSessions!.sessions, []);
 });
 
 test('login commands preserve literal arguments and channels require the existing SSH master', () => {
@@ -96,29 +90,23 @@ test('login commands preserve literal arguments and channels require the existin
 });
 
 test('fresh records and retained failed sources coexist across large inventories', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'bartizan-helper-'));
-  try {
-    const { connection: entry } = connectionFixture(directory);
-    entry.info.remoteSessions = { sessions: Array.from({ length: 101 }, (_, i) => session(String(i), 'failed')), loading: false, errors: [] };
-    for (const session of entry.info.remoteSessions!.sessions) entry.remoteSessions.set(session.key, session);
-    entry.receiveHelperMessage(snapshot(['fresh'], [session('new', 'fresh')], [{ source: 'failed', message: 'timeout' }]));
-    assert.equal(entry.info.remoteSessions!.sessions.length, 102);
-    assert.ok(entry.info.remoteSessions!.sessions.some(s => s.key === 'new'));
-    entry.receiveHelperMessage(snapshot(['fresh'], [session('newer', 'fresh')], [{ source: 'failed', message: 'timeout' }]));
-    assert.equal(entry.remoteSessions.size, 102);
-    assert.ok(entry.remoteSessions.has('0'));
-    assert.ok(entry.remoteSessions.has('newer'));
-  } finally { rmSync(directory, { recursive: true, force: true }); }
+  const { connection: entry } = connectionFixture();
+  entry.info.remoteSessions = { sessions: Array.from({ length: 101 }, (_, i) => session(String(i), 'failed')), loading: false, errors: [] };
+  for (const session of entry.info.remoteSessions!.sessions) entry.remoteSessions.set(session.key, session);
+  entry.receiveHelperMessage(snapshot(['fresh'], [session('new', 'fresh')], [{ source: 'failed', message: 'timeout' }]));
+  assert.equal(entry.info.remoteSessions!.sessions.length, 102);
+  assert.ok(entry.info.remoteSessions!.sessions.some(s => s.key === 'new'));
+  entry.receiveHelperMessage(snapshot(['fresh'], [session('newer', 'fresh')], [{ source: 'failed', message: 'timeout' }]));
+  assert.equal(entry.remoteSessions.size, 102);
+  assert.ok(entry.remoteSessions.has('0'));
+  assert.ok(entry.remoteSessions.has('newer'));
 });
 
 test('shutdown stops helpers even without a state-change callback or a running SSH master', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'bartizan-helper-'));
-  try {
-    const { connection: entry } = connectionFixture(directory);
-    let stopped = 0;
-    entry.helper = { stop: () => { stopped++; } } as unknown as RemoteHelper;
-    await entry.dispose();
-    assert.equal(stopped, 1);
-    assert.equal(entry.helper, undefined);
-  } finally { rmSync(directory, { recursive: true, force: true }); }
+  const { connection: entry } = connectionFixture();
+  let stopped = 0;
+  entry.helper = { stop: () => { stopped++; } } as unknown as RemoteHelper;
+  await entry.dispose();
+  assert.equal(stopped, 1);
+  assert.equal(entry.helper, undefined);
 });

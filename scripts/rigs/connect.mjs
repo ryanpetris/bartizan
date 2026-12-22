@@ -1,10 +1,11 @@
+import { execFileSync } from 'node:child_process';
 import { parse, stringify } from 'smol-toml';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { networkInterfaces, userInfo } from 'node:os';
 import { join } from 'node:path';
-import { withDirectory, startSshd, launch, waitFor, writeConfig } from './lib/harness.mjs';
+import { withDirectory, publicKeyOf, startSshd, launch, waitFor, writeConfig } from './lib/harness.mjs';
 import { tabToResults } from './lib/profile-launch.mjs';
 
 const scoped = process.env.BARTIZAN_RIG_SCOPED_IPV6 ?? Object.entries(networkInterfaces()).flatMap(([name, addresses]) => (addresses ?? [])
@@ -12,7 +13,10 @@ const scoped = process.env.BARTIZAN_RIG_SCOPED_IPV6 ?? Object.entries(networkInt
   .map(address => `${address.address}%${name}`))[0];
 
 await withDirectory('connect', async (directory, cleanup) => {
-  const sshd = await startSshd(directory, { host: '::1', config: scoped ? `ListenAddress ${scoped}\n` : '' });
+  const alternate = join(directory, 'alternate');
+  execFileSync('ssh-keygen', ['-q', '-t', 'ecdsa', '-N', '', '-f', alternate]);
+  const configLines = `HostKey ${alternate}\n` + (scoped ? `ListenAddress ${scoped}\n` : '');
+  const sshd = await startSshd(directory, { host: '::1', config: configLines });
   cleanup(sshd.stop);
   const config = await writeConfig(directory, { loopback: { label: 'IPv6 profile', host: '[::1]' } }, {}, {
     remote_sessions: false, port: sshd.port, auth: { method: 'key', identity_files: [sshd.identity] }, host_keys: { policy: 'accept-new' },
@@ -52,8 +56,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   await recordOutput();
 
   const connectWithPin = async publicKey => {
-    const key = (await readFile(publicKey, 'utf8')).trim();
-    await writeFile(profileFile, stringify({ ...parse(source), host_keys: { policy: 'ask', public_keys: [key] } }));
+    await writeFile(profileFile, stringify({ ...parse(source), host_keys: { policy: 'ask', public_keys: [publicKeyOf(publicKey)] } }));
     await api('reloadConfig');
     return api('connect', { profileId: 'loopback' });
   };
@@ -63,7 +66,8 @@ await withDirectory('connect', async (directory, cleanup) => {
       if (event.type === 'state' && event.state.challenges.length) window.rigSawPinPrompt = true;
     });
   });
-  const matched = await connectWithPin(sshd.hostKey);
+  // OpenSSH normally selects Ed25519. A configured ECDSA key should take precedence.
+  const matched = await connectWithPin(alternate + '.pub');
   await waitState(s => s.terminals.some(t => t.connectionId === matched && t.status === 'connected'), 'connection with a matching host key pin');
   await api('disconnect', matched);
   await api('removeConnection', matched);
@@ -74,7 +78,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   assert.equal(failedConnection?.exitCode, 255);
   assert.ok(failedConnection.failure);
   const refusedTerminal = refused.terminals.find(t => t.connectionId === mismatched);
-  await waitFor(async () => /fingerprint does not match configured pins/.test(await output(refusedTerminal.id)), 'host key mismatch diagnostic');
+  await waitFor(async () => /Host key does not match any configured public key/.test(await output(refusedTerminal.id)), 'host key mismatch diagnostic');
   assert.equal(await page.evaluate(() => { window.rigStopWatchingPins(); return window.rigSawPinPrompt; }), false);
   await leaveConnect();
   await expect(homeView.getByText(/^Connection failed.*255$/)).toBeVisible();
@@ -96,12 +100,23 @@ await withDirectory('connect', async (directory, cleanup) => {
   assert.equal(await page.evaluate(() => getSelection().toString()), failedConnection.failure);
   await reason.click();
   await expect(homeView).toBeHidden();
+  await home.click();
+  await homeView.getByRole('button', { name: 'Edit Host Keys' }).click();
+  const editor = dialogs.locator('#connection-dialog');
+  await expect(editor.locator('#connection-panel-host-keys')).toBeVisible();
+  const pins = editor.locator('[data-path="host_keys.public_keys"]');
+  await pins.getByRole('button', { name: `Remove ${publicKeyOf(`${sshd.identity}.pub`)}` }).click();
+  await pins.getByRole('textbox').fill(publicKeyOf(sshd.hostKey));
+  await editor.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(editor).toBeHidden();
+  await homeView.getByRole('button', { name: 'Reconnect', exact: true }).click();
+  await waitState(s => s.connections.find(c => c.id === mismatched)?.status === 'connected', 'connection with the edited public key');
   await openConnect();
+  await api('disconnect', mismatched);
   await api('removeConnection', mismatched);
-  await assert.rejects(readFile(join(directory, 'state', 'ssh', 'known_hosts')), { code: 'ENOENT' });
   await writeFile(profileFile, source);
   await api('reloadConfig');
-  console.log('A matching public host key pin connects. A mismatch fails without prompting, and neither writes known_hosts.');
+  console.log('A matching public key connects. A mismatch fails without prompting.');
 
   // Connections made through the API leave Connect in view. Returning Home has no connection panel.
   await expect(connect).toBeVisible();
@@ -203,7 +218,13 @@ await withDirectory('connect', async (directory, cleanup) => {
   // A connection made through the interface is shown; one made through the API is chosen from the rail.
   const directPatterns = new Map();
   let openedFromEmpty = false;
+  const trustOnce = async () => {
+    const prompt = dialogs.locator('#auth-dialog');
+    await expect(prompt).toContainText(publicKeyOf(sshd.hostKey));
+    await prompt.getByRole('button', { name: 'Trust Once' }).click();
+  };
   const verify = async (host, profileId, username, { choose = false, preview } = {}) => {
+    if (!profileId) await trustOnce();
     const state = await waitState(s => s.connections.length === 1 && s.terminals[0]?.status === 'connected', `connection to ${host}`);
     const [connection] = state.connections, [terminal] = state.terminals;
     const icon = page.locator(`.connection-chip[data-id="${connection.id}"] .identicon`);
@@ -353,6 +374,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   await openConnect();
   await search.fill('[::1]');
   await directOption.click();
+  await trustOnce();
   const { connections: [direct], terminals: [directTerminal] } = await waitState(s => s.connections.length === 1 && s.terminals[0]?.status === 'connected', 'direct connection');
   const directView = page.locator(`[data-kind="terminal"][data-id="${directTerminal.id}"]`);
   await expect(directView).toHaveAttribute('aria-current', 'page');
@@ -374,6 +396,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   await search.fill('::1');
   await search.press('ArrowDown');
   await search.press('Enter');
+  await trustOnce();
   const reconnected = await waitState(s => s.connections[0].status === 'connected' && s.terminals.some(t => t.status === 'connected'), 'direct connection reconnected');
   assert.deepEqual(reconnected.connections.map(c => c.id), [direct.id]);
   const shown = page.locator('[data-kind="terminal"][aria-current="page"]');
@@ -428,6 +451,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   await leaveConnect();
   await expect(directCard.getByText('Disconnected', { exact: true })).toBeVisible();
   await directCard.getByRole('button', { name: 'Reconnect', exact: true }).click();
+  await trustOnce();
   await waitState(s => s.connections.some(c => c.id === direct.id && c.status === 'connected'), 'connection reconnected from Home');
   await expect(homeView).toBeHidden();
   console.log('Home shows live connection state and opens the chosen connection or terminal. It can open a terminal or reconnect from the card.');
@@ -449,8 +473,8 @@ await withDirectory('connect', async (directory, cleanup) => {
     assert.equal((await app.state()).connections.length, 0, invalid);
   }
   await leaveConnect();
-  assert.equal(await readFile(profileFile, 'utf8'), source);
+  assert.deepEqual(parse(await readFile(profileFile, 'utf8')).host_keys.public_keys, [publicKeyOf(sshd.hostKey)]);
   assert.equal(await readFile(defaults, 'utf8'), shared);
   assert.deepEqual(errors, []);
-  console.log('Invalid destinations that match no profile offer nothing to connect, and connecting never writes the configuration.');
+  console.log('Invalid destinations that match no profile offer nothing to connect, and only the saved profile records its public key.');
 });

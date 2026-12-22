@@ -33,7 +33,7 @@ test('profile tags normalize and stay outside connection settings', async () => 
     assert.equal(Object.hasOwn(catalog.profiles[2].spec, 'tags'), false);
     const resolved = resolveSpec(catalog, 'tagged', {});
     assert.equal(Object.hasOwn(resolved, 'tags'), false);
-    assert.deepEqual(sshArgs(resolved, '/tmp/known_hosts'), sshArgs(resolveSpec({ ...catalog, profiles: catalog.profiles.map(p => ({ ...p, tags: [] })) }, 'tagged', {}), '/tmp/known_hosts'));
+    assert.deepEqual(sshArgs(resolved), sshArgs(resolveSpec({ ...catalog, profiles: catalog.profiles.map(p => ({ ...p, tags: [] })) }, 'tagged', {})));
     assert.deepEqual(specSchema.parse({ tags: ['override'] }), {});
     for (const tags of [[''], ['  '], ['bad\tlabel'], ['bad\nlabel'], ['bad\u0085label'], ['bad\u009blabel'], [42], 'backend']) {
       writeProfiles(dir, { invalid: `tags = ${JSON.stringify(tags)}` });
@@ -53,7 +53,7 @@ test('secret variants replace each other and literal secrets never enter preview
 });
 test('SSH arguments respect isolation, authentication and algorithm selection', () => {
   const spec = merge(builtins, { host: 'example.invalid', username: 'test', auth: { method: 'password' as const }, ssh: { Ciphers: 'aes128-ctr' } });
-  const args = sshArgs(spec, '/tmp/bartizan test/known_hosts', 12345);
+  const args = sshArgs(spec, 12345);
   assert.ok(args.includes('PasswordAuthentication=yes'));
   assert.ok(args.includes('PubkeyAuthentication=no'));
   assert.ok(args.includes('IdentityAgent=none'));
@@ -72,16 +72,16 @@ test('malformed TOML never returns a literal credential in diagnostics', async (
 });
 test('agent paths with spaces and missing selected identities remain explicit', async () => {
   const { execFileSync } = await import('node:child_process');
-  for (const method of ['agent', 'auto'] as const) execFileSync('ssh', ['-G', ...sshArgs(merge(builtins, { host: 'example.invalid', username: 'test', auth: { method, agent: '/tmp/agent socket' } }), '/tmp/known_hosts')]);
+  for (const method of ['agent', 'auto'] as const) execFileSync('ssh', ['-G', ...sshArgs(merge(builtins, { host: 'example.invalid', username: 'test', auth: { method, agent: '/tmp/agent socket' } }))]);
   const s = merge(builtins, { host: 'example.invalid', username: 'test', auth: { method: 'key' as const, identity_files: ['/nonexistent/bartizan-key'] } });
-  const output = execFileSync('ssh', ['-G', ...sshArgs(s, '/tmp/known_hosts')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const output = execFileSync('ssh', ['-G', ...sshArgs(s)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   assert.doesNotMatch(output, /identityfile ~\//);
 });
 
 test('algorithm lists use OpenSSH syntax and an empty list keeps OpenSSH defaults', () => {
   for (const value of ['', 'aes128-ctr', 'aes128-ctr,chacha20-poly1305@openssh.com', '+ssh-rsa', '^aes256-gcm@openssh.com', '-*-cbc']) assert.equal(specSchema.safeParse({ ssh: { Ciphers: value } }).success, true, value);
   for (const value of [['aes128-ctr'], 'a\nb', 'a\rb', 'a\0b']) assert.equal(specSchema.safeParse({ ssh: { Ciphers: value } }).success, false, String(value));
-  const args = (Ciphers: string) => sshArgs(merge(builtins, { host: 'example.invalid', ssh: { Ciphers } }), '/tmp/trust');
+  const args = (Ciphers: string) => sshArgs(merge(builtins, { host: 'example.invalid', ssh: { Ciphers } }));
   assert.ok(args('-*-cbc').includes('Ciphers=-*-cbc'));
   assert.ok(!args('').some(arg => arg.startsWith('Ciphers=')));
   execFileSync('ssh', ['-G', ...args('-*-cbc')]);
@@ -89,9 +89,9 @@ test('algorithm lists use OpenSSH syntax and an empty list keeps OpenSSH default
 test('automatic identity policy constrains selected files and permits agent-only authentication', () => {
   const catalog = { defaults: {}, profiles: [], root: '', settings: defaultSettings };
   const auto = resolveSpec(catalog, undefined, { host: 'example.invalid', username: 'test' });
-  assert.ok(sshArgs(auto, '/tmp/trust').includes('IdentitiesOnly=no'));
+  assert.ok(sshArgs(auto).includes('IdentitiesOnly=no'));
   auto.auth!.identity_files = ['/tmp/selected-key'];
-  assert.ok(sshArgs(auto, '/tmp/trust').includes('IdentitiesOnly=yes'));
+  assert.ok(sshArgs(auto).includes('IdentitiesOnly=yes'));
 });
 test('reserved profile IDs are rejected', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-test-'));
@@ -100,12 +100,7 @@ test('reserved profile IDs are rejected', async () => {
     await assert.rejects(loadCatalog(dir), /Invalid profile ID/);
   } finally { rmSync(dir, { recursive: true }); }
 });
-test('literal path tokens cannot redirect trust storage', async () => {
-  const { execFileSync } = await import('node:child_process');
-  const s = merge(builtins, { host: 'example.invalid', username: 'test' });
-  const output = execFileSync('ssh', ['-G', ...sshArgs(s, '/tmp/100%trust/known_hosts')], { encoding: 'utf8' });
-  assert.match(output, /userknownhostsfile \/tmp\/100%trust\/known_hosts/);
-  assert.throws(() => sshArgs(s, '/tmp/${HOME}/known_hosts'));
+test('agent paths reject environment expansion', () => {
   assert.equal(specSchema.safeParse({ auth: { agent: '$SSH_AUTH_SOCK' } }).success, false);
 });
 
@@ -147,15 +142,15 @@ test('public credential sources retain their identity without literal values', (
 test('automatic authentication tries configured passwords before keyboard-interactive prompts', () => {
   for (const source of [{ source: 'literal', value: 'value' }, { source: 'file', path: 'credential' }] as const) {
     const spec = merge(builtins, { host: 'example.invalid', username: 'test', auth: { password: source } });
-    assert.ok(sshArgs(spec, '/tmp/trust').includes('PreferredAuthentications=publickey,password,keyboard-interactive'));
+    assert.ok(sshArgs(spec).includes('PreferredAuthentications=publickey,password,keyboard-interactive'));
   }
-  assert.ok(sshArgs(builtins, '/tmp/trust').includes('PreferredAuthentications=publickey,keyboard-interactive,password'));
+  assert.ok(sshArgs(builtins).includes('PreferredAuthentications=publickey,keyboard-interactive,password'));
 });
-test('disabled host verification cannot read or populate shared trust', () => {
-  const args = sshArgs(merge(builtins, { host_keys: { policy: 'off' as const } }), '/tmp/trust');
-  assert.ok(args.includes('UserKnownHostsFile="/dev/null"'));
+test('off disables unpinned host verification', () => {
+  const args = sshArgs(merge(builtins, { host_keys: { policy: 'off' as const } }));
+  assert.ok(args.includes('UserKnownHostsFile=/dev/null'));
   assert.ok(args.includes('GlobalKnownHostsFile=none'));
-  assert.ok(!args.join(' ').includes('/tmp/trust'));
+  assert.ok(args.includes('StrictHostKeyChecking=no'));
 });
 
 
@@ -228,10 +223,12 @@ test('startup converts valid version 2 files independently and logs failures wit
   const log = t.mock.method(console, 'error', () => {});
   const write = (name: string, value: string) => writeFileSync(join(root, name), value);
   const read = (name: string) => readFileSync(join(root, name), 'utf8');
+  execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'fixture', '-f', join(profiles, 'key')]);
+  const key = read('profiles/key.pub').trim();
   write('config.yaml', 'version: 2\n');
   write('settings.yaml', 'appearance: &shade dark\nterminalAppearance: *shade\n');
   write('defaults.yaml', 'port: 2222\nauth: {method: key, identity_files: [keys/id]}');
-  write('profiles/001.yaml', 'host: example.invalid\nauth: {passphrase: {source: file, path: secrets/key}}');
+  write('profiles/001.yaml', `host: example.invalid\nauth: {passphrase: {source: file, path: secrets/key}}\nhost_keys: {public_keys: ["${key}"], unknown: true}`);
   write('profiles/last.yaml', 'tags: [ops]\nauth: {password: {source: literal, value: "sample"}}');
   const untouched = {
     'profiles/bad.yaml': 'auth: {password: {source: literal, value: "private-value"',
@@ -254,6 +251,8 @@ test('startup converts valid version 2 files independently and logs failures wit
   assert.equal(catalog.settings.terminalAppearance, 'dark');
   assert.deepEqual(catalog.profiles.map(p => p.id), ['001', 'conflict', 'last', 'link']);
   const spec = resolveSpec(catalog, '001', {});
+  assert.deepEqual(spec.host_keys, { policy: 'ask', public_keys: [key] });
+  assert.doesNotMatch(read('profiles/001.toml'), /unknown/);
   assert.equal(spec.port, 2222);
   assert.deepEqual(spec.auth?.identity_files, [join(root, 'keys/id')]);
   assert.deepEqual(spec.auth?.passphrase, { source: 'file', path: join(root, 'secrets/key') });
@@ -325,7 +324,7 @@ test('discovery reads direct .toml profiles and resolves paths against the root'
 test('startup loads independent files and reports each rejected file without values', async t => {
   const root = configuration(t, {
     broken: 'port = "private"',
-    invalid: 'host_keys.fingerprints = ["bad"]',
+    invalid: 'host_keys.public_keys = ["bad"]',
     kept: 'host = "example.invalid"\nunknown = true',
   }, 'port = 2222');
   writeFileSync(join(root, 'settings.toml'), 'appearance = "dark"\nterminalFontSize = "large"');

@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
-import { withDirectory, startSshd, launch, waitFor, sshProfile, writeConfig } from './lib/harness.mjs';
+import { withDirectory, publicKeyOf, startSshd, launch, waitFor, sshProfile, writeConfig } from './lib/harness.mjs';
 import { handleAuthentication, testAuthentication } from './lib/http-auth.mjs';
 import { testTerminalRendering } from './lib/terminal-rendering.mjs';
 import { testClipboard } from './lib/clipboard.mjs';
@@ -66,7 +66,7 @@ await withDirectory('integration', async (directory, cleanup) => {
     rig: profile, other: profile, ask: { ...profile, host: 'localhost', host_keys: { policy: 'ask' } },
     template: { host: sshd.host, port: sshd.port, auth: { method: 'key' } }, broken: {},
   });
-  const trust = join(directory, 'state', 'ssh', 'known_hosts');
+  const askFile = join(config, 'profiles/ask.toml'), askSource = await readFile(askFile, 'utf8');
   let app = await launch(directory, config);
   cleanup(() => app.close());
   const { application, page, errors, state, api, waitState } = app;
@@ -78,7 +78,7 @@ await withDirectory('integration', async (directory, cleanup) => {
   await expect(search).toHaveValue('r');
   await search.fill('');
   await testProfileLaunch(app, join(config, 'profiles/rig.toml'), url('autoclose'));
-  await testHostKeyPins(app, config, trust, sshd.hostKey, `${sshd.identity}.pub`);
+  await testHostKeyPins(app, config, publicKeyOf(sshd.hostKey), publicKeyOf(sshd.identity + '.pub'));
   // The hidden application menu holds page shortcuts and the fullscreen accelerator.
   const menu = await application.evaluate(({ Menu, BrowserWindow }) => ({ visible: BrowserWindow.getAllWindows()[0].isMenuBarVisible(), items: Menu.getApplicationMenu().items.flatMap(item => item.submenu.items.map(entry => ({ label: entry.label, role: entry.role ?? null, accelerator: entry.accelerator }))) }));
   assert.equal(menu.visible, false);
@@ -165,7 +165,7 @@ await withDirectory('integration', async (directory, cleanup) => {
   // Details show negotiated values when the local client reports connection information.
   const conninfo = spawnSync('ssh', ['-F', 'none', '-S', master[master.indexOf('-S') + 1], '-O', 'conninfo', '--', '127.0.0.1']).status === 0;
   if (conninfo) { assert.ok(details.cipher); assert.ok(details.received); }
-  const displayed = preview.map((arg, index) => arg === '<control socket>' || arg === '127.0.0.1:<allocated port>' || arg.startsWith('UserKnownHostsFile=') ? master[index] : arg);
+  const displayed = preview.map((arg, index) => arg === '<control socket>' || arg === '127.0.0.1:<allocated port>' || arg.startsWith('KnownHostsCommand=') ? master[index] : arg);
   assert.deepEqual(displayed, master);
   console.log('One profile transport, concurrent duplicate connects, independent multiplexed shells and the effective command preview passed.');
 
@@ -181,8 +181,9 @@ await withDirectory('integration', async (directory, cleanup) => {
       await api('answer', pending.challenges.find(c => c.connectionId === delayed).id, 'yes');
       await waitState(s => s.connections.find(c => c.id === delayed)?.status === 'connected');
       assert.equal(await shell(initial, 'stty size </dev/tty'), '17 64');
-      // Forget the accepted key so `ask` prompts again.
-      await rm(trust);
+      assert.deepEqual(parse(await readFile(askFile, 'utf8')).host_keys.public_keys, [publicKeyOf(sshd.hostKey)]);
+      await writeFile(askFile, askSource);
+      await api('reloadConfig');
     }
     await api('disconnect', delayed);
   }

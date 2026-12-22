@@ -4,7 +4,7 @@
 
 Bartizan reads `config.toml` along with optional `settings.toml`, `defaults.toml`, and `profiles/<id>.toml` files from its configuration directory. By default, that directory is the application data directory. On Linux, it is `$XDG_CONFIG_HOME/bartizan`, or `~/.config/bartizan` when `XDG_CONFIG_HOME` is unset. On macOS, it is Bartizan's directory under `~/Library/Application Support/`. `BARTIZAN_DATA_DIR` selects a different data directory.
 
-Pass `--config DIR` to `bartizan` or `bartizan serve` to use a different configuration directory, such as `bartizan --config ./config` or `bartizan serve --config ./config`. The `--config` path resolves against your working directory. `--config` changes only where Bartizan reads and writes TOML configuration files. SSH host key trust in `ssh/known_hosts` and the desktop app's single-instance lock stay tied to the application data directory, including when `BARTIZAN_DATA_DIR` is set.
+Pass `--config DIR` to `bartizan` or `bartizan serve` to use a different configuration directory, such as `bartizan --config ./config` or `bartizan serve --config ./config`. The `--config` path resolves against your working directory. `--config` selects where Bartizan reads and writes all TOML configuration files, including saved profiles and their host keys. The desktop app's single-instance lock stays tied to the application data directory, including when `BARTIZAN_DATA_DIR` is set.
 
 At startup, Bartizan creates `config.toml` with only `version = 3` if the file does not exist. Bartizan creates `settings.toml` when you first save app settings and `profiles/` when you first save a profile. You can add `settings.toml` or `defaults.toml` at any time.
 
@@ -12,7 +12,7 @@ If `config.toml` is absent at startup and `config.yaml` contains only `version: 
 
 A second desktop launch focuses the existing instance for that data directory. Quit the running instance before starting with a different configuration directory, or set `BARTIZAN_DATA_DIR` for a separate instance. On Linux, Electron keeps its lock files under `$XDG_RUNTIME_DIR/bartizan` or, if the runtime directory is unset, `~/.cache/bartizan`. On macOS, it keeps them in the Electron cache directory.
 
-The desktop app runs browser sessions in memory with HTTP caching disabled. On Linux, Electron puts its disposable files under `$XDG_CACHE_HOME/bartizan`, or `~/.cache/bartizan` by default. On macOS, it uses `~/Library/Caches/app.bartizan.desktop`. Each data directory has its own `electron-<hash>` subdirectory there. With Bartizan closed, you can delete that subdirectory without losing profiles or SSH trust decisions.
+The desktop app runs browser sessions in memory with HTTP caching disabled. On Linux, Electron puts its disposable files under `$XDG_CACHE_HOME/bartizan`, or `~/.cache/bartizan` by default. On macOS, it uses `~/Library/Caches/app.bartizan.desktop`. Each data directory has its own `electron-<hash>` subdirectory there. With Bartizan closed, you can delete that subdirectory without losing settings or profiles.
 
 ## Directory Layout
 
@@ -157,40 +157,39 @@ Bartizan supplies a configured password or passphrase once per connection for it
 
 ## Host Keys
 
-`host_keys.policy` controls unpinned connections:
+Bartizan verifies SSH host keys using full plain OpenSSH public keys and ignores system and user SSH configuration and known hosts.
 
-| Policy | Behavior |
-| --- | --- |
-| `ask` | Default. Ask before trusting an unknown key. |
-| `strict` | Require a key already in Bartizan's trust store. |
-| `accept-new` | Trust unknown keys automatically; reject changed keys. |
-| `off` | Disable normal host key checking. |
-
-Bartizan keeps accepted keys in `ssh/known_hosts` inside its application data directory. It does not use your user or system known-hosts files.
-
-Set `host_keys.fingerprints` to a list of `SHA256:` fingerprints or `host_keys.public_keys` to a list of single-line plain public keys supported by your installed OpenSSH, with an optional comment. Bartizan preserves comments without using them for matching. It rejects certificates, known-hosts entries, and private keys. With no effective pins, normal host key policy applies.
-
-Either nonempty list enables pinning, takes precedence over the policy and bypasses the trust store. A match in either list is sufficient. Each list inherits independently and replaces its inherited list when specified. Set both lists to `[]` to clear all inherited pins.
+Set `host_keys.public_keys` to a list of full plain OpenSSH public keys, one per entry, such as `ssh-ed25519` followed by a valid base64 key. Optional comments do not affect trust. OpenSSH checks configured public keys with `ssh-keygen`. A profile's `host_keys.public_keys` replaces any list inherited from `defaults.toml`, and `[]` clears inherited keys.
 
 ```toml
 [host_keys]
-public_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA example"]
-fingerprints = []
+public_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"]
 ```
 
-Obtain public keys or fingerprints through a trusted channel. On the server, an administrator can inspect a public host key with:
+When effective public keys exist, they override all `host_keys.policy` values including `off`. Any matching public key passes, and a mismatch fails before sign-in. Host key verification supports plain host keys, not host certificates.
+
+Without effective public keys, `host_keys.policy` controls verification.
+
+| Policy | Behavior |
+| --- | --- |
+| `ask` | Default. Show the host and full public key, then save it to the profile when you choose **Trust and Save**. |
+| `accept-new` | Save the offered public key to the profile automatically. |
+| `strict` | Require a configured public key. |
+| `off` | Skip host key checking and do not save public keys. |
+
+On one-off connections without configured public keys, both `ask` and `accept-new` prompt for **Trust Once** each time and never save a key. Saving an accepted public key to a profile uses the ordinary profile writer for `profiles/<id>.toml`, which can reformat the file and drop comments and unknown keys. If saving the profile fails, host key verification fails before sign-in.
+
+If a host key changes, verify the new public key through a separate channel. For a saved profile, go to **Home**, choose **Edit Host Keys** for the failed connection, update **Public Keys**, save the profile, and reconnect. For a one-off connection with inherited keys, edit `defaults.toml` and choose **Reload Configuration**.
+
+Read a server's public host key locally on that server.
 
 ```sh
-ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256
+cat /etc/ssh/ssh_host_ed25519_key.pub
 ```
-
-Read `/etc/ssh/ssh_host_ed25519_key.pub` on the server to obtain its public key. Public keys remain in the configuration; Bartizan derives their SHA256 fingerprints internally for verification.
-
-Pins support plain public host keys, not host certificates. If the server offers several key types, `ssh.HostKeyAlgorithms` can select the type you pinned.
 
 ## OpenSSH Options
 
-Bartizan starts OpenSSH with `-F none`, so neither user nor system SSH configuration applies. The `ssh` table accepts only these options:
+Bartizan starts OpenSSH with `-F none` and ignores system and user SSH configuration and known hosts. The `ssh` table accepts only these options:
 
 | Option | Accepted values | Bartizan default |
 | --- | --- | --- |
@@ -201,6 +200,7 @@ Bartizan starts OpenSSH with `-F none`, so neither user nor system SSH configura
 | `Compression`, `TCPKeepAlive` | Boolean | OpenSSH default |
 | `AddressFamily` | `any`, `inet`, `inet6` | OpenSSH default |
 | `LogLevel` | Value accepted by your installed OpenSSH | OpenSSH default |
-| `KexAlgorithms`, `Ciphers`, `MACs`, `HostKeyAlgorithms`, `PubkeyAcceptedAlgorithms` | Single-line OpenSSH algorithm list | OpenSSH default |
+| `HostKeyAlgorithms` | Single-line OpenSSH algorithm list | `-*-cert*` when using the host key helper, otherwise OpenSSH default |
+| `KexAlgorithms`, `Ciphers`, `MACs`, `PubkeyAcceptedAlgorithms` | Single-line OpenSSH algorithm list | OpenSSH default |
 
-Your installed OpenSSH checks these options on load and save. Algorithm lists accept a single-line OpenSSH value, and an empty string retains the OpenSSH default.
+Your installed OpenSSH checks these options on load and save. An empty string keeps the default in the table. Bartizan passes explicit `HostKeyAlgorithms` values to OpenSSH unchanged. Relative lists such as `+ssh-rsa` can reenable host certificates. If OpenSSH selects a certificate, host key verification fails.

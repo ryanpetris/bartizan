@@ -1,7 +1,7 @@
 import { stringify } from 'smol-toml';
 import { _electron } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -149,6 +149,8 @@ export async function startSshd(directory, { host = '127.0.0.1', passphrase = ''
   await waitFor(async () => { if (child.exitCode !== null) throw new Error(log); return listening(); }, 'sshd');
   return { host, port, pid: child.pid, hostKey: `${hostKey}.pub`, identity, log: () => log, stop: () => child.kill() };
 }
+
+export const publicKeyOf = file => readFileSync(file, 'utf8').trim().split(' ', 2).join(' ');
 
 export const sshProfile = sshd => ({
   host: sshd.host, port: sshd.port, auth: { method: 'key', identity_files: [sshd.identity] }, host_keys: { policy: 'accept-new' },

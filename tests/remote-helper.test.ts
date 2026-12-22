@@ -207,7 +207,7 @@ test('helper demand controls recovery while live helpers remain available', { ti
   process.env.PATH = directory + ':' + path;
   const reports: ProcessReport[] = [];
   const messages: HelperMessage[] = [], initialized: boolean[] = [];
-  const { connection } = connectionFixture(directory);
+  const { connection } = connectionFixture();
   connection.info.remoteSessions = { sessions: [], loading: true, errors: [] };
   let enabled = true, releaseOnFailure = false;
   const helper = new RemoteHelper('/unused', { host: 'example.invalid' }, message => {

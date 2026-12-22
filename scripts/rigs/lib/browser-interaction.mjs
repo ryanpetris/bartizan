@@ -240,7 +240,7 @@ export async function testBrowserInteractions(app, httpPort, first) {
   assert.equal(preview[preview.indexOf('-D') + 1], '127.0.0.1:<allocated port>');
   for (const command of [preview]) {
     assert.ok(command.includes('ExitOnForwardFailure=yes'));
-    assert.ok(command.includes('UserKnownHostsFile="<application trust store>"'));
+    assert.ok(command.includes('UserKnownHostsFile=none'));
     assert.ok(!JSON.stringify(command).includes('rig-passphrase'));
   }
   const pendingChallenge = (await state()).challenges[0].id;

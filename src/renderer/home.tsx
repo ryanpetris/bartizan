@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { browserSessionName } from '../shared';
+import { browserSessionName, hostKeyMismatch } from '../shared';
 import { Brand } from './chrome';
 import { Button, Icon, keyHint, colorStyle } from './ui';
 import {
@@ -210,6 +210,11 @@ function Card({ group }: { group: Group }) {
           <span className="status-dot" data-status={connection.status} data-failed={failure ? '' : undefined} />
           {statusText(connection)}
         </span>
+        {connection.profileId && connection.failure === hostKeyMismatch && (
+          <Button onClick={() => openConnection(connection.profileId, { fields: { 'host_keys.public_keys': hostKeyMismatch } })}>
+            Edit Host Keys
+          </Button>
+        )}
         {connection.status === 'closed' && (
           <Button icon="reload" aria-description={target} onClick={() => reconnect(id)}>
             Reconnect

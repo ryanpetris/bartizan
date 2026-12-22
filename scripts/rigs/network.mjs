@@ -40,12 +40,10 @@ await withDirectory('network', async (directory, cleanup) => {
     agent: { auth: { method: 'agent' }, ssh: { ForwardAgent: true } },
     interactive: { auth: { method: 'keyboard-interactive' } },
     cancelled: { auth: { method: 'password' } },
-    changed: { auth: { method: 'password', password: literal } },
   }, {}, { host: '127.0.0.1', port, username: 'node', host_keys: { policy: 'accept-new' } });
   const app = await launch(directory, config, { env: { SSH_AUTH_SOCK: agentSocket } }); cleanup(app.close);
   const { application, api, waitState, recordOutput, output, errors } = app;
   await recordOutput();
-  const knownHosts = join(directory, 'state', 'ssh', 'known_hosts');
   const connect = profileId => api('connect', { profileId });
   const status = (id, value) => waitState(s => s.connections.find(connection => connection.id === id)?.status === value, `connection ${value}`);
   const challenge = async id => (await waitState(s => s.challenges.some(item => item.connectionId === id), 'a sign-in prompt')).challenges.find(item => item.connectionId === id);
@@ -59,7 +57,7 @@ await withDirectory('network', async (directory, cleanup) => {
   const unchecked = await connect('unchecked');
   const uncheckedState = await status(unchecked, 'connected');
   assert.ok(!uncheckedState.challenges.some(item => item.connectionId === unchecked));
-  assert.equal(await digest(knownHosts), null);
+  assert.equal(uncheckedState.profiles.find(p => p.id === 'unchecked').spec.host_keys.public_keys, undefined);
   await api('disconnect', unchecked);
   await rejected(await connect('strict'), 'Host key verification failed');
   console.log('Automatic password authentication signs in without prompts, and an unchecked host key is not trusted later.');
@@ -96,11 +94,15 @@ await withDirectory('network', async (directory, cleanup) => {
   await status(cancelled, 'closed');
   console.log('Keyboard-interactive authentication signs in, and cancelling a password prompt closes the connection.');
 
+  await api('disconnect', connection);
+  await api('removeConnection', connection);
+  const saved = await digest(join(config, 'profiles/password.toml'));
   inContainer('rm', '/tmp/hostkey', '/tmp/hostkey.pub');
   inContainer('ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', '/tmp/hostkey');
   inContainer('sh', '-c', 'kill -HUP "$(cat /tmp/sshd.pid)"');
   await serving();
-  await rejected(await connect('changed'), 'REMOTE HOST IDENTIFICATION HAS CHANGED', 'Host key verification failed');
+  await rejected(await connect('password'), 'Host key does not match any configured public key');
+  assert.equal(await digest(join(config, 'profiles/password.toml')), saved);
   assert.deepEqual(await Promise.all(sshFiles.map(digest)), originalSshFiles);
   assert.deepEqual(errors, []);
   console.log('A changed host key is rejected, and the system SSH configuration and trust files stay unchanged.');

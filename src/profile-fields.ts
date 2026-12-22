@@ -35,7 +35,6 @@ export const settings = [
   ['auth.password', 'Password', 'authentication', { kind: 'secret', methods: ['auto', 'password'] }],
   ['auth.passphrase', 'Key Passphrase', 'authentication', { kind: 'secret', methods: ['auto', 'key'] }],
   ['host_keys.policy', 'Policy', 'host-keys', { kind: 'choice', choices: ['ask', 'strict', 'accept-new', 'off'] }],
-  ['host_keys.fingerprints', 'Fingerprints', 'host-keys', { kind: 'list', placeholder: 'Fingerprint', required: 'Add at least one fingerprint' }],
   ['host_keys.public_keys', 'Public Keys', 'host-keys', { kind: 'list', placeholder: 'Public key', required: 'Add at least one public key' }],
   ['remote_sessions', 'Remote Sessions', 'terminal', { kind: 'choice', boolean: true }],
   ['terminal.font', 'Font', 'terminal', { kind: 'font' }],

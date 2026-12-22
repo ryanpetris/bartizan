@@ -72,7 +72,7 @@ test('backend shutdown drains active work and rejects queued work', async () => 
   const held = new Promise<void>(resolve => { release = resolve; });
   let finished = false, closed = false, queuedRan = false;
   const backend = await createBackend({
-    directory, config: directory, helper: join(directory, 'askpass.cjs'),
+    config: directory, helper: join(directory, 'askpass.cjs'),
     capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false }, send: () => {},
     extend({ handle, serialize }) {
       handle('hold', () => serialize(async () => { started(); await held; finished = true; }));
@@ -103,7 +103,7 @@ test('state reuses redacted profiles until a successful configuration change', a
   const directory = await mkdtemp(join(tmpdir(), 'bartizan-state-'));
   const file = join(directory, 'profiles/test.toml');
   const backend = await createBackend({
-    directory, config: directory, helper: '', send() {},
+    config: directory, helper: '', send() {},
     capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false },
   });
   try {

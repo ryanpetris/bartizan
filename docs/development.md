@@ -29,7 +29,7 @@ Vite serves the renderer on loopback with React Fast Refresh and CSS updates, in
 
 Pass application arguments after an extra separator, for example `npm run dev -- -- --config ./demo-config`. `npm start`, `npm run build`, and packaging use the production build.
 
-The app uses one instance per application data directory. For an isolated development instance, set `BARTIZAN_DATA_DIR` to a separate directory before launching. `--config` selects only the configuration directory, leaving SSH trust and the single-instance lock tied to the data directory.
+The app uses one instance per application data directory. For an isolated development instance, set `BARTIZAN_DATA_DIR` to a separate directory before launching. `--config` selects only the configuration directory, leaving the single-instance lock tied to the data directory.
 
 ## Checks
 

@@ -26,7 +26,7 @@ await withDirectory('smoke', async (directory, cleanup) => {
   await dialogs.locator('[name="host"]').fill('example.invalid');
   await dialogs.locator('[name="username"]').fill('test');
   await dialogs.getByRole('button', { name: 'Preview Command' }).click();
-  await dialogs.waitForFunction(() => document.querySelector('#connection-dialog pre')?.textContent?.includes('StrictHostKeyChecking=ask'));
+  await dialogs.waitForFunction(() => document.querySelector('#connection-dialog pre')?.textContent?.includes('StrictHostKeyChecking=yes'));
   assert.deepEqual(errors, []);
   console.log('Electron launch, isolated preload, Connect, connection form, and SSH preview passed.');
 });

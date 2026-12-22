@@ -8,7 +8,7 @@ import { parse, stringify } from 'smol-toml';
 import { ensureConfiguration, loadCatalog, resolveSpec } from '../src/core/config';
 import { profileDraft, prepareProfile, saveProfile, saveSettings, resolveDraft } from '../src/core/profiles';
 
-const changes = { token: '00000000-0000-4000-8000-000000000000', values: {}, reset: [] };
+const changes = { values: {}, reset: [] };
 test('edits preserve other profiles, defaults, raw paths, and secrets', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-profiles-'));
   try {

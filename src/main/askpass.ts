@@ -7,30 +7,23 @@ import { z } from 'zod';
 import { CredentialError, readSecret, secretValue, type Spec } from '../core/config';
 
 /** A host key OpenSSH asks the user to trust. */
-export type HostKey = { host?: string; algorithm?: string; fingerprint?: string; notes: string[] };
+export type HostKey = { host: string; publicKey: string };
 /** An OpenSSH prompt; `secret` is what the prompt asks for, when it names one. */
 export type Challenge = { id: string; connectionId: string; prompt: string; confirm: boolean; notification: boolean; secret?: 'password' | 'passphrase'; hostKey?: HostKey };
-function hostKey(prompt: string): HostKey | undefined {
-  if (!/continue connecting \(yes\/no/.test(prompt)) return undefined;
-  const result: HostKey = { notes: [] };
-  for (const line of prompt.split('\n').map(l => l.trim()).filter(Boolean)) {
-    const host = /^The authenticity of host '([^']+)'/.exec(line);
-    const key = /^(\S+) key fingerprint is:?\s+(\S+?)\.?$/.exec(line);
-    if (host) result.host = host[1]!.replace(/ \(.*\)$/, '');
-    else if (key) { result.algorithm = key[1]; result.fingerprint = key[2]; }
-    else if (!/continue connecting/.test(line)) result.notes.push(line);
-  }
-  return result;
-}
-const requestSchema = z.strictObject({ token: z.string(), prompt: z.string().max(16384), hint: z.string().max(32) });
+const requestSchema = z.strictObject({
+  token: z.string(), prompt: z.string().max(16384), hint: z.string().max(32),
+  hostKey: z.string().optional(),
+});
+type Credential = { id: string; spec: Spec; profileId?: string; used: Set<string> };
 export class Askpass {
   private server: Server;
   private directory = mkdtempSync(join(tmpdir(), 'bartizan-auth-'));
-  private credentials = new Map<string, { id: string; spec: Spec; used: Set<string> }>();
-  private pending = new Map<string, { challenge: Challenge; socket: Socket }>();
+  private credentials = new Map<string, Credential>();
+  private pending = new Map<string, { challenge: Challenge; socket: Socket; credential: Credential }>();
   readonly socketPath = join(this.directory, 'broker');
   readonly helperPath = join(this.directory, 'askpass');
-  constructor(private notify: (challenge: Challenge) => void, private withdrawn: (id: string) => void = () => {}, private error: (message: string, connectionId: string) => void = () => {}) {
+  constructor(private notify: (challenge: Challenge) => void, private withdrawn: (id: string) => void = () => {}, private error: (message: string, connectionId: string) => void = () => {},
+    private saveHostKey?: (profileId: string, spec: Spec, publicKey: string) => Promise<void>) {
     chmodSync(this.directory, 0o700);
     writeFileSync(this.helperPath, '#!/bin/sh\nexport ELECTRON_RUN_AS_NODE=1\nexec "$BARTIZAN_EXEC" "$BARTIZAN_ASKPASS_JS" "$@"\n', { mode: 0o700 });
     this.server = createServer(socket => {
@@ -70,8 +63,12 @@ export class Askpass {
           }
           const id = randomUUID();
           const secret = /passphrase/i.test(request.prompt) ? 'passphrase' as const : /password/i.test(request.prompt) ? 'password' as const : undefined;
-          const challenge = { id, connectionId: credential.id, prompt: request.prompt, confirm, notification, secret, hostKey: hostKey(request.prompt) };
-          this.pending.set(id, { challenge, socket });
+          const challenge = { id, connectionId: credential.id, prompt: request.prompt, confirm, notification, secret, hostKey: request.hostKey ? { host: credential.spec.host!, publicKey: request.hostKey } : undefined };
+          if (challenge.hostKey && credential.profileId && credential.spec.host_keys?.policy === 'accept-new') {
+            void this.trust(socket, credential, challenge.hostKey.publicKey);
+            return;
+          }
+          this.pending.set(id, { challenge, socket, credential });
           socket.once('close', () => { if (this.pending.delete(id)) this.withdrawn(id); });
           this.notify(challenge);
         } catch { socket.end(JSON.stringify({ value: null }) + '\n'); }
@@ -85,17 +82,28 @@ export class Askpass {
       this.server.listen(this.socketPath, () => { chmodSync(this.socketPath, 0o600); resolve(); });
     });
   }
-  register(id: string, spec: Spec, executable: string, script: string): Record<string, string> {
+  register(id: string, spec: Spec, executable: string, script: string, profileId?: string): Record<string, string> {
     const token = randomBytes(32).toString('hex');
-    this.credentials.set(token, { id, spec, used: new Set() });
+    this.credentials.set(token, { id, spec, profileId, used: new Set() });
     return { SSH_ASKPASS: this.helperPath, SSH_ASKPASS_REQUIRE: 'force', BARTIZAN_SOCKET: this.socketPath, BARTIZAN_TOKEN: token, BARTIZAN_EXEC: executable, BARTIZAN_ASKPASS_JS: script };
+  }
+  private async trust(socket: Socket, credential: Credential, publicKey: string) {
+    try {
+      await this.saveHostKey!(credential.profileId!, credential.spec, publicKey);
+      socket.end(JSON.stringify({ value: 'yes' }) + '\n');
+    } catch (error) {
+      this.error('Cannot save host key: ' + (error as Error).message, credential.id);
+      socket.end(JSON.stringify({ value: 'no' }) + '\n');
+    }
   }
   answer(id: string, input: unknown) {
     const value = secretValue.nullable().parse(input);
     const pending = this.pending.get(id);
     if (!pending) return;
     this.pending.delete(id); this.withdrawn(id);
-    pending.socket.end(JSON.stringify({ value }) + '\n');
+    if (value === 'yes' && pending.challenge.hostKey && pending.credential.profileId)
+      void this.trust(pending.socket, pending.credential, pending.challenge.hostKey.publicKey);
+    else pending.socket.end(JSON.stringify({ value }) + '\n');
     return pending.challenge.connectionId;
   }
   unregister(id: string) {

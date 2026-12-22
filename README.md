@@ -20,7 +20,7 @@ Keep a shell, build output, logs, and browser tabs together for each remote conn
 - Save connection profiles, search by tags, and arrange your connections to match your work.
 - Choose your fonts and theme, with terminal ligatures and JetBrains Mono bundled.
 
-Bartizan keeps its own SSH configuration and trust store. Your existing SSH configuration and known hosts stay untouched.
+Bartizan keeps its own SSH settings and host keys. It ignores system and user SSH configuration and known hosts.
 
 ## Install
 

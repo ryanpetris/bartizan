@@ -4,7 +4,7 @@ import { stringify } from 'smol-toml';
 import { z } from 'zod';
 import { merge, requireVersion, loadSettings, settingsFile, profileFile, catalogProfile, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolveSpec, specSchema, tagsSchema, type Catalog, type Spec } from './config';
 import { settingsSchema } from './settings';
-import { rejectedOptions } from './ssh';
+import { rejectedOptions, sshHost } from './ssh';
 import { writeAtomic, writeNew } from './files';
 import { settings } from '../profile-fields';
 import { defaultSettings, type Settings } from '../shared';
@@ -15,7 +15,7 @@ export const profileSaveSchema = profileChangesSchema.extend({ id: profileIdSche
   for (const key of await rejectedOptions(values.ssh ?? {}))
     ctx.addIssue({ code: 'custom', path: ['values', 'ssh', key], message: 'OpenSSH rejected ' + key });
 });
-type Changes = z.infer<typeof profileChangesSchema>;
+type Changes = Omit<z.infer<typeof profileChangesSchema>, 'token'>;
 type RawProfile = z.infer<typeof profileSchema>;
 type Snapshot = { file: string; source?: string; target?: string };
 export type Draft = Snapshot & { root: string; id?: string; profile?: RawProfile };
@@ -90,6 +90,19 @@ export function saveProfile(draft: Draft, prepared: Awaited<ReturnType<typeof pr
   if (current.source !== draft.source || current.target !== draft.target) throw new Error('Configuration changed on disk; reopen the profile');
   saveDocument(file, source, current.target);
   Object.assign(draft, { file, source, id, profile, target: realpathSync.native(file) });
+}
+
+export async function saveHostKey(catalog: Catalog, id: string, offered: Spec, publicKey: string) {
+  const draft = await profileDraft(catalog, id);
+  // A profile or its defaults can change while the trust dialog is open.
+  const current = resolveSpec(catalog, undefined, locate(draft.profile!, catalog.root));
+  if (sshHost(current.host!) !== offered.host || current.port !== offered.port ||
+      current.host_keys?.policy !== offered.host_keys?.policy || current.host_keys?.public_keys?.length)
+    throw new Error('Host or trust settings changed. Reload configuration and reconnect.');
+  const values = { host_keys: { public_keys: [publicKey] } };
+  const prepared = await prepareProfile(catalog, draft, { values, reset: [] });
+  saveProfile(draft, prepared);
+  return prepared.catalog;
 }
 
 /** Resolves an unsaved draft as a connection without a profile. */

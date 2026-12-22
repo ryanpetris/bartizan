@@ -25,7 +25,7 @@ test('destinations share hostname and IP validation with profiles and SSH argume
     assert.equal(resolveSpec(await loadCatalog(directory), 'example', {}).host, '::1');
     const catalog = { defaults: {}, profiles: [], root: '', settings: defaultSettings };
     const spec = resolveSpec(catalog, undefined, parseDestination('user@[fe80::1%eth0]:222')!);
-    const args = sshArgs(spec, join(directory, 'trust'));
+    const args = sshArgs(spec);
     assert.deepEqual(args.slice(-2), ['--', 'fe80::1%eth0']);
     assert.equal(args[args.indexOf('-l') + 1], 'user');
     const effective = execFileSync('ssh', ['-G', ...args], { encoding: 'utf8' });
@@ -44,7 +44,7 @@ test('international destinations and usernames reach OpenSSH in separate argumen
   assert.deepEqual(parseDestination('team member@realm@bücher.invalid:222'), destination);
   const spec = specSchema.parse(destination);
   assert.deepEqual(spec, destination);
-  const effective = execFileSync('ssh', ['-G', ...sshArgs(spec, '/dev/null')], { encoding: 'utf8' });
+  const effective = execFileSync('ssh', ['-G', ...sshArgs(spec)], { encoding: 'utf8' });
   assert.match(effective, /^user team member@realm$/m);
   assert.match(effective, /^hostname xn--bcher-kva.invalid$/m);
 });

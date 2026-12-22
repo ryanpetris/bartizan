@@ -3,8 +3,8 @@ import { ConnectionController } from '../src/main/connection';
 import type { Askpass } from '../src/main/askpass';
 import { defaultSettings } from '../src/shared';
 
-export function connectionFixture(directory: string) {
+export function connectionFixture() {
   const configuration = new Configuration({ root: '', settings: { ...defaultSettings, remoteSessionIntegration: false }, defaults: {}, profiles: [] });
-  const connection = new ConnectionController('c', { host: 'example.invalid' }, undefined, configuration, directory, {} as Askpass, '', () => {}, () => {}, () => {}, () => {}, new Map());
+  const connection = new ConnectionController('c', { host: 'example.invalid' }, undefined, configuration, {} as Askpass, '', () => {}, () => {}, () => {}, () => {}, new Map());
   return { connection, configuration };
 }

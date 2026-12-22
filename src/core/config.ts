@@ -9,7 +9,7 @@ import { builtins, defaultSettings, normalizeHost, profileIdPattern, usernamePat
 import { settingsSchema, fontSchema, fontSizeSchema } from './settings';
 import { writeNew } from './files';
 import { rejectedOptions } from './ssh';
-import { fingerprintPattern, publicKeyFingerprint } from './host-keys';
+import { validHostKey } from './host-keys';
 
 const text = z.string().refine(s => !/[\x00-\x1f\x7f]/.test(s), 'Control characters are not allowed');
 export const secretValue = z.string().refine(s => Buffer.byteLength(s, 'utf8') <= 1023, 'Credential must be at most 1023 UTF-8 bytes').refine(s => !/[\0\r\n]/.test(s), 'Credential must be a single line');
@@ -47,7 +47,10 @@ export const specSchema = z.object({
     agent: pathValue.optional(),
     password: secretSchema.optional(), passphrase: secretSchema.optional(),
   }).optional(),
-  host_keys: z.object({ policy: z.enum(['ask', 'strict', 'accept-new', 'off']).optional(), fingerprints: z.array(z.string().regex(fingerprintPattern, 'Expected a SHA256 host key fingerprint')).optional(), public_keys: z.array(z.string().refine(async value => { try { await publicKeyFingerprint(value); return true; } catch { return false; } }, 'Expected a supported plain OpenSSH public key')).optional() }).optional(),
+  host_keys: z.object({
+    policy: z.enum(['ask', 'strict', 'accept-new', 'off']).optional(),
+    public_keys: z.array(z.string().refine(validHostKey, 'Expected a plain OpenSSH public key')).optional(),
+  }).optional(),
   remote_sessions: z.boolean().optional(),
   terminal: z.object({ webgl: z.boolean().optional(), ligatures: z.boolean().optional(), font: fontSchema.optional(), font_size: fontSizeSchema.optional(), scrollback: z.number().int().min(0).max(100000).optional() }).optional(),
   ssh: sshSchema.optional(),

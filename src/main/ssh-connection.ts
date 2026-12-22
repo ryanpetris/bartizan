@@ -1,11 +1,12 @@
 import { spawn, execFile, type ChildProcess, type ExecFileException } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import { hostKeyPins, plainKeyTypes } from '../core/host-keys';
+import { hostKeyMismatch } from '../shared';
+import { keyMaterial, plainKeyTypes } from '../core/host-keys';
 import type { Spec } from '../core/config';
-import { masterArgs } from '../core/ssh';
+import { masterArgs, usesHostKeyHelper } from '../core/ssh';
 import { unusedPort } from '../core/relay';
 import { connectionInfo, type ConnectionInfo } from './connection-info';
 import type { Askpass } from './askpass';
@@ -15,7 +16,8 @@ function transportFailure(stderr: string, code: number, established: boolean) {
   // Connection state and pre-authentication logs omit addresses, paths, and server banners.
   const reason = /\b(?:Connection (?:refused|reset|closed|timed out)|Broken pipe|Host key verification failed|Permission denied|Could not resolve hostname|Network is unreachable|No route to host|Address already in use)\b/i;
   const preAuthReason = established ? undefined : lines.map(line =>
-    line.match(/^Unable to negotiate with .+?: (no matching (?:host key type|key exchange method|cipher) found)\. Their offer: /)?.[1]
+    (line === hostKeyMismatch ? hostKeyMismatch : undefined)
+    ?? line.match(/^Unable to negotiate with .+?: (no matching (?:host key type|key exchange method|cipher) found)\. Their offer: /)?.[1]
     ?? (line.startsWith('Unable to negotiate with ') ? 'SSH negotiation failed' : undefined)
     ?? line.match(/^Received disconnect from .+ port \d+:\d+: (Too many authentication failures)\.?$/)?.[1]
     ?? line.match(/^(Bad owner or permissions) on /)?.[1]
@@ -40,21 +42,20 @@ export class SshConnection {
   readonly ended = new Promise<void>(resolve => { this.finish = resolve; });
   private observed: Partial<ConnectionInfo> = {};
   private pending?: Promise<ConnectionInfo>;
-  constructor(readonly spec: Spec, private id: string, private directory: string, private askpass: Askpass, private askpassHelper: string,
+  constructor(readonly spec: Spec, private id: string, private profileId: string | undefined, private askpass: Askpass, private askpassHelper: string,
     private ready: () => void, private closed: (code?: number, failure?: ReturnType<typeof transportFailure>) => void, private diagnostic: (text: string) => void) {}
   async start() {
     try {
-      mkdirSync(this.directory, { recursive: true, mode: 0o700 });
       const temporary = mkdtempSync(join(tmpdir(), 'bartizan-ssh-'));
       this.socket = join(temporary, 'mux');
       this.cleanup = () => { clearInterval(this.probe); this.askpass.unregister(this.id); rmSync(temporary, { recursive: true, force: true }); };
-      const pins = await hostKeyPins(this.spec.host_keys), trust = join(this.directory, 'known_hosts');
-      const helper = pins.length ? join(temporary, 'host-key') : undefined;
+      const pins = this.spec.host_keys?.public_keys?.map(keyMaterial) ?? [];
+      const helper = usesHostKeyHelper(this.spec) ? join(temporary, 'host-key') : undefined;
       if (helper) writeFileSync(helper, '#!/bin/sh\nexport ELECTRON_RUN_AS_NODE=1\nexec "$BARTIZAN_EXEC" "$BARTIZAN_HOST_KEY_JS" "$@"\n', { mode: 0o700 });
       this.port = await unusedPort();
       const pinData = helper ? JSON.stringify({ pins, types: await plainKeyTypes() }) : undefined;
-      const environment = this.askpass.register(this.id, this.spec, process.execPath, this.askpassHelper);
-      const child = this.child = spawn('ssh', [...masterArgs(this.spec, trust, this.port, this.socket, helper)], {
+      const environment = this.askpass.register(this.id, this.spec, process.execPath, this.askpassHelper, this.profileId);
+      const child = this.child = spawn('ssh', [...masterArgs(this.spec, this.port, this.socket, helper)], {
         env: { ...process.env, ...environment, BARTIZAN_HOST_KEY_JS: join(dirname(this.askpassHelper), 'host-key.cjs'), BARTIZAN_HOST_KEY_PINS: pinData, LC_ALL: 'C' }, stdio: ['ignore', 'ignore', 'pipe'],
       });
       let stderr = '', exited: number | undefined;

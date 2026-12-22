@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parse } from 'smol-toml';
-import { withDirectory, startSshd, launch, chooseOption, writeConfig } from './lib/harness.mjs';
+import { withDirectory, publicKeyOf, startSshd, launch, chooseOption, writeConfig } from './lib/harness.mjs';
 import { tabToResults } from './lib/profile-launch.mjs';
 
 await withDirectory('profiles', async (directory, cleanup) => {
@@ -19,7 +19,7 @@ await withDirectory('profiles', async (directory, cleanup) => {
     incomplete: { label: 'Template', username: 'template-user' },
     ...Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`item-${i}`, { host: `node-${i}.example.invalid` }])),
   }, {}, {
-    port: sshd.port, auth: { method: 'key', identity_files: [sshd.identity] }, host_keys: { policy: 'accept-new' },
+    port: sshd.port, auth: { method: 'key', identity_files: [sshd.identity] }, host_keys: { public_keys: [publicKeyOf(sshd.hostKey)] },
     ssh: { HostKeyAlgorithms: '+ssh-rsa', ServerAliveInterval: 10 },
   });
   const folder = join(config, 'profiles');

@@ -32,9 +32,9 @@ test('omitted and blank usernames defer to OpenSSH, including cleared inherited 
   for (const overrides of [{ host }, { host, username: '' }]) {
     const spec = resolveSpec(catalog, undefined, overrides);
     assert.equal(Boolean(spec.username), false);
-    assert.equal(sshArgs(spec, '/tmp/known_hosts').includes('-l'), false);
-    assert.equal(masterArgs(spec, '/tmp/known_hosts', 12000, '/tmp/socket').includes('-l'), false);
-    const options = execFileSync('ssh', ['-G', ...sshArgs(spec, '/tmp/known_hosts')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    assert.equal(sshArgs(spec).includes('-l'), false);
+    assert.equal(masterArgs(spec, 12000, '/tmp/socket').includes('-l'), false);
+    const options = execFileSync('ssh', ['-G', ...sshArgs(spec)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     const baseline = execFileSync('ssh', ['-G', '-F', 'none', host], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     assert.equal(options.match(/^user .*$/m)?.[0], baseline.match(/^user .*$/m)?.[0]);
   }

@@ -77,7 +77,7 @@ export async function testAuthentication(app, port, connectionId) {
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await wait(value => !pending(value).length);
   assert.equal((await state()).connections.find(connection => connection.id === connectionId)?.status, 'connected');
-  await dialog.getByRole('button', { name: 'Trust Host', exact: true }).waitFor();
+  await dialog.getByRole('button', { name: 'Trust and Save', exact: true }).waitFor();
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await wait(value => value.connections.find(connection => connection.id === ssh)?.status === 'closed');
   const guestId = await application.evaluate(({ webContents }) => webContents.getAllWebContents().find(contents => contents.getURL().includes('/auth/cancel'))?.id);

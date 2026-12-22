@@ -43,7 +43,7 @@ export class ConnectionController {
   private readonly helperUsers = new Set<object>();
   private disposed = false;
   constructor(id: string, private overrides: Spec, profileId: string | undefined, private configuration: Configuration,
-    private directory: string, private askpass: Askpass, private askpassHelper: string, private publish: () => void,
+    private askpass: Askpass, private askpassHelper: string, private publish: () => void,
     private data: (id: string, chunk: string) => void, private sshFailure: (message: string | undefined, connectionId: string, label: string) => void,
     private receive: (message: HelperMessage) => void, private terminalIndex: Map<string, TerminalController>,
     public spec = resolveSpec(configuration.catalog, profileId, overrides)) {
@@ -115,7 +115,7 @@ export class ConnectionController {
     const initial = initialTerminal && !this.terminals.size ? this.allocateTerminal() : undefined;
     if (initial) initial.reconnectOnConnect = true;
     let diagnosticTerminal = initial;
-    const transport = this.transport = new SshConnection({ ...spec, host: sshHost(spec.host!) }, this.info.id, this.directory, this.askpass, this.askpassHelper,
+    const transport = this.transport = new SshConnection({ ...spec, host: sshHost(spec.host!) }, this.info.id, this.info.profileId, this.askpass, this.askpassHelper,
       () => {
         diagnosticTerminal = undefined;
         this.info.status = 'connected'; this.integration.sync(this.spec.remote_sessions ?? this.configuration.catalog.settings.remoteSessionIntegration); this.browsers?.sync();

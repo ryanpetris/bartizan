@@ -48,7 +48,7 @@ function pipes(t: TestContext) {
 }
 
 function viewer(t: TestContext) {
-  const mocked = pipes(t), { connection } = connectionFixture('');
+  const mocked = pipes(t), { connection } = connectionFixture();
   const vnc = new VncController(connection, { host: 'localhost', port: 5900 });
   connection.vncs.set(vnc.info.id, vnc);
   vnc.start(transport);
@@ -132,7 +132,7 @@ test('pull reads bound output and cleanup releases pending reads and stream list
 
 test('a real exiting subprocess retains trailing bytes between reads until the viewer consumes EOF', { timeout: 10000 }, async t => {
   const spawn = childProcess.spawn;
-  const { connection } = connectionFixture('');
+  const { connection } = connectionFixture();
   let child!: ReturnType<typeof spawn>;
   t.mock.method(childProcess, 'spawn', () => child = spawn(process.execPath, ['-e', `
     process.stdout.write(Buffer.alloc(1024, 1));
@@ -248,7 +248,7 @@ test('writes own their bytes, bound individual writes and reject stale attempts'
 
 test('reconnect retains the tab and destination, with no helper requirement', async t => {
   const mocked = pipes(t);
-  const { connection } = connectionFixture('');
+  const { connection } = connectionFixture();
   t.mock.method(connection, 'setHelperNeeded', () => { throw new Error('VNC must not request a helper'); });
   const master = (connection as unknown as { transport: SshConnection });
   master.transport = transport;
@@ -293,7 +293,7 @@ test('reconnect retains the tab and destination, with no helper requirement', as
 });
 
 test('host reconnect restores interrupted viewers and disposal releases their pipes', async t => {
-  const { children, calls } = pipes(t), { connection } = connectionFixture('');
+  const { children, calls } = pipes(t), { connection } = connectionFixture();
   let starts = 0;
   t.mock.method(SshConnection.prototype, 'start', async function (this: SshConnection) {
     starts++; this.socket = '<control socket>'; this.connected = true;
@@ -325,7 +325,7 @@ test('host reconnect restores interrupted viewers and disposal releases their pi
 
 test('master loss resumes VNC in either callback order, including a pending master check', async t => {
   for (const order of ['channel-first', 'master-first', 'check-pending']) await t.test(order, async t => {
-    const { children, calls } = pipes(t), { connection } = connectionFixture('');
+    const { children, calls } = pipes(t), { connection } = connectionFixture();
     let checked!: (error: Error | null) => void;
     t.mock.method(childProcess, 'execFile', (_file: string, _args: string[], _options: unknown, callback: typeof checked) => {
       checked = callback;
@@ -371,7 +371,7 @@ test('master loss resumes VNC in either callback order, including a pending mast
 
 test('server EOF, authentication cancellation and renderer detach cannot request a later automatic reconnect', async t => {
   for (const reason of ['server-eof', 'auth-cancel', 'renderer-detach']) await t.test(reason, async t => {
-    const { children, calls } = pipes(t), { connection, configuration } = connectionFixture('');
+    const { children, calls } = pipes(t), { connection, configuration } = connectionFixture();
     t.mock.method(SshConnection.prototype, 'start', async function (this: SshConnection) {
       this.socket = '<control socket>'; this.connected = true;
       (this as unknown as { ready(): void }).ready();
@@ -379,7 +379,7 @@ test('server EOF, authentication cancellation and renderer detach cannot request
     t.mock.method(SshConnection.prototype, 'stop', async function (this: SshConnection) {
       this.connected = false; (this as unknown as { finish(): void }).finish();
     });
-    const sessions = new Sessions(tmpdir(), {} as Askpass, '', () => {}, () => {}, () => {}, configuration);
+    const sessions = new Sessions({} as Askpass, '', () => {}, () => {}, () => {}, configuration);
     sessions.entries.set(connection.info.id, connection);
     t.after(() => connection.dispose());
     await connection.connect(false);
@@ -425,7 +425,7 @@ test('spawn failures close immediately; pipe failures drain and classify the mas
 
 test('real EPIPE preserves host-loss intent and trailing bytes without resuming server failures or cancellation', { timeout: 10000 }, async t => {
   for (const reason of ['server-close', 'channel-first', 'master-first', 'cancel']) await t.test(reason, async t => {
-    const spawn = childProcess.spawn, { connection } = connectionFixture('');
+    const spawn = childProcess.spawn, { connection } = connectionFixture();
     let child!: ReturnType<typeof spawn>, checked!: (error: Error | null) => void;
     t.mock.method(childProcess, 'spawn', () => child = spawn(process.execPath, ['-e', `
       require('node:fs').closeSync(0);
@@ -484,8 +484,8 @@ test('the desktop client uses the binary transport for VNC', async () => {
 test('backend enforces desktop capability, session ownership and separate binary delivery', async t => {
   const mocked = pipes(t);
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-vnc-'));
-  const { connection, configuration } = connectionFixture(directory);
-  const sessions = new Sessions(directory, {} as Askpass, '', () => {}, () => {}, () => {}, configuration);
+  const { connection, configuration } = connectionFixture();
+  const sessions = new Sessions({} as Askpass, '', () => {}, () => {}, () => {}, configuration);
   connection.info.id = randomUUID();
   connection.info.status = 'connected';
   (connection as unknown as { transport: SshConnection }).transport = transport;
@@ -493,7 +493,7 @@ test('backend enforces desktop capability, session ownership and separate binary
   const events: Event[] = [];
   let owned!: Sessions;
   const backend = await createBackend({
-    directory, config: directory, helper: '',
+    config: directory, helper: '',
     capabilities: { embeddedBrowser: false, externalBrowser: false, nativeFilePicker: false, vnc: true },
     send: event => events.push(event), extend({ sessions }) {
       owned = sessions; sessions.entries.set(connection.info.id, connection);
@@ -526,7 +526,7 @@ test('backend enforces desktop capability, session ownership and separate binary
     rmSync(directory, { recursive: true, force: true });
   }
   const webDirectory = mkdtempSync(join(tmpdir(), 'bartizan-vnc-web-'));
-  const web = await createBackend({ directory: webDirectory, config: webDirectory, helper: '', capabilities: { embeddedBrowser: false, externalBrowser: false, nativeFilePicker: false, vnc: false }, send() {} });
+  const web = await createBackend({ config: webDirectory, helper: '', capabilities: { embeddedBrowser: false, externalBrowser: false, nativeFilePicker: false, vnc: false }, send() {} });
   try {
     assert.equal(web.state().capabilities.vnc, false);
     for (const method of ['new-vnc', 'reconnect-vnc', 'close-vnc', 'stop-vnc']) await assert.rejects(web.request(method, [randomUUID(), randomUUID(), randomUUID()]), /desktop/);

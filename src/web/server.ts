@@ -36,7 +36,7 @@ export async function serve(args: string[], dataDirectory?: string) {
     socket.send(JSON.stringify(message));
   };
   const backend = await createBackend({
-    config: options.config ?? resolve(directory), directory, helper: join(__dirname, 'askpass.cjs'),
+    config: options.config ?? resolve(directory), helper: join(__dirname, 'askpass.cjs'),
     capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false },
     send: event => { for (const socket of clients.clients) send(socket, { event }); },
   });

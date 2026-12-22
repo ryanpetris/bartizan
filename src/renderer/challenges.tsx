@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Icon, Button, SecretInput, colorStyle, useUnsavedNotice, type IconName } from './ui';
 import { browserSessionName, type AuthChallenge as Challenge, type AuthAnswer } from '../shared';
 import { api, store, describeError, connectionOf, endpoint, sessionColor, render } from './store';
@@ -162,24 +162,13 @@ function ChallengeDialog({ challenge }: { challenge: Challenge }) {
           </>
         ) : (
           <>
-            {trust?.fingerprint ? (
-              <>
-                <dl className="facts">
-                  {[
-                    ['Host', trust.host],
-                    ['Key Type', trust.algorithm],
-                    ['Fingerprint', trust.fingerprint],
-                  ]
-                    .filter(([, value]) => value)
-                    .map(([term, value]) => (
-                      <Fragment key={term}>
-                        <dt>{term}</dt>
-                        <dd className="mono">{value}</dd>
-                      </Fragment>
-                    ))}
-                </dl>
-                {trust.notes.length > 0 && <pre className="prompt">{trust.notes.join('\n')}</pre>}
-              </>
+            {trust ? (
+              <dl className="facts">
+                <dt>Host</dt>
+                <dd className="mono">{trust.host}</dd>
+                <dt>Public Key</dt>
+                <dd className="mono">{trust.publicKey}</dd>
+              </dl>
             ) : (
               <pre className="prompt">{challenge.prompt.trim()}</pre>
             )}
@@ -201,7 +190,7 @@ function ChallengeDialog({ challenge }: { challenge: Challenge }) {
           </Button>
           {(website || !challenge.notification) && (
             <button ref={primary} type="submit" className="button primary" disabled={busy}>
-              {website ? 'Sign In' : trust ? 'Trust Host' : challenge.confirm ? 'Accept' : 'Continue'}
+              {website ? 'Sign In' : trust ? (connection?.profileId ? 'Trust and Save' : 'Trust Once') : challenge.confirm ? 'Accept' : 'Continue'}
             </button>
           )}
         </footer>

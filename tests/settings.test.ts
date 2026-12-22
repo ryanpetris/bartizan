@@ -16,7 +16,7 @@ test('settings and profiles persist together without losing unrelated values', a
     let catalog = await loadCatalog(directory);
     assert.deepEqual(catalog.settings, defaultSettings);
     const draft = await profileDraft(catalog);
-    const prepared = await prepareProfile(catalog, draft, { token: '00000000-0000-4000-8000-000000000000', values: { host: 'example.invalid' }, reset: [] }, 'fixture');
+    const prepared = await prepareProfile(catalog, draft, { values: { host: 'example.invalid' }, reset: [] }, 'fixture');
     saveProfile(draft, prepared);
     const settings = { ...defaultSettings, interfaceFont: '', remoteSessionIntegration: false, terminalLigatures: false, terminalWebgl: false, alwaysShowFocusOutlines: true, appearance: 'system' as const, terminalAppearance: 'match' as const, theme: 'tabs' as const, terminalFont: 'DejaVu Sans Mono', terminalFontSize: 18 };
     catalog = await saveSettings(prepared.catalog, settings);
@@ -30,7 +30,7 @@ test('settings and profiles persist together without losing unrelated values', a
     await assert.rejects(saveSettings(catalog, { terminalFontSize: NaN }));
     assert.equal(readFileSync(file, 'utf8'), before);
     const edited = await profileDraft(catalog, 'fixture');
-    const changed = await prepareProfile(catalog, edited, { token: '00000000-0000-4000-8000-000000000000', values: { port: 2222, remote_sessions: true, terminal: { font: '', font_size: 20, ligatures: true, webgl: true } }, reset: [] });
+    const changed = await prepareProfile(catalog, edited, { values: { port: 2222, remote_sessions: true, terminal: { font: '', font_size: 20, ligatures: true, webgl: true } }, reset: [] });
     saveProfile(edited, changed);
     let saved = await loadCatalog(directory);
     assert.deepEqual(saved.settings, settings);
@@ -42,7 +42,7 @@ test('settings and profiles persist together without losing unrelated values', a
     assert.deepEqual(updated.profiles, saved.profiles);
     assert.deepEqual(updated.settings, { ...settings, appearance: 'light' });
     const resetDraft = await profileDraft(updated, 'fixture');
-    const reset = await prepareProfile(updated, resetDraft, { token: '00000000-0000-4000-8000-000000000000', values: {}, reset: ['remote_sessions', 'terminal.font', 'terminal.font_size', 'terminal.ligatures', 'terminal.webgl'] });
+    const reset = await prepareProfile(updated, resetDraft, { values: {}, reset: ['remote_sessions', 'terminal.font', 'terminal.font_size', 'terminal.ligatures', 'terminal.webgl'] });
     saveProfile(resetDraft, reset);
     saved = await loadCatalog(directory);
     assert.equal(saved.profiles[0].spec.terminal, undefined);

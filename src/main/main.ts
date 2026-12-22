@@ -94,7 +94,7 @@ async function openWindow() {
   });
   const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) => event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === origin;
   const backend = await createBackend({
-    config, directory, helper: join(__dirname, 'askpass.cjs'),
+    config, helper: join(__dirname, 'askpass.cjs'),
     capabilities: { embeddedBrowser: true, nativeFilePicker: true, externalBrowser: externalBrowserAvailable(), vnc: true }, send,
     appearance(value) { settings = value; nativeTheme.themeSource = settings.appearance; updateTitleBar(); },
     extend({ sessions, send, handle, serialize, terminalConnection, reportError }) {

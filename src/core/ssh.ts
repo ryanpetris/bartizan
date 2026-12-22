@@ -9,17 +9,22 @@ export const sshHost = (host: string) => /[^\x00-\x7f]/.test(host) ? domainToASC
 const quoteArgument = (value: string) => '"' + value.replaceAll('\\', '\\\\').replaceAll('"', '\\"') + '"';
 const quoteOption = (value: string) => quoteArgument(value.replaceAll('%', '%%'));
 
-export function sshArgs(spec: Spec, knownHosts: string, socksPort?: number | '<allocated port>', hostKeyHelper = '<host-key helper>'): string[] {
+export function usesHostKeyHelper({ host_keys: keys }: Spec) {
+  return Boolean(keys?.public_keys?.length) || (keys?.policy !== 'strict' && keys?.policy !== 'off');
+}
+
+export function sshArgs(spec: Spec, socksPort?: number | '<allocated port>', hostKeyHelper = '<host-key helper>'): string[] {
   const args = ['-F', 'none'];
   const option = (key: string, value: string | number | boolean) => args.push('-o', `${key}=${typeof value === 'boolean' ? (value ? 'yes' : 'no') : value}`);
-  if (knownHosts.includes('${')) throw new Error('Unsupported trust storage path');
-  const pinned = Boolean(spec.host_keys?.fingerprints?.length || spec.host_keys?.public_keys?.length);
-  option('UserKnownHostsFile', pinned ? 'none' : quoteOption(spec.host_keys?.policy === 'off' ? '/dev/null' : knownHosts));
+  const verify = usesHostKeyHelper(spec);
+  const unchecked = !verify && spec.host_keys?.policy === 'off';
+  option('UserKnownHostsFile', unchecked ? '/dev/null' : 'none');
   option('GlobalKnownHostsFile', 'none'); option('UpdateHostKeys', false); option('CheckHostIP', false);
-  option('StrictHostKeyChecking', pinned || spec.host_keys?.policy === 'strict' ? 'yes' : spec.host_keys?.policy ?? 'ask');
-  if (pinned) {
-    option('KnownHostsCommand', `${quoteArgument(hostKeyHelper)} %I %t %K %f`);
+  option('StrictHostKeyChecking', !unchecked);
+  if (verify) {
+    option('KnownHostsCommand', `${quoteArgument(hostKeyHelper)} %I %t %K`);
     option('VerifyHostKeyDNS', false);
+    if (!spec.ssh?.HostKeyAlgorithms) option('HostKeyAlgorithms', '-*-cert*');
   }
   option('PermitLocalCommand', false);
   option('ForwardX11', false); option('EscapeChar', 'none');
@@ -50,8 +55,8 @@ export function sshArgs(spec: Spec, knownHosts: string, socksPort?: number | '<a
   args.push('--', sshHost(spec.host!));
   return args;
 }
-export function masterArgs(spec: Spec, knownHosts: string, socksPort: number | '<allocated port>', socket: string, hostKeyHelper?: string): string[] {
-  const args = sshArgs(spec, knownHosts, socksPort, hostKeyHelper);
+export function masterArgs(spec: Spec, socksPort: number | '<allocated port>', socket: string, hostKeyHelper?: string): string[] {
+  const args = sshArgs(spec, socksPort, hostKeyHelper);
   return ['-M', '-N', '-S', socket, '-o', 'ControlPersist=no', ...args];
 }
 type Options = NonNullable<Spec['ssh']>;

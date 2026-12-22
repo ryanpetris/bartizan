@@ -1,8 +1,5 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { IPty } from 'node-pty';
 import { connectionFixture } from './connection-fixture';
 import { TerminalController, flowLimits, maxPtyDimension } from '../src/main/terminal';
@@ -11,10 +8,8 @@ import type { Askpass } from '../src/main/askpass';
 
 function fixture(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-  const directory = mkdtempSync(join(tmpdir(), 'bartizan-resize-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
   const sizes: number[][] = [];
-  const { connection } = connectionFixture(directory);
+  const { connection } = connectionFixture();
   const terminal = new TerminalController(connection, () => {});
   terminal.cols = 80; terminal.rows = 24;
   terminal.process = { resize: (cols: number, rows: number) => sizes.push([cols, rows]), kill: () => {} } as unknown as IPty;
@@ -88,7 +83,7 @@ test('only interrupted live terminals qualify for restoration', t => {
 });
 
 test('reconnect errors append red terminal output without clearing history', () => {
-  const { connection } = connectionFixture('');
+  const { connection } = connectionFixture();
   const chunks: string[] = [];
   const terminal = new TerminalController(connection, (_id, chunk) => chunks.push(chunk));
   terminal.reconnectOnConnect = true;
@@ -102,10 +97,8 @@ test('reconnect errors append red terminal output without clearing history', () 
 
 test('output pauses while every client is behind and resumes once one catches up', t => {
   const { terminal } = fixture(t);
-  const { configuration } = connectionFixture('');
-  const directory = mkdtempSync(join(tmpdir(), 'bartizan-flow-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const sessions = new Sessions(directory, {} as Askpass, '', () => {}, () => {}, () => {}, configuration);
+  const { configuration } = connectionFixture();
+  const sessions = new Sessions({} as Askpass, '', () => {}, () => {}, () => {}, configuration);
   sessions.terminals.set(terminal.info.id, terminal);
   const calls: string[] = [];
   Object.assign(terminal.process!, { pause: () => calls.push('pause'), resume: () => calls.push('resume') });

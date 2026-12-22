@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { loadCatalog, settingsFile, resolveSpec, redactSpec, specSchema, type Catalog } from '../core/config';
@@ -10,7 +9,7 @@ import { Configuration } from '../core/configuration';
 import { Errors, errorMessageLimit } from '../core/errors';
 import { vncDestinationSchema } from '../main/vnc';
 import { type Capabilities, type Settings, type State, type Event } from '../shared';
-import { profileDraft, profileChangesSchema, profileSaveSchema, prepareProfile, saveProfile, saveSettings, resolveDraft, draftSpec, type Draft } from '../core/profiles';
+import { profileDraft, profileChangesSchema, profileSaveSchema, prepareProfile, saveProfile, saveHostKey, saveSettings, resolveDraft, draftSpec, type Draft } from '../core/profiles';
 
 export type Handler = (...args: any[]) => unknown;
 export type BackendExtension = {
@@ -21,7 +20,6 @@ export type BackendExtension = {
 };
 export type BackendOptions = {
   config: string;
-  directory: string;
   helper: string;
   capabilities: Capabilities;
   send(event: Event): void;
@@ -66,9 +64,13 @@ export async function createBackend(options: BackendOptions) {
     if (closed) return;
     send({ type: 'state', state: state() });
   };
-  const askpass = new Askpass(changed, changed, (message, id) => reportError('credentials', message, id));
+  const askpass = new Askpass(changed, changed, (message, id) => reportError('credentials', message, id),
+    (id, spec, publicKey) => serialize(async () => {
+      publish(await saveHostKey(configuration.catalog, id, spec, publicKey));
+      changed();
+    }));
 
-  const sessions = new Sessions(join(options.directory, 'ssh'), askpass, options.helper, changed,
+  const sessions = new Sessions(askpass, options.helper, changed,
     (id, data) => { sessions.sent(id, data.length); send({ type: 'data', id, data }); },
     (message, connectionId, label) => errors.setCurrent(`ssh:${connectionId}`, message === undefined ? undefined : { source: 'ssh', message, connectionId, label }), configuration);
   sessions.messages.listen(event => send({ type: 'helper', ...event }));
@@ -142,7 +144,7 @@ export async function createBackend(options: BackendOptions) {
     const changes = await profileChangesSchema.parseAsync(input);
     const draft = await getDraft(changes.token, owner);
     const spec = resolveDraft(configuration.catalog, draft, changes);
-    return masterArgs(spec, '<application trust store>', '<allocated port>', '<control socket>');
+    return masterArgs(spec, '<allocated port>', '<control socket>');
   });
   handle('profile-connect', (input: unknown) => { const owner = client; return serialize(async () => {
     const changes = await profileChangesSchema.parseAsync(input);

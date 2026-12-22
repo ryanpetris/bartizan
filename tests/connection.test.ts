@@ -1,8 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { Askpass } from '../src/main/askpass';
 import type { RemoteHelper } from '../src/main/remote-helper';
 import { ConnectionController } from '../src/main/connection';
@@ -19,9 +16,8 @@ function catalog() {
 
 test('configuration broadcasts resolve overrides per connection and unsubscribe on disposal', async () => {
   const config = new Configuration(catalog());
-  const directory = mkdtempSync(join(tmpdir(), 'bartizan-configuration-'));
-  const inherited = new ConnectionController('a', {}, 'inherit', config, directory, {} as Askpass, '', () => {}, () => {}, () => {}, () => {}, new Map());
-  const overridden = new ConnectionController('b', {}, 'override', config, directory, {} as Askpass, '', () => {}, () => {}, () => {}, () => {}, new Map());
+  const inherited = new ConnectionController('a', {}, 'inherit', config, {} as Askpass, '', () => {}, () => {}, () => {}, () => {}, new Map());
+  const overridden = new ConnectionController('b', {}, 'override', config, {} as Askpass, '', () => {}, () => {}, () => {}, () => {}, new Map());
   const commands: boolean[] = [];
   let stopped = 0;
   inherited.info.status = overridden.info.status = 'connected';
@@ -53,16 +49,15 @@ test('configuration broadcasts resolve overrides per connection and unsubscribe 
     assert.equal(overridden.spec.remote_sessions, undefined);
     await overridden.disconnect();
     await assert.rejects(overridden.connect(), /Unknown profile/);
-  } finally { await inherited.dispose(); await overridden.dispose(); rmSync(directory, { recursive: true, force: true }); }
+  } finally { await inherited.dispose(); await overridden.dispose(); }
 });
 
 test('a connection retains its controller and terminal ownership across transport replacements', async t => {
-  const directory = mkdtempSync(join(tmpdir(), 'bartizan-lifecycle-'));
   const config = new Configuration(catalog());
   const attempts: SshConnection[] = [];
   t.mock.method(SshConnection.prototype, 'start', async function (this: SshConnection) { attempts.push(this); });
   t.mock.method(SshConnection.prototype, 'stop', async function (this: SshConnection) { (this as unknown as { finish(): void }).finish(); });
-  const sessions = new Sessions(directory, {} as Askpass, '', () => {}, () => {}, () => {}, config);
+  const sessions = new Sessions({} as Askpass, '', () => {}, () => {}, () => {}, config);
   try {
     const id = await sessions.create({}, 'inherit', { initialTerminal: false });
     const controller = sessions.get(id);
@@ -85,15 +80,14 @@ test('a connection retains its controller and terminal ownership across transpor
     assert.equal(sessions.entries.size, 0);
     assert.equal(sessions.terminals.size, 0);
     assert.equal(config.listenerCount('changed'), 0);
-  } finally { await sessions.close(); rmSync(directory, { recursive: true, force: true }); }
+  } finally { await sessions.close(); }
 });
 
 test('a destination has one connection entry, compared by its effective host, username and port', async t => {
-  const directory = mkdtempSync(join(tmpdir(), 'bartizan-destination-'));
   const config = new Configuration({ ...catalog(), defaults: { host: 'example.invalid', port: 2222, username: 'admin' } });
   t.mock.method(SshConnection.prototype, 'start', async () => {});
   t.mock.method(SshConnection.prototype, 'stop', async function (this: SshConnection) { (this as unknown as { finish(): void }).finish(); });
-  const sessions = new Sessions(directory, {} as Askpass, '', () => {}, () => {}, () => {}, config);
+  const sessions = new Sessions({} as Askpass, '', () => {}, () => {}, () => {}, config);
   const options = { initialTerminal: false, destination: true };
   try {
     const id = await sessions.create({ host: '[::1]' }, undefined, options);
@@ -112,5 +106,5 @@ test('a destination has one connection entry, compared by its effective host, us
     await sessions.get(id).disconnect();
     assert.equal(await sessions.create({ host: '::1' }, undefined, options), id);
     assert.equal(sessions.entries.size, 6);
-  } finally { await sessions.close(); rmSync(directory, { recursive: true, force: true }); }
+  } finally { await sessions.close(); }
 });
