@@ -66,4 +66,7 @@ test('settings saves write only recognized, explicit fields', async t => {
   const saved = await saveSettings(catalog, { terminal: { ligatures: false } });
   assert.equal(readFileSync(file, 'utf8'), 'ui:\n  color_mode: light\nterminal:\n  font_size: 21\n  ligatures: false\n');
   assert.deepEqual(saved, await loadCatalog(root));
+  const font = 'Example Font '.repeat(10).trim();
+  await saveSettings(saved, { terminal: { font } });
+  assert.ok(readFileSync(file, 'utf8').includes(font));
 });

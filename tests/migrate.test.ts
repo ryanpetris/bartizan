@@ -40,6 +40,7 @@ test('startup converts v2 files in place and preserves effective settings, paths
   await assert.rejects(loadCatalog(root), /unsupported version/);
   const catalog = await loadCatalog(root, { startup: true });
   assert.equal(readFileSync(join(root, 'config.yaml'), 'utf8'), 'version: 3\n');
+  assert.ok(readFileSync(join(root, 'defaults.yaml'), 'utf8').includes(pinned[0]));
   assert.deepEqual(parseConfiguration(join(root, 'defaults.yaml')), {
     user: 'deploy', port: 2222,
     auth: { agent: true, key_files: ['keys/work'], password: { literal: 'private' }, passphrase: { file: 'secret' } },

@@ -1,11 +1,10 @@
 import { accessSync, constants, lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { stringify } from 'yaml';
 import { z } from 'zod';
 import { merge, requireVersion, loadSettings, settingsFile, profileFile, catalogProfile, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolveSpec, specSchema, tagsSchema, type Catalog, type Spec } from './config';
 import { settingsPatchSchema } from './settings';
 import { rejectedOptions, sshHost } from './ssh';
-import { writeAtomic, writeNew } from './files';
+import { stringifyConfiguration, writeAtomic, writeNew } from './files';
 import { settings } from '../profile-fields';
 import { defaultSettings, withSettings, type SettingsPatch } from '../shared';
 
@@ -70,7 +69,7 @@ export async function prepareProfile(catalog: Catalog, draft: Draft, changes: Ch
     catch { return profile; }
     return path === draft.target ? updated(profile.id) : profile;
   }) : [...catalog.profiles, updated(target)];
-  return { file, id: target, source: stringify(raw), catalog: { ...catalog, profiles }, profile: raw };
+  return { file, id: target, source: stringifyConfiguration(raw), catalog: { ...catalog, profiles }, profile: raw };
 }
 
 function saveDocument(file: string, source: string, target?: string) {
@@ -121,6 +120,6 @@ export async function saveSettings(catalog: Catalog, patch: SettingsPatch): Prom
   const target = lstatSync(file, { throwIfNoEntry: false }) ? realpathSync.native(file) : undefined;
   const current = target ? await loadSettings(catalog.root, console.error) ?? catalog.savedSettings : {};
   const savedSettings = merge(current ?? {}, settingsPatchSchema.parse(patch));
-  saveDocument(file, stringify(savedSettings), target);
+  saveDocument(file, stringifyConfiguration(savedSettings), target);
   return { ...catalog, savedSettings, settings: withSettings(defaultSettings, savedSettings) };
 }

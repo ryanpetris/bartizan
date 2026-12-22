@@ -1,4 +1,4 @@
-import { parseDocument, YAMLParseError } from 'yaml';
+import { parseDocument, stringify, YAMLParseError } from 'yaml';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, closeSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -36,6 +36,11 @@ export function readConfiguration(file: string): string {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
   catch { throw new Error(`${file}: Configuration is not valid UTF-8`); }
 }
+
+export function stringifyConfiguration(value: unknown): string {
+  return stringify(value, { lineWidth: 0 });
+}
+
 /** Parser messages include source lines that may contain credentials. */
 export function parseConfiguration(file: string, source = readConfiguration(file)): unknown {
   try {

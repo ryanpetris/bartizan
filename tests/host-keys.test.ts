@@ -100,6 +100,7 @@ test('learning a public key updates only the selected profile and preserves inhe
   const catalog = await loadCatalog(root);
   const spec = resolveSpec(catalog, 'first', {});
   const updated = await saveHostKey(catalog, 'first', spec, key);
+  assert.ok(readFileSync(join(root, 'profiles/first.yaml'), 'utf8').includes(key));
   assert.deepEqual(updated, await loadCatalog(root));
   assert.deepEqual(resolveSpec(updated, 'first', {}).host_keys, { on_unknown: 'accept-new', pinned: [key] });
   assert.deepEqual(resolveSpec(updated, 'second', {}).host_keys, { on_unknown: 'accept-new' });

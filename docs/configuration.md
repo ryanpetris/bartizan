@@ -80,7 +80,7 @@ At startup, Bartizan validates each YAML file against its schema and skips inval
 
 After editing files on disk, choose **Reload Configuration** in Connect. If any file fails to read or validate during reload, Bartizan keeps the previous configuration active. Otherwise app settings apply immediately, and connection settings take effect on subsequent connections.
 
-UI editors validate changes before saving and name the affected fields in validation errors. Each editor writes only its own file, `settings.yaml` for app settings or `profiles/<id>.yaml` for a profile. Bartizan creates new files directly. For an existing file, it writes a temporary file in the same directory and renames it over the original. Each whole-file write serializes validated data with the `yaml` package defaults and drops comments, formatting, and unknown keys in that file. Bartizan preserves file permissions and symlinks. If a profile's own file changes on disk after its form opens, reopen the form before saving. Changes to other files do not invalidate an open draft.
+UI editors validate changes before saving and name the affected fields in validation errors. Each editor writes only its own file, `settings.yaml` for app settings or `profiles/<id>.yaml` for a profile. Bartizan creates new files directly. For an existing file, it writes a temporary file in the same directory and renames it over the original. Each whole-file write serializes validated data without wrapping long values and drops comments, formatting, and unknown keys in that file. Bartizan preserves file permissions and symlinks. If a profile's own file changes on disk after its form opens, reopen the form before saving. Changes to other files do not invalidate an open draft.
 
 ## App settings
 
@@ -197,7 +197,7 @@ Without effective pinned keys, `host_keys.on_unknown` controls verification.
 | `reject` | Require a pinned public key and reject unknown hosts. |
 | `ignore` | Skip host key checking and do not save public keys. |
 
-On one-off connections without effective pinned keys, both `ask` and `accept-new` prompt for **Trust Once** each time and never save a key. Saving an accepted public key to a profile uses the ordinary profile writer for `profiles/<id>.yaml`, which serializes the validated profile with the `yaml` package defaults and drops comments, formatting, and unknown keys. If saving the profile fails, host key verification fails before sign-in.
+On one-off connections without effective pinned keys, both `ask` and `accept-new` prompt for **Trust Once** each time and never save a key. Saving an accepted public key to a profile uses the ordinary profile writer for `profiles/<id>.yaml`, which keeps each key on one line and drops comments, formatting, and unknown keys. If saving the profile fails, host key verification fails before sign-in.
 
 If a host key changes, verify the new public key through a separate channel. For a saved profile, go to **Home**, choose **Edit Host Keys** for the failed connection, update **Public Keys**, save the profile, and reconnect. For a one-off connection with inherited pins, edit `defaults.yaml` and choose **Reload Configuration**.
 

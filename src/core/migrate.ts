@@ -1,9 +1,8 @@
 import { accessSync, constants, lstatSync, readdirSync, realpathSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { stringify } from 'yaml';
 import { z } from 'zod';
 import { defaultsSchema, methodSchema, pathValue, pinsSchema, portSchema, profileIdSchema, profileSchema, secretValue, specSchema, sshSchema, userSchema, type Spec } from './config-schema';
-import { parseConfiguration, readConfiguration, writeAtomic, writeNew } from './files';
+import { parseConfiguration, readConfiguration, stringifyConfiguration, writeAtomic, writeNew } from './files';
 import { settingsFileSchema, settingsSchema, terminalFields } from './settings';
 
 const ui = settingsSchema.shape.ui.shape;
@@ -69,7 +68,7 @@ export async function migrateV2(root: string, marker: string) {
   const defaultsFile = join(root, 'defaults.yaml');
   const shared = lstatSync(defaultsFile, { throwIfNoEntry: false }) && await read(defaultsFile, connectionV2);
   const defaults = shared?.data;
-  if (shared) shared.replace(stringify(await defaultsSchema.parseAsync(connection(shared.data))));
+  if (shared) shared.replace(stringifyConfiguration(await defaultsSchema.parseAsync(connection(shared.data))));
 
   const settingsFile = join(root, 'settings.yaml');
   const preferences = lstatSync(settingsFile, { throwIfNoEntry: false }) && await read(settingsFile, settingsV2);
@@ -88,8 +87,8 @@ export async function migrateV2(root: string, marker: string) {
       terminal: Object.values(terminal).some(v => v !== undefined) ? terminal : undefined,
       remote_sessions: defaults?.remote_sessions ?? saved?.remoteSessionIntegration,
     });
-    if (preferences) preferences.replace(stringify(settings));
-    else writes.set(settingsFile, { after: stringify(settings) });
+    if (preferences) preferences.replace(stringifyConfiguration(settings));
+    else writes.set(settingsFile, { after: stringifyConfiguration(settings) });
   }
 
   const directory = join(root, 'profiles');
@@ -103,7 +102,7 @@ export async function migrateV2(root: string, marker: string) {
       const profile = connection(data);
       profile.host ??= defaults?.host;
       profile.name ??= defaults?.label;
-      replace(stringify(await profileSchema.parseAsync(profile)));
+      replace(stringifyConfiguration(await profileSchema.parseAsync(profile)));
     }
   }
   const file = join(root, 'config.yaml');
