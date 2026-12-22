@@ -13,16 +13,16 @@ test('edits preserve other profiles, defaults, raw paths, and secrets', async ()
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-profiles-'));
   try {
     const file = join(dir, 'profiles/edited.yaml');
-    const edited = { host: 'example.invalid', port: 22, tags: [' Team '], auth: { identity_files: ['keys/key'], password: { source: 'literal', value: 'secret' } } };
-    const other = 'host: other.invalid\nusername: other\n';
+    const edited = { host: 'example.invalid', port: 22, tags: [' Team '], auth: { key_files: ['keys/key'], password: { literal: 'secret' } } };
+    const other = 'host: other.invalid\nuser: other\n';
     writeProfiles(dir, { edited: stringify(edited), other }, 'port: 2222');
     chmodSync(file, 0o640);
     const catalog = await loadCatalog(dir), draft = await profileDraft(catalog, 'edited');
-    const edit = { ...changes, values: { username: '' }, reset: ['port' as const] };
+    const edit = { ...changes, values: { user: '' }, reset: ['port' as const] };
     const prepared = await prepareProfile(catalog, draft, edit);
     const resolved = resolveDraft(catalog, draft, edit);
-    assert.equal(resolved.username, '');
-    assert.equal(resolved.auth?.identity_files?.[0], join(dir, 'keys/key'));
+    assert.equal(resolved.user, '');
+    assert.equal(resolved.auth?.key_files?.[0], join(dir, 'keys/key'));
     saveProfile(draft, prepared);
     const raw = parse(readFileSync(file, 'utf8'));
     assert.equal(readFileSync(join(dir, 'defaults.yaml'), 'utf8'), 'port: 2222');
@@ -32,14 +32,14 @@ test('edits preserve other profiles, defaults, raw paths, and secrets', async ()
     assert.equal(Object.hasOwn(raw, 'port'), false);
     assert.equal(statSync(file).mode & 0o777, 0o640);
     assert.equal(resolveSpec(await loadCatalog(dir), 'edited', {}).port, 2222);
-    assert.equal(resolveSpec(await loadCatalog(dir), 'edited', {}).username, '');
-    const next = await prepareProfile(prepared.catalog, draft, { ...changes, values: { auth: { password: { source: 'prompt' } } }, tags: [] });
+    assert.equal(resolveSpec(await loadCatalog(dir), 'edited', {}).user, '');
+    const next = await prepareProfile(prepared.catalog, draft, { ...changes, values: { auth: { password: 'prompt' } }, tags: [] });
     saveProfile(draft, next);
-    assert.deepEqual(parse(readFileSync(file, 'utf8')).auth, { identity_files: ['keys/key'], password: { source: 'prompt' } });
+    assert.deepEqual(parse(readFileSync(file, 'utf8')).auth, { key_files: ['keys/key'], password: 'prompt' });
     if (process.getuid?.() !== 0) {
       const before = readFileSync(file, 'utf8');
       chmodSync(file, 0o400);
-      const readOnly = await prepareProfile(next.catalog, draft, { ...changes, values: { label: 'Read only' } });
+      const readOnly = await prepareProfile(next.catalog, draft, { ...changes, values: { name: 'Read only' } });
       assert.throws(() => saveProfile(draft, readOnly), /EACCES/);
       assert.equal(readFileSync(file, 'utf8'), before);
     }
@@ -59,8 +59,8 @@ test('new profiles can be incomplete, IDs stay unique, and source changes never 
     const duplicate = await profileDraft(prepared.catalog);
     await assert.rejects(prepareProfile(prepared.catalog, duplicate, changes, 'new'), /already exists/);
     const second = await profileDraft(prepared.catalog);
-    saveProfile(second, await prepareProfile(prepared.catalog, second, { ...changes, values: { label: 'Second' }, tags: ['team'] }, 'second'));
-    assert.deepEqual((await loadCatalog(dir)).profiles.map(profile => [profile.id, profile.spec.label, profile.tags]), [['new', undefined, []], ['second', 'Second', ['team']]]);
+    saveProfile(second, await prepareProfile(prepared.catalog, second, { ...changes, values: { name: 'Second' }, tags: ['team'] }, 'second'));
+    assert.deepEqual((await loadCatalog(dir)).profiles.map(profile => [profile.id, profile.spec.name, profile.tags]), [['new', undefined, []], ['second', 'Second', ['team']]]);
     const editing = await profileDraft(await loadCatalog(dir), 'new');
     const edit = await prepareProfile(await loadCatalog(dir), editing, { ...changes, values: { host: 'example.invalid' } });
     const external = readFileSync(file, 'utf8') + '\n# external edit\n';
@@ -75,10 +75,10 @@ test('new draft paths agree across connection actions and a bad destination only
   try {
     ensureConfiguration(dir);
     const catalog = await loadCatalog(dir);
-    const edit = { ...changes, values: { host: 'example.invalid', auth: { identity_files: ['key'] } } };
+    const edit = { ...changes, values: { host: 'example.invalid', auth: { key_files: ['key'] } } };
     const draft = await profileDraft(catalog);
     const prepared = await prepareProfile(catalog, draft, edit, 'test');
-    assert.deepEqual(resolveDraft(catalog, draft, edit).auth?.identity_files, resolveSpec(prepared.catalog, 'test', {}).auth?.identity_files);
+    assert.deepEqual(resolveDraft(catalog, draft, edit).auth?.key_files, resolveSpec(prepared.catalog, 'test', {}).auth?.key_files);
     writeProfiles(dir, { test: 'host: [' });
     const bad = await profileDraft(catalog);
     assert.equal(resolveDraft(catalog, bad, edit).host, 'example.invalid');
@@ -113,14 +113,14 @@ test('open drafts stay independent of settings and other profile saves', async t
   writeProfiles(dir, { first: 'host: first.invalid', second: 'host: second.invalid' });
   const initial = await loadCatalog(dir);
   const first = await profileDraft(initial, 'first'), second = await profileDraft(initial, 'second');
-  const settings = await saveSettings(initial, { appearance: 'dark' });
+  const settings = await saveSettings(initial, { ui: { color_mode: 'dark' } });
   const one = await prepareProfile(settings, first, { ...changes, values: { port: 2222 } });
   saveProfile(first, one);
   const two = await prepareProfile(one.catalog, second, { ...changes, values: { port: 2200 } });
   saveProfile(second, two);
   assert.deepEqual(two.catalog, await loadCatalog(dir));
   assert.deepEqual(two.catalog.profiles.map(p => p.spec.port), [2222, 2200]);
-  assert.equal(two.catalog.settings.appearance, 'dark');
+  assert.equal(two.catalog.settings.ui.color_mode, 'dark');
 });
 
 test('edited and new profiles write only recognized fields in schema order', async t => {
@@ -128,8 +128,8 @@ test('edited and new profiles write only recognized fields in schema order', asy
   t.after(() => rmSync(root, { recursive: true }));
   writeProfiles(root, { edit: 'tags: [ops]\nhost: example.invalid\nextra: 1\n' });
   const catalog = await loadCatalog(root);
-  const expected = 'label: Test\nhost: example.invalid\nport: 2222\ntags:\n  - ops\n';
-  const values = { port: 2222, label: 'Test', host: 'example.invalid' };
+  const expected = 'name: Test\nhost: example.invalid\nport: 2222\ntags:\n  - ops\n';
+  const values = { port: 2222, name: 'Test', host: 'example.invalid' };
   for (const id of ['edit', undefined]) {
     const draft = await profileDraft(catalog, id);
     const prepared = await prepareProfile(catalog, draft, { ...changes, tags: ['ops'], values }, id ?? 'new');
@@ -150,4 +150,20 @@ test('comments alone leave empty defaults and an editable incomplete profile', a
   saveProfile(draft, prepared);
   assert.equal(readFileSync(draft.file, 'utf8'), 'host: example.invalid\n');
   assert.deepEqual(prepared.catalog, await loadCatalog(root));
+});
+
+test('a built-in override survives save and preview, and resetting it restores inheritance', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'bartizan-profiles-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  writeProfiles(root, { work: 'host: example.invalid\nauth: {password: {literal: private}}' }, 'port: 2222\n');
+  const catalog = await loadCatalog(root);
+  const draft = await profileDraft(catalog, 'work');
+  const edit = { values: { port: null, auth: { password: { file: 'password' } } }, reset: [] };
+  assert.equal(resolveDraft(catalog, draft, edit).port, 22);
+  saveProfile(draft, await prepareProfile(catalog, draft, edit));
+  const saved = await loadCatalog(root);
+  assert.deepEqual(saved.profiles[0].spec, { host: 'example.invalid', port: null, auth: { password: { file: join(root, 'password') } } });
+  assert.equal(resolveSpec(saved, 'work', {}).port, 22);
+  saveProfile(draft, await prepareProfile(saved, draft, { values: {}, reset: ['port'] }));
+  assert.equal(resolveSpec(await loadCatalog(root), 'work', {}).port, 2222);
 });

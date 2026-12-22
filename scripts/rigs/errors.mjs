@@ -48,7 +48,7 @@ await withDirectory('errors', async (directory, cleanup) => {
   await expect(current()).toContainText('Invalid YAML');
   await expect(page.locator('#error-count')).toHaveText('1');
   await dialogs.keyboard.press('Escape');
-  await writeFile(config, 'version: 2\n');
+  await writeFile(config, 'version: 3\n');
   await expect(page.locator('.profile-row[data-id="kept"]')).toBeVisible();
   await button().click();
   await expect(current()).toContainText('profiles/invalid.yaml: Invalid configuration');

@@ -2,87 +2,32 @@ import { lstatSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { parseDocument, YAMLParseError } from 'yaml';
 import { z } from 'zod';
-import { builtins, defaultSettings, normalizeHost, profileIdPattern, usernamePattern, type Settings } from '../shared';
-import { settingsSchema, fontSchema, fontSizeSchema } from './settings';
-import { writeNew } from './files';
-import { validHostKey } from './host-keys';
+import { builtins, connectionDefaults, defaultSettings, withSettings } from '../shared';
+import { settingsFileSchema } from './settings';
+import { parseConfiguration, writeNew } from './files';
+export { parseConfiguration, readConfiguration } from './files';
+import { defaultsSchema, profileIdSchema, profileSchema, secretValue, type Catalog, type Profile, type PublicSecret, type PublicSpec, type Secret, type Spec } from './config-schema';
+import { migrateV2 } from './migrate';
+export { profileIdSchema, profileSchema, secretSchema, secretValue, specSchema, sshSchema, tagsSchema, portSchema, type Catalog, type Profile, type PublicProfile, type PublicSecret, type PublicSpec, type Secret, type Spec } from './config-schema';
 
-const text = z.string().refine(s => !/[\x00-\x1f\x7f]/.test(s), 'Control characters are not allowed');
-export const secretValue = z.string().refine(s => Buffer.byteLength(s, 'utf8') <= 1023, 'Credential must be at most 1023 UTF-8 bytes').refine(s => !/[\0\r\n]/.test(s), 'Credential must be a single line');
-const name = text.min(1);
-const pathValue = name.refine(s => !s.includes('${') && !s.startsWith('$'), 'Use a literal path');
-export const secretSchema = z.discriminatedUnion('source', [
-  z.object({ source: z.literal('prompt') }),
-  z.object({ source: z.literal('literal'), value: secretValue }),
-  z.object({ source: z.literal('file'), path: pathValue }),
-]);
-const algorithms = z.string().regex(/^[^\0\r\n]*$/, 'Expected a single line');
-const yesNo = z.boolean();
-const duration = z.union([z.int().nonnegative(), name]);
-export const sshSchema = z.object({
-  ConnectTimeout: duration.optional(), ServerAliveInterval: duration.optional(),
-  ServerAliveCountMax: z.int().nonnegative().optional(),
-  ForwardAgent: yesNo.optional(), Compression: yesNo.optional(),
-  TCPKeepAlive: yesNo.optional(), AddressFamily: z.enum(['any', 'inet', 'inet6']).optional(),
-  LogLevel: name.optional(),
-  KexAlgorithms: algorithms.optional(), Ciphers: algorithms.optional(), MACs: algorithms.optional(),
-  HostKeyAlgorithms: algorithms.optional(), PubkeyAcceptedAlgorithms: algorithms.optional(),
-});
-export const specSchema = z.object({
-  label: name.optional(),
-  host: name.transform((value, ctx) => {
-    const host = normalizeHost(value);
-    if (host === undefined) { ctx.addIssue({ code: 'custom', message: 'Invalid host' }); return z.NEVER; }
-    return host;
-  }).optional(),
-  username: text.regex(usernamePattern, 'Invalid username').optional(),
-  port: z.number().int().min(1).max(65535).optional(),
-  auth: z.object({
-    method: z.enum(['auto', 'agent', 'key', 'password', 'keyboard-interactive']).optional(),
-    identity_files: z.array(pathValue).optional(),
-    agent: pathValue.optional(),
-    password: secretSchema.optional(), passphrase: secretSchema.optional(),
-  }).optional(),
-  host_keys: z.object({
-    policy: z.enum(['ask', 'strict', 'accept-new', 'off']).optional(),
-    public_keys: z.array(z.string().refine(validHostKey, 'Expected a plain OpenSSH public key')).optional(),
-  }).optional(),
-  remote_sessions: z.boolean().optional(),
-  terminal: z.object({ webgl: z.boolean().optional(), ligatures: z.boolean().optional(), font: fontSchema.optional(), font_size: fontSizeSchema.optional(), scrollback: z.number().int().min(0).max(100000).optional() }).optional(),
-  ssh: sshSchema.optional(),
-});
-export type Spec = z.infer<typeof specSchema>;
-export type Secret = z.infer<typeof secretSchema>;
-export type PublicSecret = Exclude<Secret, { source: 'literal' }> | { source: 'literal' };
-export type PublicSpec = Omit<Spec, 'auth'> & { auth?: Omit<NonNullable<Spec['auth']>, 'password' | 'passphrase'> & { password?: PublicSecret; passphrase?: PublicSecret } };
-export type Profile = { id: string; tags: string[]; spec: Spec };
-export type PublicProfile = Omit<Profile, 'spec'> & { spec: PublicSpec };
-export type Catalog = { settings: Settings; savedSettings?: Partial<Settings>; defaults: Spec; profiles: Profile[]; root: string };
-export const tagsSchema = z.array(text.refine(value => !/[\u0080-\u009f]/.test(value), 'Control characters are not allowed').transform(value => value.trim()).pipe(z.string().min(1))).transform(values => {
-  const seen = new Set<string>();
-  return values.filter(value => {
-    const key = value.toLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-});
-export const profileIdSchema = name.regex(profileIdPattern, 'Invalid profile ID');
-export const profileSchema = specSchema.extend({ tags: tagsSchema.optional() });
-const settingsFileSchema = z.object(settingsSchema.shape).partial();
 const configFile = (root: string) => join(root, 'config.yaml');
-const marker = 'version: 2\n';
+const marker = 'version: 3\n';
 export const settingsFile = (root: string) => join(root, 'settings.yaml');
 export const profileFile = (root: string, id: string) => join(root, 'profiles', id + '.yaml');
 
-export function merge<T>(base: T, patch: Partial<T>): T {
+export function merge<T>(base: T, patch: Partial<T>, reset?: T): T {
   const result = structuredClone(base) as Record<string, unknown>;
   for (const [key, value] of Object.entries(patch ?? {})) {
     if (value === undefined) continue;
-    result[key] = value && typeof value === 'object' && !Array.isArray(value) && !('source' in value)
-      ? merge((result[key] && typeof result[key] === 'object' ? result[key] : {}) as object, value)
+    const fallback = (reset as Record<string, unknown> | undefined)?.[key];
+    if (value === null && reset !== undefined) {
+      if (fallback === undefined) delete result[key];
+      else result[key] = structuredClone(fallback);
+      continue;
+    }
+    result[key] = value && typeof value === 'object' && !Array.isArray(value) && key !== 'password' && key !== 'passphrase'
+      ? merge((result[key] && typeof result[key] === 'object' ? result[key] : {}) as object, value, fallback as object)
       : structuredClone(value);
   }
   return result as T;
@@ -94,39 +39,26 @@ function expandPath(path: string, base: string): string {
 }
 export function locate(spec: Spec, root: string): Spec {
   const out = structuredClone(spec);
-  if (out.auth?.identity_files) out.auth.identity_files = out.auth.identity_files.map(p => expandPath(p, root));
-  if (out.auth?.agent && out.auth.agent !== 'SSH_AUTH_SOCK' && out.auth.agent !== 'none') out.auth.agent = expandPath(out.auth.agent, root);
-  for (const s of [out.auth?.password, out.auth?.passphrase]) if (s?.source === 'file') s.path = expandPath(s.path, root);
+  if (out.auth?.key_files) out.auth.key_files = out.auth.key_files.map(p => expandPath(p, root));
+  if (typeof out.auth?.agent === 'string') out.auth.agent = expandPath(out.auth.agent, root);
+  for (const s of [out.auth?.password, out.auth?.passphrase]) if (s && s !== 'prompt' && s.file !== undefined) s.file = expandPath(s.file, root);
   return out;
 }
-/** Reads a configuration as UTF-8 text. */
-export function readConfiguration(file: string): string {
-  if (!statSync(file).isFile()) throw new Error(`${file}: Configuration must be a regular file`);
-  const bytes = readFileSync(file);
-  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
-  catch { throw new Error(`${file}: Configuration is not valid UTF-8`); }
-}
-/** Parser messages include source lines that may contain credentials. */
-export function parseConfiguration(file: string, source = readConfiguration(file)): unknown {
-  try {
-    const document = parseDocument(source);
-    if (document.errors.length) throw document.errors[0];
-    return document.contents === null ? {} : document.toJS();
-  } catch (error) {
-    const position = error instanceof YAMLParseError && error.linePos?.[0];
-    throw new Error(`${file}${position ? `:${position.line}:${position.col}` : ''}: Invalid YAML`);
-  }
-}
-
 export function catalogProfile(root: string, id: string, raw: z.infer<typeof profileSchema>): Profile {
   const { tags = [], ...spec } = raw;
   return { id, tags, spec: locate(spec, root) };
 }
 
-export function requireVersion(root: string) {
+function version(root: string) {
   const file = configFile(root);
-  if (!z.strictObject({ version: z.literal(2) }).safeParse(parseConfiguration(file)).success)
-    throw new Error(`${file}: Invalid configuration or unsupported version`);
+  const parsed = z.strictObject({ version: z.literal([2, 3]) }).safeParse(parseConfiguration(file));
+  if (!parsed.success) throw new Error(`${file}: Invalid configuration or unsupported version`);
+  return parsed.data.version;
+}
+
+export function requireVersion(root: string) {
+  if (version(root) !== 3)
+    throw new Error(`${configFile(root)}: Invalid configuration or unsupported version`);
 }
 
 type Report = (message: string) => void;
@@ -157,13 +89,17 @@ export async function loadCatalog(root: string, { startup = false, onError = con
     if (!startup) throw new Error(message);
     onError(message);
   };
+  let convert = false;
   try {
-    if (startup) ensureConfiguration(root);
-    requireVersion(root);
+    if (startup) {
+      ensureConfiguration(root);
+      convert = version(root) === 2;
+    } else requireVersion(root);
   } catch (error) { report((error as Error).message); }
+  if (convert) await migrateV2(root, marker);
 
   const savedSettings = await loadSettings(root, report) ?? {};
-  const defaults = await loadFile(join(root, 'defaults.yaml'), specSchema, report) ?? {};
+  const defaults = await loadFile(join(root, 'defaults.yaml'), defaultsSchema, report) ?? {};
   const profiles: Profile[] = [];
   for (const entry of profileEntries(join(root, 'profiles'), report)) {
     if (entry.isDirectory() || !entry.name.endsWith('.yaml')) continue;
@@ -177,12 +113,14 @@ export async function loadCatalog(root: string, { startup = false, onError = con
     if (raw) profiles.push(catalogProfile(root, id, raw));
   }
   profiles.sort((a, b) => a.id.localeCompare(b.id));
-  return { settings: { ...defaultSettings, ...savedSettings }, savedSettings, defaults: locate(defaults, root), profiles, root };
+  return { settings: withSettings(defaultSettings, savedSettings), savedSettings, defaults: locate(defaults, root), profiles, root };
 }
 /** Live controls still follow defaults when their profile is missing or incomplete. */
 export function connectionSettings(catalog: Catalog, profileId: string | undefined, patch: Spec): Spec {
   const profile = profileId ? catalog.profiles.find(p => p.id === profileId) : undefined;
-  return merge(merge(merge(builtins, catalog.defaults), profile?.spec ?? {}), patch);
+  const global = { ...catalog.defaults, ...connectionDefaults(catalog.settings) };
+  const defaults = merge(builtins, global, builtins);
+  return merge(merge(defaults, profile?.spec ?? {}, builtins), patch, builtins);
 }
 /** Drafts and live connections already have validated overrides with absolute paths. */
 export function resolveSpec(catalog: Catalog, profileId: string | undefined, patch: Spec): Spec {
@@ -192,26 +130,30 @@ export function validateConnection(catalog: Catalog, profileId: string | undefin
   if (profileId && !catalog.profiles.some(p => p.id === profileId)) throw new Error('Unknown profile');
   const invalid = (path: string, message: string) => new z.ZodError([{ code: 'custom', path: path.split('.'), message, input: undefined }]);
   if (!spec.host) throw invalid('host', 'Host is required');
-  if (spec.auth?.method === 'agent' && spec.auth.agent === 'none') throw invalid('auth.agent', 'Agent authentication requires an agent');
-  if (spec.auth?.method === 'key' && !spec.auth.identity_files?.length) throw invalid('auth.identity_files', 'Select an identity file');
+  if (spec.auth?.method === 'agent' && spec.auth.agent === false) throw invalid('auth.agent', 'Agent authentication requires an agent');
+  if (spec.auth?.method === 'key' && !spec.auth.key_files?.length) throw invalid('auth.key_files', 'Select an identity file');
   return spec;
 }
 export function redactSpec(spec: Spec): PublicSpec {
-  const out: PublicSpec = structuredClone(spec);
-  for (const key of ['password', 'passphrase'] as const) {
-    if (out.auth?.[key]?.source === 'literal') out.auth[key] = { source: 'literal' };
-  }
+  const { auth, ...rest } = spec;
+  if (!auth) return rest;
+  const { password, passphrase, ...options } = auth;
+  const visible = (secret: Secret | null): PublicSecret =>
+    secret && secret !== 'prompt' && secret.literal !== undefined ? { literal: true } : secret;
+  const out: PublicSpec = { ...rest, auth: options };
+  if (password !== undefined) out.auth!.password = visible(password);
+  if (passphrase !== undefined) out.auth!.passphrase = visible(passphrase);
   return out;
 }
 export class CredentialError extends Error {}
-export function readSecret(secret?: Secret): string | undefined {
-  if (!secret || secret.source === 'prompt') return undefined;
-  if (secret.source === 'literal') return secret.value;
+export function readSecret(secret?: Secret | null): string | undefined {
+  if (!secret || secret === 'prompt') return undefined;
+  if (secret.literal !== undefined) return secret.literal;
   try {
-    const stat = statSync(secret.path);
+    const stat = statSync(secret.file);
     if (!stat.isFile()) throw new CredentialError('Credential source must be a regular file');
     if (stat.size > 1025) throw new CredentialError('Credential must be at most 1023 UTF-8 bytes');
-    const value = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(secret.path));
+    const value = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(secret.file));
     return secretValue.parse(value.replace(/\r?\n$/, ''));
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code !== 'ERR_ENCODING_INVALID_ENCODED_DATA') throw new CredentialError('Credential file could not be read');

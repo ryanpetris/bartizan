@@ -8,7 +8,7 @@ import { withDirectory, startSshd, sshProfile, launch, freePort, writeConfig } f
 await withDirectory('reconnect', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = await writeConfig(directory, { rig: sshProfile(sshd), second: sshProfile(sshd), third: sshProfile(sshd) }, { terminalWebgl: false, remoteSessionIntegration: false });
+  const config = await writeConfig(directory, { rig: sshProfile(sshd), second: sshProfile(sshd), third: sshProfile(sshd) }, { remote_sessions: false, terminal: { webgl: false } });
   const app = await launch(directory, config);
   cleanup(app.close);
   const { page, api, waitState, recordOutput, output, errors } = app;
@@ -234,7 +234,7 @@ await withDirectory('reconnect', async (directory, cleanup) => {
   await app.chooseConnection(owner);
   await terminal(denied.id).click();
   await expect(page.locator('.terminal-status-label')).toHaveText('Terminal failed');
-  await api('settings', { theme: 'console' });
+  await api('settings', { ui: { theme: 'console' } });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'console');
   const dangerBackground = await terminal(denied.id).evaluate(row => {
     const probe = row.appendChild(document.createElement('i'));

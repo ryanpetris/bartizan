@@ -64,7 +64,7 @@ export class Askpass {
           const id = randomUUID();
           const secret = /passphrase/i.test(request.prompt) ? 'passphrase' as const : /password/i.test(request.prompt) ? 'password' as const : undefined;
           const challenge = { id, connectionId: credential.id, prompt: request.prompt, confirm, notification, secret, hostKey: request.hostKey ? { host: credential.spec.host!, publicKey: request.hostKey } : undefined };
-          if (challenge.hostKey && credential.profileId && credential.spec.host_keys?.policy === 'accept-new') {
+          if (challenge.hostKey && credential.profileId && credential.spec.host_keys?.on_unknown === 'accept-new') {
             void this.trust(socket, credential, challenge.hostKey.publicKey);
             return;
           }

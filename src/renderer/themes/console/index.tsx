@@ -89,7 +89,7 @@ function Chrome() {
   useTerminalAttention();
   const all = groups(),
     current = currentConnection(),
-    font = store.state.settings.terminalFont;
+    font = store.state.settings.terminal.font;
   useInsertionEffect(() => {
     const root = document.documentElement;
     root.style.setProperty('--console-font', terminalFontFamily(font));

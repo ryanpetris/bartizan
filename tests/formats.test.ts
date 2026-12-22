@@ -12,11 +12,11 @@ test('format errors are bounded and do not disclose source credentials', async (
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-formats-'));
   try {
     for (const [name, source] of [
-      ['broken', 'version: 2\ntheme: ["private-value"'],
-      ['duplicate', 'version: 2\nversion: 2'],
-      ['extra field', 'version: 2\ntheme: "tabs"'],
-      ['extra mapping', 'version: 2\nsettings: {}'],
-      ['wrong type', 'version: "2"'],
+      ['broken', 'version: 3\ntheme: ["private-value"'],
+      ['duplicate', 'version: 3\nversion: 3'],
+      ['extra field', 'version: 3\ntheme: "tabs"'],
+      ['extra mapping', 'version: 3\nsettings: {}'],
+      ['wrong type', 'version: "3"'],
       ['unsupported', 'version: 99'],
       ['missing', ''],
     ]) {
@@ -29,16 +29,16 @@ test('format errors are bounded and do not disclose source credentials', async (
 test('omitted and blank usernames defer to OpenSSH, including cleared inherited users', () => {
   const catalog = { defaults: {}, profiles: [], root: '', settings: defaultSettings };
   const host = 'example.invalid';
-  for (const overrides of [{ host }, { host, username: '' }]) {
+  for (const overrides of [{ host }, { host, user: '' }]) {
     const spec = resolveSpec(catalog, undefined, overrides);
-    assert.equal(Boolean(spec.username), false);
+    assert.equal(Boolean(spec.user), false);
     assert.equal(sshArgs(spec).includes('-l'), false);
     assert.equal(masterArgs(spec, 12000, '/tmp/socket').includes('-l'), false);
     const options = execFileSync('ssh', ['-G', ...sshArgs(spec)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     const baseline = execFileSync('ssh', ['-G', '-F', 'none', host], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     assert.equal(options.match(/^user .*$/m)?.[0], baseline.match(/^user .*$/m)?.[0]);
   }
-  const inherited = { ...catalog, defaults: { username: 'configured' } };
-  assert.equal(resolveSpec(inherited, undefined, { host }).username, 'configured');
-  assert.equal(resolveSpec(inherited, undefined, { host, username: '' }).username, '');
+  const inherited = { ...catalog, defaults: { user: 'configured' } };
+  assert.equal(resolveSpec(inherited, undefined, { host }).user, 'configured');
+  assert.equal(resolveSpec(inherited, undefined, { host, user: '' }).user, '');
 });

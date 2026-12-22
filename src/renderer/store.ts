@@ -40,7 +40,7 @@ export const store = {
 };
 
 /** What both processes know of the chosen theme. */
-export const activeManifest = () => themes[store.state.settings.theme];
+export const activeManifest = () => themes[store.state.settings.ui.theme];
 
 const renderers = new Set<() => void>();
 let revision = 0;
@@ -249,7 +249,7 @@ export function renumber() {
 export const connectionOf = (id: string) => store.state.connections.find((c) => c.id === id);
 export const endpoint = (connection: Connection) =>
   connection.username ? `${connection.username}@${connection.host}` : connection.host;
-export const profileName = (profile: Profile) => profile.spec.label ?? profile.id;
+export const profileName = (profile: Profile) => profile.spec.name ?? profile.id;
 const names = new Intl.Collator(undefined, { numeric: true });
 /** An endpoint as SSH will use it, with an IPv6 host in brackets where a port follows it. */
 export function endpointParts(host: string, username: string | undefined, port: number | undefined, explicitPort = false) {
@@ -257,22 +257,22 @@ export function endpointParts(host: string, username: string | undefined, port: 
   const address = shown !== undefined && host.includes(':') ? `[${host}]` : host;
   return { username, address, port: shown, text: `${username ? `${username}@` : ''}${address}${shown !== undefined ? `:${shown}` : ''}` };
 }
+const profileUser = ({ spec }: Profile) => (spec.user === undefined ? store.state.defaults.user : spec.user) ?? undefined;
 export function profileEndpoint(profile: Profile) {
   const spec = profile.spec,
     defaults = store.state.defaults;
-  const host = spec.host ?? defaults.host,
-    username = spec.username ?? defaults.username,
-    port = spec.port ?? defaults.port;
+  const host = spec.host,
+    username = profileUser(profile),
+    port = (spec.port === undefined ? defaults.port : spec.port) ?? undefined;
   return host ? endpointParts(host, username, port) : undefined;
 }
-/** Profiles whose label, ID, endpoint, username or tags contain the query, by name; an empty query matches every profile. */
+/** Profiles whose name, ID, endpoint, username or tags contain the query, by name; an empty query matches every profile. */
 export function matchProfiles(query: string) {
   const value = query.trim().toLowerCase();
   const sorted = [...store.state.profiles].sort((a, b) => names.compare(profileName(a), profileName(b)) || names.compare(a.id, b.id));
   if (!value) return sorted;
-  const username = (profile: Profile) => profile.spec.username ?? store.state.defaults.username ?? '';
   return sorted.filter((profile) =>
-    [profileName(profile), profile.id, profileEndpoint(profile)?.text ?? '', username(profile), ...profile.tags].some((field) =>
+    [profileName(profile), profile.id, profileEndpoint(profile)?.text ?? '', profileUser(profile) ?? '', ...profile.tags].some((field) =>
       field.toLowerCase().includes(value),
     ),
   );

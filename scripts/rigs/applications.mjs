@@ -43,7 +43,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   const shell = join(directory, 'shell');
   await executable(shell, `#!/bin/sh\nexport HOME='${home}'\nunset T3CODE_HOME\nexport PATH='${bin}':/usr/bin:/bin\nexport SHELL='${login}'\nexport TMUX_TMPDIR='${directory}'\nexport XDG_CACHE_HOME='${cache}'\nexport XDG_DATA_HOME='${data}'\nif [ -z "$SSH_ORIGINAL_COMMAND" ]; then exec /bin/sh; fi\nexec /bin/sh -c "$SSH_ORIGINAL_COMMAND"\n`);
   const sshd = await startSshd(directory, { config: `ForceCommand ${shell}\n` }); cleanup(sshd.stop);
-  const config = await writeConfig(directory, { test: sshProfile(sshd) }, { remoteSessionIntegration: false });
+  const config = await writeConfig(directory, { test: sshProfile(sshd) }, { remote_sessions: false });
   const app = await launch(directory, config); cleanup(app.close);
   const { api, page, waitState, application } = app;
   const connection = await api('connect', { profileId: 'test' });
@@ -131,7 +131,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   }
   assert.equal(new URL(url).hostname, '127.0.0.1'); assert.notEqual(new URL(url).port, '8000');
   for (const theme of ['tabs', 'console', 'rail']) {
-    await api('settings', { theme });
+    await api('settings', { ui: { theme } });
     await expect(page.locator('.browser-toolbar')).toBeHidden();
     await expect(page.getByRole('button', { name: 'New Tab in Visual Studio Code', exact: true })).toHaveCount(0);
   }
@@ -235,7 +235,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await waitState(s => s.workspaces.find(w => w.id === second)?.application.event.type === 'applications.ready', 'relaunch beside a declined launch');
   assert.equal((await app.state()).workspaces.find(w => w.id === declined).application.event.reason, 'cancelled');
   await api('browser', declined, 'close-workspace');
-  await api('settings', { remoteSessionIntegration: true });
+  await api('settings', { remote_sessions: true });
   await waitState(s => s.connections[0].remoteSessions?.sessions.some(x => x.label === 'application-rig'), 'discovery enabled alongside application');
   await expect(page.locator('.remote-entry + .details-entry')).toBeVisible();
   await page.locator('.nav-item[data-kind="details"]').click();
@@ -244,7 +244,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   // panel, and the line and tab tier keep both controls in view however narrow their scrolling list.
   const remotePage = page.locator('.nav-item[data-kind="remote"]'), detailsPage = page.locator('.nav-item[data-kind="details"]');
   for (const theme of ['rail', 'console', 'tabs']) {
-    await api('settings', { theme });
+    await api('settings', { ui: { theme } });
     const selector = { rail: '.rail-panel-scroll', console: '.console-windows .console-scroll', tabs: '.tabs-strip' }[theme];
     await page.locator(selector).evaluate((node, theme) => { node.style[theme === 'rail' ? 'maxHeight' : 'maxWidth'] = theme === 'rail' ? '90px' : '120px'; }, theme);
     await remotePage.click();
@@ -277,7 +277,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   assert.ok(await page.evaluate(() => window.restartSessions.every(sessions => sessions.some(session => session.label === 'application-rig'))), 'restart retains discovered sessions throughout');
 
   // Cancel on a launch in progress closes it and stops its remote process, as closing its tab does.
-  await api('settings', { theme: 'tabs' });
+  await api('settings', { ui: { theme: 'tabs' } });
   const pidFile = join(data, 'bartizan/tools/vscode/server-data/fixture.pid');
   const runningPid = Number(await readFile(pidFile, 'utf8'));
   await writeFile(hold, '');
@@ -328,7 +328,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await waitState(s => !s.connections[0].processes.some(record => record.id === racingLaunch));
 
   // T3 Code is offered only where the host has `t3`; each choice of it opens a session of its own, and they share one server.
-  await api('settings', { theme: 'rail' });
+  await api('settings', { ui: { theme: 'rail' } });
   const t3Log = join(home, '.t3/userdata/serve.log'), t3Runtime = join(home, '.t3/userdata/server-runtime.json');
   const starts = async () => { try { return (await readFile(t3Log, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line)); } catch { return []; } };
   const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };

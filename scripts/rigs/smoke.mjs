@@ -24,7 +24,7 @@ await withDirectory('smoke', async (directory, cleanup) => {
   // Without profiles, No Profiles offers New Profile too; this is the one beside the search.
   await page.locator('.connect .page-toolbar').getByRole('button', { name: 'New Profile', exact: true }).click();
   await dialogs.locator('[name="host"]').fill('example.invalid');
-  await dialogs.locator('[name="username"]').fill('test');
+  await dialogs.locator('[name="user"]').fill('test');
   await dialogs.getByRole('button', { name: 'Preview Command' }).click();
   await dialogs.waitForFunction(() => document.querySelector('#connection-dialog pre')?.textContent?.includes('StrictHostKeyChecking=yes'));
   assert.deepEqual(errors, []);

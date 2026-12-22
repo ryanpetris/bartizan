@@ -52,7 +52,7 @@ export async function testProfileTags(app, config, connectionId) {
     await expect(connection.locator('[data-kind="tab"]')).toHaveCount(before.workspaces.filter(w => w.connectionId === connectionId).reduce((count, w) => count + w.tabs.length, 0));
     await reload(Array.from({ length: 32 }, (_, i) => String(i).padEnd(64, 'x')));
     for (const [theme, appearance] of [['tabs', 'dark'], ['console', 'light'], ['rail', 'system']]) {
-      await page.evaluate(settings => window.bartizan.settings(settings), { theme, appearance });
+      await page.evaluate(settings => window.bartizan.settings(settings), { ui: { theme, color_mode: appearance } });
       for (const zoom of [1, 1.25]) {
         await application.evaluate(({ BrowserWindow }, zoom) => { const window = BrowserWindow.getAllWindows()[0]; window.setSize(800, 700); window.webContents.setZoomFactor(zoom); }, zoom);
         await openConnect(page);
@@ -84,6 +84,6 @@ export async function testProfileTags(app, config, connectionId) {
     await writeFile(config, original);
     await page.evaluate(() => window.bartizan.reloadConfig());
     await application.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.webContents.setZoomFactor(1); window.setSize(1280, 800); });
-    await page.evaluate(() => window.bartizan.settings({ theme: 'rail', appearance: 'dark' }));
+    await page.evaluate(() => window.bartizan.settings({ ui: { theme: 'rail', color_mode: 'dark' } }));
   }
 }

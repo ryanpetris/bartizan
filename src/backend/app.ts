@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { loadCatalog, settingsFile, resolveSpec, redactSpec, specSchema, type Catalog } from '../core/config';
+import { loadCatalog, settingsFile, resolveSpec, redactSpec, portSchema, type Catalog } from '../core/config';
 import { masterArgs } from '../core/ssh';
 import { Askpass } from '../main/askpass';
 import { Sessions } from '../main/sessions';
@@ -8,7 +8,7 @@ import { maxPtyDimension } from '../main/terminal';
 import { Configuration } from '../core/configuration';
 import { Errors, errorMessageLimit } from '../core/errors';
 import { vncDestinationSchema } from '../main/vnc';
-import { type Capabilities, type Settings, type State, type Event } from '../shared';
+import { type Capabilities, type Settings, type SettingsPatch, type State, type Event } from '../shared';
 import { profileDraft, profileChangesSchema, profileSaveSchema, prepareProfile, saveProfile, saveHostKey, saveSettings, resolveDraft, draftSpec, type Draft } from '../core/profiles';
 
 export type Handler = (...args: any[]) => unknown;
@@ -120,7 +120,7 @@ export async function createBackend(options: BackendOptions) {
     finally { changed(); }
   }));
   handle('settings', (patch: unknown) => serialize(async () => {
-    publish(await saveSettings(configuration.catalog, patch as Partial<Settings>));
+    publish(await saveSettings(configuration.catalog, patch as SettingsPatch));
     changed();
   }));
   // Each client keeps its latest form draft.
@@ -169,7 +169,7 @@ export async function createBackend(options: BackendOptions) {
     return result;
   }); });
   handle('details', (id: unknown) => sessions.get(z.string().parse(id)).details());
-  const targetSchema = z.union([z.strictObject({ profileId: z.string() }), z.strictObject({ host: z.string(), username: z.string().optional(), port: specSchema.shape.port })]);
+  const targetSchema = z.union([z.strictObject({ profileId: z.string() }), z.strictObject({ host: z.string(), user: z.string().optional(), port: portSchema.optional() })]);
   handle('connect', (input: unknown) => serialize(async () => {
     const target = targetSchema.parse(input);
     if (!('profileId' in target)) return sessions.create(target, undefined, { destination: true });

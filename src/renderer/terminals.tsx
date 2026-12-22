@@ -301,9 +301,9 @@ export function applyTheme(app: 'light' | 'dark', mode: 'light' | 'dark') {
 function effectiveFont(session: TerminalSession, zoom = 0) {
   const settings = store.state.settings,
     terminal = connectionOf(session.connectionId)?.terminal,
-    size = terminal?.font_size ?? settings.terminalFontSize;
+    size = terminal?.font_size ?? settings.terminal.font_size;
   return {
-    family: terminalFontFamily(terminal?.font ?? settings.terminalFont),
+    family: terminalFontFamily(terminal?.font ?? settings.terminal.font),
     size: Math.min(Math.max(size + zoom, fontSizes.min), fontSizes.max),
     base: size,
   };
@@ -316,7 +316,7 @@ function zoom(entry: Entry, step?: number) {
 }
 /** Whether a terminal draws ligatures: its connection's override, taken when it connected, or the global setting. */
 const effectiveLigatures = (session: TerminalSession) =>
-  connectionOf(session.connectionId)?.terminal.ligatures ?? store.state.settings.terminalLigatures;
+  connectionOf(session.connectionId)?.terminal.ligatures ?? store.state.settings.terminal.ligatures;
 /** Registers or removes an opened terminal's ligature joiner to match its setting, redrawing the visible rows. */
 function syncLigatures(entry: Entry) {
   if (!entry.opened || effectiveLigatures(entry.session) === (entry.joiner !== undefined)) return;
@@ -361,7 +361,7 @@ function create(session: TerminalSession): Entry {
     pressedLink = undefined;
   };
   const terminal = new LinkedTerminal({
-    scrollback: connectionOf(session.connectionId)?.terminal.scrollback ?? 5000,
+    scrollback: connectionOf(session.connectionId)?.terminal.scrollback ?? store.state.settings.terminal.scrollback,
     fontSize: effectiveFont(session).size,
     lineHeight: 1,
     fontFamily: effectiveFont(session).family,
@@ -579,7 +579,7 @@ export function write(id: string, data: string) {
 
 /** A connection's WebGL override, or the live global setting when inherited. */
 const effectiveWebgl = (session: TerminalSession) =>
-  connectionOf(session.connectionId)?.terminal.webgl ?? store.state.settings.terminalWebgl;
+  connectionOf(session.connectionId)?.terminal.webgl ?? store.state.settings.terminal.webgl;
 
 function fitVisible() {
   const entry = visibleEntry();

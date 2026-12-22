@@ -109,11 +109,11 @@ test('state reuses redacted profiles until a successful configuration change', a
   try {
     const initial = backend.state();
     await mkdir(join(directory, 'profiles'));
-    await writeFile(file, 'auth:\n  password: {source: literal, value: sample}\n');
+    await writeFile(file, 'auth:\n  password: {literal: sample}\n');
     await backend.request('reload-config', []);
     const { profiles } = backend.state();
     assert.notEqual(profiles, initial.profiles);
-    assert.deepEqual(profiles[0].spec.auth?.password, { source: 'literal' });
+    assert.deepEqual(profiles[0].spec.auth?.password, { literal: true });
     assert.equal(backend.state().profiles, profiles);
     await writeFile(file, 'version: [');
     await assert.rejects(backend.request('reload-config', []));

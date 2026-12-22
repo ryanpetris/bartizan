@@ -3,11 +3,11 @@ import { dirname, join } from 'node:path';
 import { stringify } from 'yaml';
 import { z } from 'zod';
 import { merge, requireVersion, loadSettings, settingsFile, profileFile, catalogProfile, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolveSpec, specSchema, tagsSchema, type Catalog, type Spec } from './config';
-import { settingsSchema } from './settings';
+import { settingsPatchSchema } from './settings';
 import { rejectedOptions, sshHost } from './ssh';
 import { writeAtomic, writeNew } from './files';
 import { settings } from '../profile-fields';
-import { defaultSettings, type Settings } from '../shared';
+import { defaultSettings, withSettings, type SettingsPatch } from '../shared';
 
 const fields = settings.map(([path]) => path);
 export const profileChangesSchema = z.strictObject({ token: z.string().uuid(), values: specSchema, reset: z.array(z.enum(fields)).max(fields.length), tags: tagsSchema.optional() });
@@ -97,9 +97,9 @@ export async function saveHostKey(catalog: Catalog, id: string, offered: Spec, p
   // A profile or its defaults can change while the trust dialog is open.
   const current = resolveSpec(catalog, undefined, locate(draft.profile!, catalog.root));
   if (sshHost(current.host!) !== offered.host || current.port !== offered.port ||
-      current.host_keys?.policy !== offered.host_keys?.policy || current.host_keys?.public_keys?.length)
+      current.host_keys?.on_unknown !== offered.host_keys?.on_unknown || current.host_keys?.pinned?.length)
     throw new Error('Host or trust settings changed. Reload configuration and reconnect.');
-  const values = { host_keys: { public_keys: [publicKey] } };
+  const values = { host_keys: { pinned: [publicKey] } };
   const prepared = await prepareProfile(catalog, draft, { values, reset: [] });
   saveProfile(draft, prepared);
   return prepared.catalog;
@@ -115,12 +115,12 @@ export function resolveDraft(catalog: Catalog, draft: Draft, changes: Changes): 
   return resolveSpec(catalog, undefined, draftSpec(draft, changes));
 }
 
-export async function saveSettings(catalog: Catalog, patch: Partial<Settings>): Promise<Catalog> {
+export async function saveSettings(catalog: Catalog, patch: SettingsPatch): Promise<Catalog> {
   requireVersion(catalog.root);
   const file = settingsFile(catalog.root);
   const target = lstatSync(file, { throwIfNoEntry: false }) ? realpathSync.native(file) : undefined;
   const current = target ? await loadSettings(catalog.root, console.error) ?? catalog.savedSettings : {};
-  const savedSettings = { ...current, ...settingsSchema.partial().parse(patch) };
+  const savedSettings = merge(current ?? {}, settingsPatchSchema.parse(patch));
   saveDocument(file, stringify(savedSettings), target);
-  return { ...catalog, savedSettings, settings: { ...defaultSettings, ...savedSettings } };
+  return { ...catalog, savedSettings, settings: withSettings(defaultSettings, savedSettings) };
 }

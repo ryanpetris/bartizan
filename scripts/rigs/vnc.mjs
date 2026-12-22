@@ -20,7 +20,7 @@ await withDirectory('vnc', async (directory, cleanup) => {
   const host = await startVncHost(directory, cleanup);
   assert.equal(await reachable('127.0.0.1', 5900), false, 'Remote loopback is not desktop loopback');
   assert.equal(await reachable('192.0.2.20', 5901), false, 'The non-loopback target is reachable only inside the SSH host');
-  const config = await writeConfig(directory, { fixture: sshProfile(host.sshd), other: sshProfile(host.sshd) }, { remoteSessionIntegration: false });
+  const config = await writeConfig(directory, { fixture: sshProfile(host.sshd), other: sshProfile(host.sshd) }, { remote_sessions: false });
   const app = await launch(directory, config);
   cleanup(app.close);
   const { page, api, state, waitState, application } = app;
@@ -183,7 +183,7 @@ await withDirectory('vnc', async (directory, cleanup) => {
   console.log('With macOS CapsLock events, leaving a desktop keeps its lock state.');
 
   for (const theme of ['rail', 'tabs', 'console']) {
-    await api('settings', { theme });
+    await api('settings', { ui: { theme } });
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await row(second).click();
     await expect(row(second)).toHaveAttribute('aria-current', 'page');
@@ -206,7 +206,7 @@ await withDirectory('vnc', async (directory, cleanup) => {
     const viewport = page.viewportSize() ?? await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
     assert.ok(size.x >= 0 && size.y >= 0 && size.x + size.width <= viewport.width + 1 && size.y + size.height <= viewport.height + 1, `${theme}: the desktop fits its view`);
   }
-  await api('settings', { theme: 'rail' });
+  await api('settings', { ui: { theme: 'rail' } });
 
   const toolbar = page.locator('.vnc-view:not([hidden]) .vnc-toolbar');
   const tool = name => toolbar.getByRole('button', { name, exact: true });
@@ -602,7 +602,7 @@ await withDirectory('vnc', async (directory, cleanup) => {
     await app.menu.choose(`Hold ${key}`);
   }
   for (const theme of ['rail', 'tabs', 'console']) {
-    await api('settings', { theme });
+    await api('settings', { ui: { theme } });
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     const { bar, controls, view } = await toolbar.evaluate(node => ({
       bar: node.getBoundingClientRect().toJSON(),
@@ -613,7 +613,7 @@ await withDirectory('vnc', async (directory, cleanup) => {
     for (const [name, box] of controls)
       assert.ok(box.left >= bar.left && box.right <= bar.right && box.top >= bar.top && box.bottom <= bar.bottom && box.right <= view.width && box.bottom <= view.height, `${theme}: ${name} is in the toolbar and the window: ${JSON.stringify({ box, bar })}`);
   }
-  await api('settings', { theme: 'rail' });
+  await api('settings', { ui: { theme: 'rail' } });
   for (const key of ['Ctrl', 'Alt', 'Super']) await tool(key).click();
   await expect(toolbar.locator('.vnc-held')).toHaveCount(0);
   await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 480));

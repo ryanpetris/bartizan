@@ -62,7 +62,7 @@ async function checkNavigation(page, api, app) {
   for (let i = 0; i < 8; i++) extras.push(await api('newTerminal', connection));
 
   for (const theme of ['rail', 'tabs', 'console']) {
-    await api('settings', { theme });
+    await api('settings', { ui: { theme } });
     await expect(page.locator(root)).toHaveAttribute('data-theme', theme);
     await first.click();
     await page.mouse.move(400, 230);
@@ -133,7 +133,7 @@ async function checkNavigation(page, api, app) {
 await withDirectory('navigation-electron', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = await writeConfig(directory, { rig: sshProfile(sshd) }, {}, { remote_sessions: false });
+  const config = await writeConfig(directory, { rig: sshProfile(sshd) }, { remote_sessions: false });
   const server = createServer((_request, response) => { response.setHeader('Content-Type', 'text/html'); response.end('<title>Fixture</title><input value="Example">'); });
   await new Promise(resolve => server.listen(0, sshd.host, resolve));
   cleanup(() => { server.closeAllConnections(); server.close(); });
@@ -228,7 +228,7 @@ await withDirectory('navigation-electron', async (directory, cleanup) => {
 await withDirectory('navigation-web', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = await writeConfig(directory, { rig: sshProfile(sshd) }, {}, { remote_sessions: false });
+  const config = await writeConfig(directory, { rig: sshProfile(sshd) }, { remote_sessions: false });
   const server = spawn(process.execPath, ['out/main/server.cjs', '--port', '0', '--config', config], { env: { ...process.env, BARTIZAN_DATA_DIR: join(directory, 'state') } });
   cleanup(() => server.kill());
   let log = '';

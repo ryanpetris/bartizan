@@ -268,7 +268,7 @@ function NothingOpen() {
 let tabNavigation = false;
 function updateFocusOutlines() {
   const root = document.documentElement;
-  if (store.state.settings.alwaysShowFocusOutlines) root.dataset.focusOutlines = 'always';
+  if (store.state.settings.ui.focus_outlines === 'always') root.dataset.focusOutlines = 'always';
   else if (tabNavigation) root.dataset.focusOutlines = 'tab';
   else delete root.dataset.focusOutlines;
 }
@@ -291,8 +291,8 @@ watchOverlays(watchNavigation);
 
 function App() {
   useStore();
-  useInsertionEffect(updateFocusOutlines, [store.state.settings.alwaysShowFocusOutlines]);
-  const { appearance, terminalAppearance, theme } = store.state.settings;
+  useInsertionEffect(updateFocusOutlines, [store.state.settings.ui.focus_outlines === 'always']);
+  const { ui: { color_mode: appearance, theme }, terminal: { color_mode: terminalAppearance } } = store.state.settings;
   const { Chrome } = activeTheme();
   // Apply both palettes before the views measure themselves.
   useInsertionEffect(() => {

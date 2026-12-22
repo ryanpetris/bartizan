@@ -24,7 +24,7 @@ ${master}
   const events = { diagnostics: '', failures: [] as { summary: string; diagnostic: string }[], closed: [] as (number | undefined)[], ready: false };
   try {
     const askpass = { register: () => ({}), unregister: () => {} } as unknown as Askpass;
-    const connection = new SshConnection({ host: 'example.invalid', host_keys: { policy: 'off' } }, 'c', undefined, askpass, join(directory, 'askpass.cjs'),
+    const connection = new SshConnection({ host: 'example.invalid', host_keys: { on_unknown: 'ignore' } }, 'c', undefined, askpass, join(directory, 'askpass.cjs'),
       () => { events.ready = true; }, (code, failure) => { events.closed.push(code); if (failure) events.failures.push(failure); }, text => { events.diagnostics += text; });
     await connection.start();
     await act(connection);

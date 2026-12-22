@@ -10,7 +10,7 @@ import { checkFontLoading } from './lib/font-loading.mjs';
 await withDirectory('fonts', async (directory, cleanup) => {
   const sshd = await startSshd(directory);
   cleanup(sshd.stop);
-  const config = await writeConfig(directory, { alpha: { ...sshProfile(sshd), label: 'Override', terminal: { font: '', font_size: 20 } }, beta: { ...sshProfile(sshd), label: 'Inherited' } });
+  const config = await writeConfig(directory, { alpha: { ...sshProfile(sshd), name: 'Override', terminal: { font: '', font_size: 20 } }, beta: { ...sshProfile(sshd), name: 'Inherited' } });
   const app = await launch(directory, config);
   cleanup(app.close);
   const { application, page, api, state, waitState, errors } = app;
@@ -68,7 +68,7 @@ await withDirectory('fonts', async (directory, cleanup) => {
   assert.match(await page.locator('body').evaluate(e => getComputedStyle(e).fontFamily), /Bartizan Inter/);
   console.log('Bundled fonts load offline; a terminal opens once its font has loaded without taking back focus that has moved on.');
 
-  await api('settings', { terminalFontSize: 18, interfaceFont: '' });
+  await api('settings', { ui: { font: '' }, terminal: { font_size: 18 } });
   await expect.poll(async () => (await size(inherited)).rows).toBeLessThan(bundled.rows);
   await expect.poll(() => page.locator('body').evaluate(e => getComputedStyle(e).fontFamily)).toMatch(/^system-ui/);
   await show(override);
@@ -98,7 +98,7 @@ await withDirectory('fonts', async (directory, cleanup) => {
   assert.equal(interfaceFaces.Inter, '"Bartizan Inter", system-ui, sans-serif');
   assert.equal(interfaceFaces['System Default'], 'system-ui, sans-serif');
   await chooseOption(font, { label: 'Inter' });
-  await waitState(s => s.settings.terminalFont === '' && s.settings.interfaceFont === 'Inter', 'saved fonts');
+  await waitState(s => s.settings.terminal.font === '' && s.settings.ui.font === 'Inter', 'saved fonts');
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await expect.poll(() => page.locator('body').evaluate(e => getComputedStyle(e).fontFamily)).toMatch(/Bartizan Inter/);
 
@@ -115,8 +115,8 @@ await withDirectory('fonts', async (directory, cleanup) => {
   await expect(form).toBeHidden();
   const saved = parse(await readFile(join(config, 'settings.yaml'), 'utf8'));
   assert.equal(parse(await readFile(join(config, 'profiles/alpha.yaml'), 'utf8')).terminal, undefined);
-  assert.equal(saved.terminalFont, '');
-  assert.equal(saved.interfaceFont, 'Inter');
+  assert.equal(saved.terminal.font, '');
+  assert.equal(saved.ui.font, 'Inter');
   assert.deepEqual(errors, []);
   console.log('System Default is distinct from inheriting the global font, and resetting profile font fields saves the profile without them.');
 });

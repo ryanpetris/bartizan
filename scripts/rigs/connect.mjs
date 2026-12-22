@@ -18,8 +18,8 @@ await withDirectory('connect', async (directory, cleanup) => {
   const configLines = `HostKey ${alternate}\n` + (scoped ? `ListenAddress ${scoped}\n` : '');
   const sshd = await startSshd(directory, { host: '::1', config: configLines });
   cleanup(sshd.stop);
-  const config = await writeConfig(directory, { loopback: { label: 'IPv6 profile', host: '[::1]' } }, {}, {
-    remote_sessions: false, port: sshd.port, auth: { method: 'key', identity_files: [sshd.identity] }, host_keys: { policy: 'accept-new' },
+  const config = await writeConfig(directory, { loopback: { name: 'IPv6 profile', host: '[::1]' } }, { remote_sessions: false }, {
+    port: sshd.port, auth: { method: 'key', key_files: [sshd.identity] }, host_keys: { on_unknown: 'accept-new' },
   });
   const profileFile = join(config, 'profiles/loopback.yaml'), defaults = join(config, 'defaults.yaml');
   const source = await readFile(profileFile, 'utf8'), shared = await readFile(defaults, 'utf8');
@@ -56,7 +56,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   await recordOutput();
 
   const connectWithPin = async publicKey => {
-    await writeFile(profileFile, stringify({ ...parse(source), host_keys: { policy: 'ask', public_keys: [publicKeyOf(publicKey)] } }));
+    await writeFile(profileFile, stringify({ ...parse(source), host_keys: { on_unknown: 'ask', pinned: [publicKeyOf(publicKey)] } }));
     await api('reloadConfig');
     return api('connect', { profileId: 'loopback' });
   };
@@ -104,7 +104,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   await homeView.getByRole('button', { name: 'Edit Host Keys' }).click();
   const editor = dialogs.locator('#connection-dialog');
   await expect(editor.locator('#connection-panel-host-keys')).toBeVisible();
-  const pins = editor.locator('[data-path="host_keys.public_keys"]');
+  const pins = editor.locator('[data-path="host_keys.pinned"]');
   await pins.getByRole('button', { name: `Remove ${publicKeyOf(`${sshd.identity}.pub`)}` }).click();
   await pins.getByRole('textbox').fill(publicKeyOf(sshd.hostKey));
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
@@ -344,7 +344,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   await verify('::1', undefined, undefined, { choose: true });
   console.log('The New Profile form and a host target connect to a bracketed IPv6 address.');
 
-  await writeFile(defaults, stringify({ ...parse(shared), username: userInfo().username }));
+  await writeFile(defaults, stringify({ ...parse(shared), user: userInfo().username }));
   await api('reloadConfig');
   await openConnect();
   await search.fill('[::1]');
@@ -473,7 +473,7 @@ await withDirectory('connect', async (directory, cleanup) => {
     assert.equal((await app.state()).connections.length, 0, invalid);
   }
   await leaveConnect();
-  assert.deepEqual(parse(await readFile(profileFile, 'utf8')).host_keys.public_keys, [publicKeyOf(sshd.hostKey)]);
+  assert.deepEqual(parse(await readFile(profileFile, 'utf8')).host_keys.pinned, [publicKeyOf(sshd.hostKey)]);
   assert.equal(await readFile(defaults, 'utf8'), shared);
   assert.deepEqual(errors, []);
   console.log('Invalid destinations that match no profile offer nothing to connect, and only the saved profile records its public key.');

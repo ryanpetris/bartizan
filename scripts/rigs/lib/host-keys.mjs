@@ -27,16 +27,16 @@ export async function testHostKeyPins(app, config, publicKey, wrong) {
     });
   });
   try {
-    for (const policy of ['ask', 'strict', 'accept-new', 'off']) {
+    for (const on_unknown of ['ask', 'reject', 'accept-new', 'ignore']) {
       await page.evaluate(() => { window.rigPinOutput = ''; window.rigPinPrompts = []; });
-      await pinned({ policy, public_keys: [wrong] }, { passphrase: { source: 'prompt' } });
+      await pinned({ on_unknown, pinned: [wrong] }, { passphrase: 'prompt' });
       const id = await api('connect', { profileId: 'pinned' });
       await wait(id, 'closed');
       assert.match(await page.evaluate(() => window.rigPinOutput), /Host key does not match any configured public key/);
       assert.equal(await page.evaluate(() => window.rigPinPrompts.length), 0);
       await api('removeConnection', id);
     }
-    await pinned({ policy: 'off', public_keys: [wrong, publicKey] });
+    await pinned({ on_unknown: 'ignore', pinned: [wrong, publicKey] });
     const id = await api('connect', { profileId: 'pinned' });
     await wait(id, 'connected');
     const terminal = await api('newTerminal', id);
@@ -47,13 +47,13 @@ export async function testHostKeyPins(app, config, publicKey, wrong) {
     assert.ok(preview.includes('UserKnownHostsFile=none'));
     await close(id);
     await writeFile(rig, original);
-    await writeFile(defaults, stringify({ host_keys: { public_keys: [publicKey] } }));
+    await writeFile(defaults, stringify({ host_keys: { pinned: [publicKey] } }));
     await api('reloadConfig');
     const edit = async () => (await openConnect(page)).locator('.profile-row[data-id="rig"] .profile-edit').click();
     const dialogs = await app.modal();
     await edit();
     await dialogs.locator('#connection-tab-host-keys').click();
-    const field = dialogs.locator('[data-path="host_keys.public_keys"]');
+    const field = dialogs.locator('[data-path="host_keys.pinned"]');
     const mode = field.getByRole('button', { name: 'Public Keys', exact: true });
     await expect(mode).toHaveAttribute('value', '');
     await expect(mode).toContainText(publicKey);
@@ -69,7 +69,7 @@ export async function testHostKeyPins(app, config, publicKey, wrong) {
     await expect(dialogs.locator('#connection-dialog')).not.toBeVisible();
     const custom = await api('connect', { profileId: 'rig' });
     await wait(custom, 'connected');
-    assert.deepEqual((await state()).profiles.find(p => p.id === 'rig').spec.host_keys.public_keys, [publicKey]);
+    assert.deepEqual((await state()).profiles.find(p => p.id === 'rig').spec.host_keys.pinned, [publicKey]);
     await close(custom);
     await edit();
     await dialogs.locator('#connection-tab-host-keys').click();
@@ -79,10 +79,10 @@ export async function testHostKeyPins(app, config, publicKey, wrong) {
     await chooseOption(mode, 'none');
     await dialogs.locator('#connection-dialog').getByRole('button', { name: 'Save', exact: true }).click();
     await expect(dialogs.locator('#connection-dialog')).not.toBeVisible();
-    assert.deepEqual((await state()).profiles.find(p => p.id === 'rig').spec.host_keys.public_keys, []);
+    assert.deepEqual((await state()).profiles.find(p => p.id === 'rig').spec.host_keys.pinned, []);
     const cleared = await api('connect', { profileId: 'rig' });
     await wait(cleared, 'connected');
-    assert.deepEqual((await state()).profiles.find(p => p.id === 'rig').spec.host_keys.public_keys, [publicKey]);
+    assert.deepEqual((await state()).profiles.find(p => p.id === 'rig').spec.host_keys.pinned, [publicKey]);
     await close(cleared);
     console.log('Host key pins reject mismatches before authentication under every policy, accept matching keys in multiplexed terminals, and support inheritance, validation, and clearing.');
   } finally {

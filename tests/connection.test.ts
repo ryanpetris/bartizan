@@ -10,8 +10,8 @@ import { Configuration } from '../src/core/configuration';
 import { defaultSettings } from '../src/shared';
 
 function catalog() {
-  return { root: '', defaults: { host: 'example.invalid' }, settings: { ...defaultSettings, remoteSessionIntegration: false },
-    profiles: [{ id: 'inherit', tags: [], spec: {} }, { id: 'override', tags: [], spec: { remote_sessions: false, terminal: { font_size: 18 } } }] };
+  return { root: '', defaults: {}, settings: { ...defaultSettings, remote_sessions: false },
+    profiles: [{ id: 'inherit', tags: [], spec: { host: 'example.invalid' } }, { id: 'override', tags: [], spec: { host: 'example.invalid', remote_sessions: false, terminal: { font_size: 18 } } }] };
 }
 
 test('configuration broadcasts resolve overrides per connection and unsubscribe on disposal', async () => {
@@ -23,16 +23,16 @@ test('configuration broadcasts resolve overrides per connection and unsubscribe 
   inherited.info.status = overridden.info.status = 'connected';
   inherited.helper = { setNeeded: () => {}, reconfigure: () => commands.push(Boolean(inherited.info.remoteSessions)), stop: () => { stopped++; } } as unknown as RemoteHelper;
   try {
-    config.publish({ ...catalog(), settings: { ...defaultSettings, remoteSessionIntegration: true, terminalFontSize: 22 } });
+    config.publish({ ...catalog(), settings: { ...defaultSettings, remote_sessions: true, terminal: { ...defaultSettings.terminal, font_size: 22 } } });
     assert.ok(inherited.info.remoteSessions);
     assert.equal(overridden.info.remoteSessions, undefined);
     assert.equal(overridden.helper, undefined);
     assert.deepEqual(commands, [true]);
     assert.equal(inherited.info.terminal.font_size, 22);
     assert.equal(overridden.info.terminal.font_size, 18);
-    config.publish({ ...config.catalog, settings: { ...config.catalog.settings, appearance: 'light' } });
+    config.publish({ ...config.catalog, settings: { ...config.catalog.settings, ui: { ...config.catalog.settings.ui, color_mode: 'light' } } });
     assert.deepEqual(commands, [true]);
-    config.publish({ ...config.catalog, settings: { ...config.catalog.settings, remoteSessionIntegration: false } });
+    config.publish({ ...config.catalog, settings: { ...config.catalog.settings, remote_sessions: false } });
     assert.equal(inherited.info.remoteSessions, undefined);
     assert.deepEqual(commands, [true, false]);
     assert.equal(stopped, 0);
@@ -46,7 +46,7 @@ test('configuration broadcasts resolve overrides per connection and unsubscribe 
     config.publish({ ...config.catalog, profiles: [{ id: 'inherit', tags: [], spec: { terminal: { font_size: 30 } } }] });
     assert.equal(inherited.info.terminal.font_size, 24);
     assert.equal(overridden.info.terminal.font_size, 22);
-    assert.equal(overridden.spec.remote_sessions, undefined);
+    assert.equal(overridden.spec.remote_sessions, false);
     await overridden.disconnect();
     await assert.rejects(overridden.connect(), /Unknown profile/);
   } finally { await inherited.dispose(); await overridden.dispose(); }
@@ -67,9 +67,9 @@ test('a connection retains its controller and terminal ownership across transpor
     assert.equal(sessions.get(id), controller);
     assert.equal(controller.terminals.get(terminal.info.id), terminal);
     assert.equal(terminal.info.status, 'closed');
-    config.publish({ ...config.catalog, defaults: {} });
+    config.publish({ ...config.catalog, profiles: [{ id: 'inherit', tags: [], spec: {} }] });
     await assert.rejects(controller.connect(false), /Host is required/);
-    config.publish({ ...config.catalog, defaults: { ...catalog().defaults, port: 2222 } });
+    config.publish({ ...catalog(), defaults: { port: 2222 } });
     await Promise.all([controller.connect(false), controller.connect(false)]);
     assert.equal(attempts[1].spec.port, 2222);
     assert.equal(attempts.length, 2);
@@ -84,20 +84,20 @@ test('a connection retains its controller and terminal ownership across transpor
 });
 
 test('a destination has one connection entry, compared by its effective host, username and port', async t => {
-  const config = new Configuration({ ...catalog(), defaults: { host: 'example.invalid', port: 2222, username: 'admin' } });
+  const config = new Configuration({ ...catalog(), defaults: { port: 2222, user: 'admin' } });
   t.mock.method(SshConnection.prototype, 'start', async () => {});
   t.mock.method(SshConnection.prototype, 'stop', async function (this: SshConnection) { (this as unknown as { finish(): void }).finish(); });
   const sessions = new Sessions({} as Askpass, '', () => {}, () => {}, () => {}, config);
   const options = { initialTerminal: false, destination: true };
   try {
     const id = await sessions.create({ host: '[::1]' }, undefined, options);
-    config.publish({ ...config.catalog, settings: { ...config.catalog.settings, appearance: 'light' } });
+    config.publish({ ...config.catalog, settings: { ...config.catalog.settings, ui: { ...config.catalog.settings.ui, color_mode: 'light' } } });
     assert.equal(sessions.get(id).spec.host, '::1');
-    for (const target of [{ host: '0:0:0:0:0:0:0:1' }, { host: '::1', username: 'admin', port: 2222 }]) assert.equal(await sessions.create(target, undefined, options), id);
-    const others = [{ host: '::1', port: 22 }, { host: '::1', username: 'root' }];
+    for (const target of [{ host: '0:0:0:0:0:0:0:1' }, { host: '::1', user: 'admin', port: 2222 }]) assert.equal(await sessions.create(target, undefined, options), id);
+    const others = [{ host: '::1', port: 22 }, { host: '::1', user: 'root' }];
     for (const target of others) assert.notEqual(await sessions.create(target, undefined, options), id);
     assert.equal(await sessions.create({ host: 'Example.Invalid' }, undefined, options), await sessions.create({ host: 'example.invalid' }, undefined, options));
-    assert.notEqual(await sessions.create({}, 'inherit', { initialTerminal: false }), await sessions.create({ host: 'example.invalid', username: 'admin', port: 2222 }, undefined, options));
+    assert.notEqual(await sessions.create({}, 'inherit', { initialTerminal: false }), await sessions.create({ host: 'example.invalid', user: 'admin', port: 2222 }, undefined, options));
     await sessions.get(id).disconnect();
     assert.equal(await sessions.create({ host: '::1' }, undefined, options), id);
     assert.equal(sessions.get(id).info.status, 'connecting');

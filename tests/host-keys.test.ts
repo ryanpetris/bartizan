@@ -40,7 +40,7 @@ test('the helper supplies configured keys for ordering and accepts only matching
 test('OpenSSH validates plain public keys independently of comments', async t => {
   const root = mkdtempSync(join(tmpdir(), 'bartizan-public-keys-'));
   t.after(() => rmSync(root, { recursive: true }));
-  const valid = async (key: string) => (await specSchema.safeParseAsync({ host_keys: { public_keys: [key] } })).success;
+  const valid = async (key: string) => (await specSchema.safeParseAsync({ host_keys: { pinned: [key] } })).success;
   for (const algorithm of await plainKeyTypes()) {
     if (algorithm.startsWith('sk-')) continue; // Requires a hardware authenticator.
     const file = join(root, algorithm);
@@ -57,16 +57,16 @@ test('OpenSSH validates plain public keys independently of comments', async t =>
   assert.equal(await valid(readFileSync(join(root, 'ssh-ed25519-cert.pub'), 'utf8').trim()), false);
 });
 
-test('pins merge from defaults and override every permissive host trust policy', async () => {
+test('pins merge from defaults and override every host key policy', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-pins-'));
   try {
     const key = createKey(join(directory, 'host'));
-    writeProfiles(directory, { example: 'host: example.invalid' }, `host_keys:\n  public_keys: ["${key}"]`);
+    writeProfiles(directory, { example: 'host: example.invalid' }, `host_keys:\n  pinned: ["${key}"]`);
     const catalog = await loadCatalog(directory);
-    assert.deepEqual(resolveSpec(catalog, 'example', {}).host_keys?.public_keys, [key]);
-    assert.deepEqual(resolveSpec(catalog, 'example', { host_keys: { public_keys: [] } }).host_keys?.public_keys, []);
-    for (const policy of ['ask', 'strict', 'accept-new', 'off'] as const) {
-      const args = sshArgs({ host: 'example.invalid', host_keys: { policy, public_keys: [key] } }, undefined, '/tmp/a space%/helper');
+    assert.deepEqual(resolveSpec(catalog, 'example', {}).host_keys?.pinned, [key]);
+    assert.deepEqual(resolveSpec(catalog, 'example', { host_keys: { pinned: [] } }).host_keys?.pinned, []);
+    for (const on_unknown of ['ask', 'reject', 'accept-new', 'ignore'] as const) {
+      const args = sshArgs({ host: 'example.invalid', host_keys: { on_unknown, pinned: [key] } }, undefined, '/tmp/a space%/helper');
       const effective = execFileSync('ssh', ['-G', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
       assert.match(effective, /^stricthostkeychecking true$/m);
       assert.match(effective, /^userknownhostsfile none$/m);
@@ -75,7 +75,7 @@ test('pins merge from defaults and override every permissive host trust policy',
       assert.doesNotMatch(effective, /^hostkeyalgorithms .*?-cert/m);
       assert.match(effective, /^knownhostscommand .*helper.*%I %t %K$/m);
     }
-    assert.equal(sshArgs({ host: 'example.invalid', host_keys: { public_keys: [] } }).some(arg => arg.startsWith('KnownHostsCommand=')), true);
+    assert.equal(sshArgs({ host: 'example.invalid', host_keys: { pinned: [] } }).some(arg => arg.startsWith('KnownHostsCommand=')), true);
   } finally { rmSync(directory, { recursive: true }); }
 });
 
@@ -96,13 +96,13 @@ test('learning a public key updates only the selected profile and preserves inhe
   t.after(() => rmSync(root, { recursive: true }));
   const source = '# Profile\nhost: example.invalid\n';
   const key = createKey(join(root, 'host'));
-  writeProfiles(root, { first: source, second: source }, 'host_keys:\n  policy: "accept-new"');
+  writeProfiles(root, { first: source, second: source }, 'host_keys:\n  on_unknown: "accept-new"');
   const catalog = await loadCatalog(root);
   const spec = resolveSpec(catalog, 'first', {});
   const updated = await saveHostKey(catalog, 'first', spec, key);
   assert.deepEqual(updated, await loadCatalog(root));
-  assert.deepEqual(resolveSpec(updated, 'first', {}).host_keys, { policy: 'accept-new', public_keys: [key] });
-  assert.deepEqual(resolveSpec(updated, 'second', {}).host_keys, { policy: 'accept-new' });
+  assert.deepEqual(resolveSpec(updated, 'first', {}).host_keys, { on_unknown: 'accept-new', pinned: [key] });
+  assert.deepEqual(resolveSpec(updated, 'second', {}).host_keys, { on_unknown: 'accept-new' });
   assert.equal(readFileSync(join(root, 'profiles/second.yaml'), 'utf8'), source);
 });
 
@@ -110,21 +110,22 @@ test('pending trust cannot replace a new pin or follow a changed destination or 
   const root = mkdtempSync(join(tmpdir(), 'bartizan-pin-'));
   t.after(() => rmSync(root, { recursive: true }));
   const key = createKey(join(root, 'host'));
-  writeProfiles(root, { example: '' }, 'host: example.invalid');
+  const host = 'host: example.invalid\n';
+  writeProfiles(root, { example: host });
   const catalog = await loadCatalog(root);
   const spec = resolveSpec(catalog, 'example', {});
   const file = join(root, 'profiles/example.yaml');
-  for (const contents of ['port: 2222', 'host: other.invalid', 'host_keys:\n  policy: "strict"', `host_keys:\n  public_keys: ["${key}"]`]) {
+  for (const contents of [host + 'port: 2222', 'host: other.invalid', host + 'host_keys:\n  on_unknown: "reject"', host + `host_keys:\n  pinned: ["${key}"]`]) {
     writeFileSync(file, contents);
     await assert.rejects(saveHostKey(catalog, 'example', spec, key), /changed/);
     assert.equal(readFileSync(file, 'utf8'), contents);
   }
-  writeFileSync(file, '');
-  writeFileSync(join(root, 'defaults.yaml'), 'host: other.invalid');
+  writeFileSync(file, host);
+  writeFileSync(join(root, 'defaults.yaml'), 'port: 2222');
   await assert.rejects(saveHostKey(await loadCatalog(root), 'example', spec, key), /changed/);
   writeFileSync(join(root, 'defaults.yaml'), 'invalid: [');
   const saved = await saveHostKey(catalog, 'example', spec, key);
-  assert.deepEqual(resolveSpec(saved, 'example', {}).host_keys?.public_keys, [key]);
+  assert.deepEqual(resolveSpec(saved, 'example', {}).host_keys?.pinned, [key]);
 });
 
 test('more than 64 public keys validate once per key material across loads, previews, and SSH args', () => {
@@ -150,12 +151,12 @@ const keys = ${JSON.stringify(keys)};
 const config = ${JSON.stringify(directory)};
 const count = () => readFileSync(${JSON.stringify(count)}, 'utf8').length;
 const exercise = async () => {
-  writeFileSync(config + '/defaults.yaml', stringify({ host_keys: { public_keys: [...keys.slice(0, 65), keys[0] + ' duplicate'] } }));
+  writeFileSync(config + '/defaults.yaml', stringify({ host_keys: { pinned: [...keys.slice(0, 65), keys[0] + ' duplicate'] } }));
   const catalog = await loadCatalog(config);
   for (let i = 0; i < 3; i++) {
     const spec = resolveSpec(catalog, 'example', {});
     sshArgs(spec);
-    await specSchema.parseAsync({ host_keys: { public_keys: keys.slice(0, 65) } });
+    await specSchema.parseAsync({ host_keys: { pinned: keys.slice(0, 65) } });
   }
 };
 let yielded = false;
@@ -171,8 +172,8 @@ assert.equal(count(), 66);
 keys[0] = keys[0].split(' ').slice(0, 2).join(' ') + ' edited comment';
 await exercise();
 assert.equal(count(), 66);
-assert.equal((await specSchema.safeParseAsync({ host_keys: { public_keys: ['ssh-ed25519 AAAA'] } })).success, false);
-assert.equal((await specSchema.safeParseAsync({ host_keys: { public_keys: ['ssh-ed25519 AAAA'] } })).success, false);
+assert.equal((await specSchema.safeParseAsync({ host_keys: { pinned: ['ssh-ed25519 AAAA'] } })).success, false);
+assert.equal((await specSchema.safeParseAsync({ host_keys: { pinned: ['ssh-ed25519 AAAA'] } })).success, false);
 assert.equal(count(), 68);`;
     const real = execFileSync('sh', ['-c', 'command -v ssh-keygen'], { encoding: 'utf8' }).trim();
     const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {

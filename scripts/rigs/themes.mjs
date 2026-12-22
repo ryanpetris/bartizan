@@ -21,7 +21,7 @@ await withDirectory('themes', async (directory, cleanup) => {
   cleanup(() => { http.closeAllConnections(); http.close(); });
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = await writeConfig(directory, { rig: { ...sshProfile(sshd), label: 'Fixture' } });
+  const config = await writeConfig(directory, { rig: { ...sshProfile(sshd), name: 'Fixture' } });
   // The native window controls take their strip only under a window manager.
   const wm = spawn('openbox', ['--sm-disable'], { stdio: 'ignore' });
   cleanup(() => wm.kill());
@@ -187,7 +187,7 @@ await withDirectory('themes', async (directory, cleanup) => {
     } else await dialog.getByRole('radio', { name: theme.name, exact: true }).click();
     await expect(dialog.getByRole('radio', { name: theme.name, exact: true })).toHaveAttribute('aria-checked', 'true');
     await page.waitForFunction(id => document.documentElement.dataset.theme === id, id);
-    await expect.poll(async () => parse(await readFile(join(config, 'settings.yaml'), 'utf8')).theme ?? 'rail').toBe(id);
+    await expect.poll(async () => parse(await readFile(join(config, 'settings.yaml'), 'utf8')).ui?.theme ?? 'rail').toBe(id);
     const headerMask = page.locator('.modal-probe');
     const tint = await dialog.evaluate(node => getComputedStyle(node, '::backdrop').backgroundColor);
     assert.notEqual(tint, 'rgba(0, 0, 0, 0)');
@@ -369,7 +369,7 @@ await withDirectory('themes', async (directory, cleanup) => {
     const screen = await box(page.locator('.terminal-surface:not([hidden]) .xterm-screen'));
     const tipLooks = {};
     for (const mode of ['light', 'dark']) {
-      await api('settings', { appearance: mode });
+      await api('settings', { ui: { color_mode: mode } });
       await page.waitForFunction(mode => document.documentElement.dataset.appearance === mode, mode);
       await settingsControl.hover();
       await expect(tip.locator('.tooltip-text')).toHaveText('Settings');

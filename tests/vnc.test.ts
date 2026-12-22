@@ -16,7 +16,7 @@ import { createBackend } from '../src/backend/app';
 import { vncLimits, type Event } from '../src/shared';
 import type { Askpass } from '../src/main/askpass';
 
-const transport = { socket: '<control socket>', spec: { host: 'ssh.example.invalid', username: 'account', port: 2222 }, connected: true } as SshConnection;
+const transport = { socket: '<control socket>', spec: { host: 'ssh.example.invalid', user: 'account', port: 2222 }, connected: true } as SshConnection;
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 
 function pipes(t: TestContext) {

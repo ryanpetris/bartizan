@@ -26,7 +26,7 @@ await withDirectory('capture', async (directory, cleanup) => {
   const url = `http://127.0.0.1:${server.address().port}`;
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = await writeConfig(directory, { rig: sshProfile(sshd) }, { remoteSessionIntegration: false });
+  const config = await writeConfig(directory, { rig: sshProfile(sshd) }, { remote_sessions: false });
   const wm = spawn('openbox', ['--sm-disable'], { stdio: 'ignore' });
   cleanup(() => wm.kill());
   await waitFor(() => execFileSync('xprop', ['-root', '_NET_SUPPORTING_WM_CHECK'], { encoding: 'utf8' }).includes('window id #'));
@@ -73,7 +73,7 @@ await withDirectory('capture', async (directory, cleanup) => {
     return rect.x === 0 && rect.y === 0 && Math.abs(rect.width - innerWidth) < 1 && Math.abs(rect.height - innerHeight) < 1;
   });
   for (const theme of ['rail', 'console', 'tabs']) {
-    await api('settings', { theme });
+    await api('settings', { ui: { theme } });
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     const button = page.getByRole('button', { name: 'Toggle Fullscreen' });
     const position = await button.boundingBox();
@@ -130,7 +130,7 @@ await withDirectory('capture', async (directory, cleanup) => {
     await expect(page.locator('html')).toHaveAttribute('data-fullscreen', '');
     await page.locator('.nav-item[data-kind="tab"]').click();
   }
-  await api('settings', { theme: 'rail' });
+  await api('settings', { ui: { theme: 'rail' } });
   console.log('Every theme places fullscreen at the top right, fills the window with browser or terminal content, and restores normal chrome on exit.');
   await page.getByRole('button', { name: 'Toggle Fullscreen' }).click();
   execFileSync('xdotool', ['key', 'ctrl+l']);

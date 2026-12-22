@@ -10,14 +10,14 @@ const quoteArgument = (value: string) => '"' + value.replaceAll('\\', '\\\\').re
 const quoteOption = (value: string) => quoteArgument(value.replaceAll('%', '%%'));
 
 export function usesHostKeyHelper({ host_keys: keys }: Spec) {
-  return Boolean(keys?.public_keys?.length) || (keys?.policy !== 'strict' && keys?.policy !== 'off');
+  return Boolean(keys?.pinned?.length) || (keys?.on_unknown !== 'reject' && keys?.on_unknown !== 'ignore');
 }
 
 export function sshArgs(spec: Spec, socksPort?: number | '<allocated port>', hostKeyHelper = '<host-key helper>'): string[] {
   const args = ['-F', 'none'];
   const option = (key: string, value: string | number | boolean) => args.push('-o', `${key}=${typeof value === 'boolean' ? (value ? 'yes' : 'no') : value}`);
   const verify = usesHostKeyHelper(spec);
-  const unchecked = !verify && spec.host_keys?.policy === 'off';
+  const unchecked = !verify && spec.host_keys?.on_unknown === 'ignore';
   option('UserKnownHostsFile', unchecked ? '/dev/null' : 'none');
   option('GlobalKnownHostsFile', 'none'); option('UpdateHostKeys', false); option('CheckHostIP', false);
   option('StrictHostKeyChecking', !unchecked);
@@ -35,23 +35,24 @@ export function sshArgs(spec: Spec, socksPort?: number | '<allocated port>', hos
   option('KbdInteractiveAuthentication', ['auto', 'keyboard-interactive'].includes(method));
   option('GSSAPIAuthentication', false); option('HostbasedAuthentication', false);
   // A configured password is tried before keyboard-interactive prompts.
-  const preferred = auth.password && auth.password.source !== 'prompt' ? ['publickey', 'password', 'keyboard-interactive'] : ['publickey', 'keyboard-interactive', 'password'];
+  const preferred = auth.password && auth.password !== 'prompt' ? ['publickey', 'password', 'keyboard-interactive'] : ['publickey', 'keyboard-interactive', 'password'];
   option('PreferredAuthentications', method === 'auto' ? preferred.join(',') : method === 'agent' || method === 'key' ? 'publickey' : method);
+  const agent = typeof auth.agent === 'string' ? auth.agent : auth.agent === false ? 'none' : 'SSH_AUTH_SOCK';
   if (method === 'agent') {
     option('IdentityFile', 'none'); option('IdentitiesOnly', false);
-    option('IdentityAgent', quoteOption(auth.agent ?? 'SSH_AUTH_SOCK'));
+    option('IdentityAgent', quoteOption(agent));
   } else {
-    option('IdentitiesOnly', Boolean(auth.identity_files?.length));
-    option('IdentityAgent', method === 'auto' ? quoteOption(auth.agent ?? 'SSH_AUTH_SOCK') : 'none');
-    if (method !== 'auto' || auth.identity_files?.length) option('IdentityFile', 'none');
-    if (auth.identity_files?.length) for (const file of auth.identity_files) option('IdentityFile', quoteOption(file));
+    option('IdentitiesOnly', Boolean(auth.key_files?.length));
+    option('IdentityAgent', method === 'auto' ? quoteOption(agent) : 'none');
+    if (method !== 'auto' || auth.key_files?.length) option('IdentityFile', 'none');
+    if (auth.key_files?.length) for (const file of auth.key_files) option('IdentityFile', quoteOption(file));
   }
   for (const [key, value] of Object.entries(spec.ssh ?? {})) {
-    if (value !== undefined && value !== '') option(key, value);
+    if (value != null && value !== '') option(key, value);
   }
   if (socksPort !== undefined) { args.push('-D', `127.0.0.1:${socksPort}`); option('ExitOnForwardFailure', true); }
   args.push('-p', String(spec.port ?? 22));
-  if (spec.username) args.push('-l', spec.username);
+  if (spec.user) args.push('-l', spec.user);
   args.push('--', sshHost(spec.host!));
   return args;
 }
@@ -64,7 +65,7 @@ const optionChecks = new Map<string, boolean>();
 /** Ask the installed client once for a valid group, isolating individual errors only on failure. */
 export async function rejectedOptions(options: Options) {
   const keys = (Object.keys(options) as (keyof Options)[]).filter(key =>
-    key !== 'AddressFamily' && typeof options[key] !== 'boolean' && options[key] !== '');
+    options[key] != null && key !== 'AddressFamily' && typeof options[key] !== 'boolean' && options[key] !== '');
   const rejects = async (group: typeof keys) => {
     const args = group.flatMap(key => ['-o', key + '=' + options[key]]);
     const id = JSON.stringify(args);

@@ -11,15 +11,15 @@ await withDirectory('profiles', async (directory, cleanup) => {
   cleanup(sshd.stop);
   const config = await writeConfig(directory, {
     alpha: {
-      label: 'Alpha', host: 'bücher.example.invalid', username: '', tags: [' database '],
-      auth: { method: 'auto', agent: ' /tmp/agent socket ', password: { source: 'literal', value: 'saved-secret' }, passphrase: { source: 'file', path: 'keys/passphrase ' } },
+      name: 'Alpha', host: 'bücher.example.invalid', user: '', tags: [' database '],
+      auth: { method: 'auto', agent: ' /tmp/agent socket ', password: { literal: 'saved-secret' }, passphrase: { file: 'keys/passphrase ' } },
       ssh: { Ciphers: 'aes256-ctr' },
     },
-    beta: { label: 'Beta', host: '127.0.0.1', tags: ['web'] },
-    incomplete: { label: 'Template', username: 'template-user' },
+    beta: { name: 'Beta', host: '127.0.0.1', tags: ['web'] },
+    incomplete: { name: 'Template', user: 'template-user' },
     ...Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`item-${i}`, { host: `node-${i}.example.invalid` }])),
   }, {}, {
-    port: sshd.port, auth: { method: 'key', identity_files: [sshd.identity] }, host_keys: { public_keys: [publicKeyOf(sshd.hostKey)] },
+    port: sshd.port, auth: { method: 'key', key_files: [sshd.identity] }, host_keys: { pinned: [publicKeyOf(sshd.hostKey)] },
     ssh: { HostKeyAlgorithms: '+ssh-rsa', ServerAliveInterval: 10 },
   });
   const folder = join(config, 'profiles');
@@ -240,8 +240,13 @@ await withDirectory('profiles', async (directory, cleanup) => {
   await expect(form.locator('#field-profile-id')).toHaveCount(0);
   await expect(button('Save')).toBeVisible();
   for (const name of ['Save and Connect', 'Connect']) await expect(button(name)).toHaveCount(0);
-  await expect(form.locator('[name="label"]')).toHaveValue('Alpha');
-  await expect(form.locator('[name="username"]')).toHaveValue('');
+  await expect(form.locator('[name="name"]')).toHaveValue('Alpha');
+  await expect(form.locator('[name="user"]')).toHaveValue('');
+  await expect(form.locator('[name="port"]')).toHaveAttribute('placeholder', String(sshd.port));
+  await button('Use Built-in Port').click();
+  await expect(button('Use Built-in Port')).toBeDisabled();
+  await expect(form.locator('[name="port"]')).toHaveAttribute('placeholder', 'Built-in (22)');
+  await reset('Port', 'port');
   await expect(form.locator('[name="port"]')).toHaveAttribute('placeholder', String(sshd.port));
   // Ports and SSH timings have no buttons that step them.
   await expect(form.locator(':is([data-path="port"], [data-path^="ssh."]) .number-step')).toHaveCount(0);
@@ -271,14 +276,14 @@ await withDirectory('profiles', async (directory, cleanup) => {
   await expect(form.locator('[name="ssh.HostKeyAlgorithms"]')).toHaveAttribute('placeholder', '+ssh-rsa');
   await expect(form.locator('[name="ssh.MACs"]')).toHaveAttribute('placeholder', 'OpenSSH Default');
   await section('Connection');
-  await form.locator('[name="label"]').fill('Alpha edited');
-  await reset('Username', 'username');
+  await form.locator('[name="name"]').fill('Alpha edited');
+  await reset('Username', 'user');
   await form.locator('[name="port"]').fill('2222');
   await form.locator('[name="port"]').press('Enter');
   await expect(form).toBeHidden();
   assert.deepEqual(await readProfile('alpha'), {
-    label: 'Alpha edited', host: 'bücher.example.invalid', tags: ['database'], port: 2222,
-    auth: { method: 'auto', agent: ' /tmp/agent socket ', password: { source: 'literal', value: 'saved-secret' }, passphrase: { source: 'file', path: 'keys/passphrase ' } },
+    name: 'Alpha edited', host: 'bücher.example.invalid', tags: ['database'], port: 2222,
+    auth: { method: 'auto', agent: ' /tmp/agent socket ', password: { literal: 'saved-secret' }, passphrase: { file: 'keys/passphrase ' } },
     ssh: { Ciphers: 'aes256-ctr' },
   });
   console.log('Editing shows profile overrides and inherited placeholders. Enter saves the profile.');
@@ -327,7 +332,7 @@ await withDirectory('profiles', async (directory, cleanup) => {
   await button('Save').click();
   await expect(form).toBeHidden();
   const alpha = await readProfile('alpha');
-  assert.deepEqual([alpha.auth.password.value, alpha.ssh, alpha.tags], ['replaced-secret', undefined, ['database', 'ops', 'qa', 'edge']]);
+  assert.deepEqual([alpha.auth.password.literal, alpha.ssh, alpha.tags], ['replaced-secret', undefined, ['database', 'ops', 'qa', 'edge']]);
   const draft = await api('profileDraft', 'alpha');
   assert.doesNotMatch(JSON.stringify(draft), /replaced-secret/);
   await assert.rejects(api('profileSave', { token: draft.token, values: {}, reset: [], connect: true }), /Save the profile before connecting/);
@@ -339,12 +344,12 @@ await withDirectory('profiles', async (directory, cleanup) => {
   await form.locator('#field-tags').fill('live');
   await form.locator('#field-tags').press('Enter');
   await expect(notice).toBeHidden();
-  await form.locator('[name="label"]').fill('Beta live');
+  await form.locator('[name="name"]').fill('Beta live');
   await expect(notice).toHaveText('Changes will apply when you reconnect.');
   await section('Authentication');
   await expect(notice).toBeVisible();
   await section('Connection');
-  await form.locator('[name="label"]').fill('Beta');
+  await form.locator('[name="name"]').fill('Beta');
   await expect(notice).toBeHidden();
   await form.locator('[name="port"]').fill('70000');
   await button('Save').click();
@@ -356,17 +361,17 @@ await withDirectory('profiles', async (directory, cleanup) => {
   await waitState(s => s.connections.find(c => c.id === beta).status === 'connected', 'beta reconnected');
   await expect(notice).toBeVisible();
   await reset('Port', 'port');
-  await form.locator('[name="label"]').fill('Beta live');
-  await form.locator('[name="label"]').press('Enter');
+  await form.locator('[name="name"]').fill('Beta live');
+  await form.locator('[name="name"]').press('Enter');
   await expect(form).toBeHidden();
-  assert.deepEqual(await readProfile('beta'), { label: 'Beta live', host: '127.0.0.1', tags: ['web', 'live'] });
+  assert.deepEqual(await readProfile('beta'), { name: 'Beta live', host: '127.0.0.1', tags: ['web', 'live'] });
   assert.deepEqual((await state()).connections.map(c => [c.id, c.label, c.status]), [[beta, 'Beta live', 'connected']]);
   console.log('A connected profile shows the reconnect notice for unsaved or invalid changes other than tags, and saving leaves its connection running.');
 
   await edit('alpha');
   const changed = `${await readFile(file('alpha'), 'utf8')}\n`;
   await writeFile(file('alpha'), changed);
-  await form.locator('[name="label"]').fill('Conflict');
+  await form.locator('[name="name"]').fill('Conflict');
   await button('Save').click();
   await expect(form.locator('.form-error')).toContainText('Configuration changed on disk; reopen the profile');
   assert.equal(await readFile(file('alpha'), 'utf8'), changed);
@@ -378,7 +383,7 @@ await withDirectory('profiles', async (directory, cleanup) => {
   await expect(button('Save and Connect')).toBeVisible();
   // Host comes first and the profile ID last.
   const fields = await form.locator('#connection-panel-connection').evaluate(panel => [...panel.querySelectorAll('.field-label')].map(label => label.firstChild.textContent));
-  assert.deepEqual(fields, ['Host', 'Label', 'Username', 'Port', 'Tags', 'Profile ID']);
+  assert.deepEqual(fields, ['Host', 'Name', 'Username', 'Port', 'Tags', 'Profile ID']);
   // Host is marked required without the marker in its name.
   await expect(form.getByRole('textbox', { name: 'Host', exact: true })).toBeFocused();
   await expect(form.locator('[name="host"]')).toHaveAttribute('aria-required', 'true');
@@ -393,21 +398,23 @@ await withDirectory('profiles', async (directory, cleanup) => {
   await form.locator('[name="host"]').press('Tab');
   await expect(fieldError('host')).toHaveText('Host is required');
   // Focus that moves to a field's own Reset button stays in the field.
-  await form.locator('[name="username"]').fill('-invalid');
-  await form.locator('[name="username"]').press('Tab');
+  await form.locator('[name="user"]').fill('-invalid');
+  await form.locator('[name="user"]').press('Tab');
+  await expect(button('Use Built-in Username')).toBeFocused();
+  await button('Use Built-in Username').press('Tab');
   await expect(button('Reset Username')).toBeFocused();
-  await expect(fieldError('username')).toBeHidden();
+  await expect(fieldError('user')).toBeHidden();
   await button('Reset Username').press('Tab');
-  await expect(fieldError('username')).toHaveText('Invalid username');
+  await expect(fieldError('user')).toHaveText('Invalid username');
   await form.locator('[name="port"]').fill('0');
   await form.locator('[name="port"]').blur();
   await expect(fieldError('port')).toHaveText('Enter a whole number from 1 to 65535');
   await form.locator('[name="port"]').fill('');
   await form.locator('[name="port"]').blur();
   await expect(fieldError('port')).toBeHidden();
-  await reset('Username', 'username');
-  await form.locator('[name="username"]').blur();
-  await expect(fieldError('username')).toBeHidden();
+  await reset('Username', 'user');
+  await form.locator('[name="user"]').blur();
+  await expect(fieldError('user')).toBeHidden();
   // The profile ID takes the configuration's format as focus leaves it, and an empty one takes the suggestion.
   const profileId = form.locator('#field-profile-id');
   for (const id of ['bad id', '__proto__']) {
@@ -422,15 +429,15 @@ await withDirectory('profiles', async (directory, cleanup) => {
   await profileId.fill('template');
   await profileId.blur();
   await expect(form.locator('#field-profile-id-error')).toBeHidden();
-  await form.locator('[name="label"]').fill('Template');
+  await form.locator('[name="name"]').fill('Template');
   await other('Save');
   await expect(form).toBeHidden();
-  assert.deepEqual(await readProfile('template'), { label: 'Template' });
+  assert.deepEqual(await readProfile('template'), { name: 'Template' });
   assert.equal((await state()).connections.length, 1);
   await add.click();
   await expect(connect.locator('.profile-row[data-id="template"]')).toBeVisible();
   await newProfile();
-  await form.locator('[name="label"]').fill('Gamma Server');
+  await form.locator('[name="name"]').fill('Gamma Server');
   await expect(form.locator('#field-profile-id')).toHaveAttribute('placeholder', 'gamma-server');
   await form.locator('[name="host"]').fill('127.0.0.1');
   // Enter saves and connects. An error shows its section and takes focus there, and Enter then tries again.
@@ -447,7 +454,7 @@ await withDirectory('profiles', async (directory, cleanup) => {
   await form.locator('[name="ssh.ConnectTimeout"]').press('Enter');
   await expect(form).toBeHidden();
   await waitState(s => s.connections.some(c => c.profileId === 'gamma-server' && c.status === 'connected'), 'gamma connected');
-  assert.deepEqual(await readProfile('gamma-server'), { label: 'Gamma Server', host: '127.0.0.1', ssh: { ConnectTimeout: '5m', ServerAliveCountMax: 1001, LogLevel: 'DEBUG1' } });
+  assert.deepEqual(await readProfile('gamma-server'), { name: 'Gamma Server', host: '127.0.0.1', ssh: { ConnectTimeout: '5m', ServerAliveCountMax: 1001, LogLevel: 'DEBUG1' } });
   await newProfile();
   await form.locator('#field-profile-id').fill('broken');
   await form.locator('[name="host"]').fill('127.0.0.1');

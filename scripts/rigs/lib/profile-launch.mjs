@@ -106,8 +106,8 @@ export async function testProfileLaunch(app, config, url) {
     await connect.fill('template');
     await connect.press('Enter');
     await expect(dialogs.locator('#connection-dialog')).toBeVisible();
-    await expect(dialogs.locator('[data-path="auth.identity_files"] .field-error')).toBeVisible();
-    const identityFiles = dialogs.locator('[name="auth.identity_files"]');
+    await expect(dialogs.locator('[data-path="auth.key_files"] .field-error')).toBeVisible();
+    const identityFiles = dialogs.locator('[name="auth.key_files"]');
     const noIdentityFiles = async () => {
       await identityFiles.click();
       const list = await selectList(identityFiles);

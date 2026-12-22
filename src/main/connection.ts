@@ -23,7 +23,7 @@ import { VncController } from './vnc';
 export function destination(spec: Spec) {
   const [address, scope] = spec.host!.split('%');
   const host = address!.includes(':') ? new URL(`http://[${address}]`).hostname.slice(1, -1) : sshHost(address!).toLowerCase();
-  return JSON.stringify([scope === undefined ? host : `${host}%${scope}`, spec.username || userInfo().username, spec.port ?? 22]);
+  return JSON.stringify([scope === undefined ? host : `${host}%${scope}`, spec.user || userInfo().username, spec.port ?? 22]);
 }
 export class ConnectionController {
   readonly terminals = new Map<string, TerminalController>();
@@ -47,23 +47,19 @@ export class ConnectionController {
     private data: (id: string, chunk: string) => void, private sshFailure: (message: string | undefined, connectionId: string, label: string) => void,
     private receive: (message: HelperMessage) => void, private terminalIndex: Map<string, TerminalController>,
     public spec = resolveSpec(configuration.catalog, profileId, overrides)) {
-    this.info = { id, profileId, label: this.spec.label ?? profileId ?? this.spec.host!, host: this.spec.host!, username: this.spec.username, port: this.spec.port, status: 'closed', terminal: {}, processes: [] };
-    this.configure(configuration.catalog);
+    this.info = { id, profileId, label: this.spec.name ?? profileId ?? this.spec.host!, host: this.spec.host!, username: this.spec.user ?? undefined, port: this.spec.port ?? undefined, status: 'closed', terminal: {}, processes: [] };
+    this.configure();
     configuration.on('changed', this.reload);
   }
   readonly changed = () => this.publish();
   private reload = (catalog: Catalog) => {
     this.spec = connectionSettings(catalog, this.info.profileId, this.overrides);
-    this.configure(catalog);
+    this.configure();
   };
-  private configure(catalog: Catalog) {
-    this.info.label = this.spec.label ?? this.info.profileId ?? this.spec.host!;
-    this.info.terminal = {
-      font: catalog.settings.terminalFont, font_size: catalog.settings.terminalFontSize,
-      ligatures: catalog.settings.terminalLigatures, webgl: catalog.settings.terminalWebgl,
-      ...this.spec.terminal,
-    };
-    this.integration.sync(this.spec.remote_sessions ?? catalog.settings.remoteSessionIntegration);
+  private configure() {
+    this.info.label = this.spec.name ?? this.info.profileId ?? this.spec.host!;
+    this.info.terminal = this.spec.terminal!;
+    this.integration.sync(this.spec.remote_sessions!);
   }
   setHelperNeeded(consumer: object, needed: boolean) {
     if (needed) this.helperUsers.add(consumer);
@@ -110,7 +106,7 @@ export class ConnectionController {
     await this.ended;
     if (this.info.status !== 'closed') return;
     const spec = validateConnection(this.configuration.catalog, this.info.profileId, this.spec);
-    Object.assign(this.info, { host: spec.host!, username: spec.username, port: spec.port, status: 'connecting', exitCode: undefined, failure: undefined, lost: undefined });
+    Object.assign(this.info, { host: spec.host!, username: spec.user, port: spec.port, status: 'connecting', exitCode: undefined, failure: undefined, lost: undefined });
     this.sshFailure(undefined, this.info.id, this.info.label);
     const initial = initialTerminal && !this.terminals.size ? this.allocateTerminal() : undefined;
     if (initial) initial.reconnectOnConnect = true;
@@ -118,7 +114,7 @@ export class ConnectionController {
     const transport = this.transport = new SshConnection({ ...spec, host: sshHost(spec.host!) }, this.info.id, this.info.profileId, this.askpass, this.askpassHelper,
       () => {
         diagnosticTerminal = undefined;
-        this.info.status = 'connected'; this.integration.sync(this.spec.remote_sessions ?? this.configuration.catalog.settings.remoteSessionIntegration); this.browsers?.sync();
+        this.info.status = 'connected'; this.integration.sync(this.spec.remote_sessions!); this.browsers?.sync();
         for (const terminal of this.terminals.values()) if (terminal.reconnectOnConnect) this.startTerminal(terminal);
         for (const vnc of this.vncs.values()) if (vnc.reconnectOnConnect) vnc.start(transport);
         for (const browser of this.browsers?.entries.values() ?? []) { const event = browser.info.application?.event; if (event?.type === 'applications.ended' && event.reason !== 'cancelled') browser.application?.retry(true); }

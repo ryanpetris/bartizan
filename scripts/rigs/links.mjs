@@ -35,7 +35,7 @@ await withDirectory('links', async (directory, cleanup) => {
   await chmod(shell, 0o755);
   const sshd = await startSshd(directory, { config: `ForceCommand ${shell}\n` });
   cleanup(sshd.stop);
-  const config = await writeConfig(directory, { rig: { ...sshProfile(sshd), label: 'Fixture' } }, { terminalWebgl: false, remoteSessionIntegration: false });
+  const config = await writeConfig(directory, { rig: { ...sshProfile(sshd), name: 'Fixture' } }, { remote_sessions: false, terminal: { webgl: false } });
   // An xdg-open on PATH makes the external browser available; opening it is recorded instead.
   const bin = join(directory, 'bin'), empty = join(directory, 'empty');
   await mkdir(bin);
@@ -227,9 +227,9 @@ await withDirectory('links', async (directory, cleanup) => {
     send: data => api('input', terminal, data),
     clipboard: { read: clipboard, write: text => application.evaluate(({ clipboard }, text) => clipboard.writeText(text), text) },
     menuPage: app.popup,
-    fontSize: async () => (await app.state()).settings.terminalFontSize,
+    fontSize: async () => (await app.state()).settings.terminal.font_size,
     setTheme: async theme => {
-      await api('settings', { theme });
+      await api('settings', { ui: { theme } });
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     },
     other: async () => {

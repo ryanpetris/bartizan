@@ -6,7 +6,7 @@ import { parse } from 'yaml';
 import { withDirectory, launch, chooseOption, selectList } from './lib/harness.mjs';
 import { openSettings, closeSettings, chooseAppearance, colorMode, listBackground, showSection } from './lib/settings.mjs';
 
-const defaults = { appearance: 'system', terminalAppearance: 'dark', theme: 'rail', interfaceFont: 'Inter', terminalFont: 'JetBrains Mono', terminalFontSize: 13, terminalLigatures: true, terminalWebgl: true, alwaysShowFocusOutlines: false, remoteSessionIntegration: true };
+const defaults = { remote_sessions: true, ui: { color_mode: 'system', theme: 'rail', font: 'Inter', focus_outlines: 'auto' }, terminal: { color_mode: 'dark', font: 'JetBrains Mono', font_size: 13, ligatures: true, webgl: true, scrollback: 5000 } };
 const dialogBackground = { dark: 'rgb(33, 35, 45)', light: 'rgb(255, 255, 255)' };
 const menuBackground = { dark: 'rgb(39, 42, 53)', light: 'rgb(255, 255, 255)' };
 const railBackground = { dark: 'rgb(15, 16, 21)', light: 'rgb(228, 229, 238)' };
@@ -35,7 +35,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   const section = name => showSection(settingsDialog(), name);
 
   let { page, state, api } = await start();
-  assert.equal((await state()).settings.appearance, 'system');
+  assert.equal((await state()).settings.ui.color_mode, 'system');
   assert.equal(await themeSource(), 'system');
   let dialog = await openSettings(page);
   await expect(mode('system')).toBeFocused();
@@ -95,11 +95,11 @@ await withDirectory('appearance', async (directory, cleanup) => {
     await keys.press(key);
     await expect(mode(appearance), key).toBeFocused();
     await expect(mode(appearance), key).toBeChecked();
-    await expect.poll(async () => (await state()).settings.appearance, key).toBe(appearance);
+    await expect.poll(async () => (await state()).settings.ui.color_mode, key).toBe(appearance);
   }
   await colorScheme('light');
   await mode('dark').click();
-  await expect.poll(async () => (await state()).settings.appearance).toBe('dark');
+  await expect.poll(async () => (await state()).settings.ui.color_mode).toBe('dark');
   await colorScheme('dark');
   await expect(dialog.getByRole('radiogroup', { name: 'Color Mode', exact: true }).getByRole('radio', { checked: true })).toHaveCount(1);
   await closeSettings(page);
@@ -112,7 +112,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await page.locator('.connect .page-toolbar').getByRole('button', { name: 'New Profile', exact: true }).click();
   const form = (await app.modal()).locator('#connection-dialog');
   await form.getByRole('tab', { name: 'Host Keys', exact: true }).click();
-  const policy = () => form.locator('#field-host-keys-policy');
+  const policy = () => form.locator('#field-host-keys-on-unknown');
   keys = form.page().keyboard;
   const option = (list, value) => list.locator(`[role="option"][data-value="${value}"]`);
   const opened = async () => {
@@ -127,10 +127,10 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await expect(option(list, '')).toHaveAttribute('aria-selected', 'true');
   await expect(list.getByRole('option', { selected: true })).toHaveCount(1);
   await expect(list.locator('[aria-selected]')).toHaveCount(1);
-  assert.equal(await list.getAttribute('aria-label'), 'Policy');
+  assert.equal(await list.getAttribute('aria-label'), 'On Unknown');
   const inherit = (await option(list, '').innerText()).trim();
   const listKeys = list.page().keyboard;
-  for (const [key, value] of [['ArrowDown', 'ask'], ['End', 'off'], ['Home', ''], ['ArrowDown', 'ask'], ['ArrowUp', ''], ['PageDown', 'off'], ['PageUp', ''], ['s', 'strict']]) {
+  for (const [key, value] of [['ArrowDown', 'builtin'], ['End', 'ignore'], ['Home', ''], ['ArrowDown', 'builtin'], ['ArrowUp', ''], ['PageDown', 'ignore'], ['PageUp', ''], ['r', 'reject']]) {
     await listKeys.press(key);
     await expect(option(list, value), key).toBeFocused();
   }
@@ -139,7 +139,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
     inset = await list.evaluate(node => { const style = getComputedStyle(node); return { border: parseFloat(style.borderTopWidth), padding: parseFloat(style.paddingTop) }; });
   assert.ok(inset.padding >= 2, 'The list has padding above its options');
   await list.page().mouse.click(edge.x + edge.width / 2, edge.y + inset.border + inset.padding / 2);
-  await expect(option(list, 'strict')).toBeFocused();
+  await expect(option(list, 'reject')).toBeFocused();
   await listKeys.press('Escape');
   await expect(list).toHaveCount(0);
   await expect(policy()).toBeFocused();
@@ -165,26 +165,26 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await keys.press('x');
   await expect(policy()).toHaveAttribute('aria-expanded', 'false');
   await page.waitForTimeout(600);
-  await keys.press('o');
+  await keys.press('i');
   list = await selectList(policy());
-  await expect(option(list, 'off')).toBeFocused();
+  await expect(option(list, 'ignore')).toBeFocused();
   await listKeys.press('Enter');
   await expect(list).toHaveCount(0);
   await expect(policy()).toBeFocused();
-  await expect(policy()).toHaveText('Off');
-  await expect(policy()).toHaveAttribute('value', 'off');
+  await expect(policy()).toHaveText('Ignore');
+  await expect(policy()).toHaveAttribute('value', 'ignore');
   await keys.press(' ');
   list = await opened();
-  await expect(option(list, 'off')).toHaveAttribute('aria-selected', 'true');
+  await expect(option(list, 'ignore')).toHaveAttribute('aria-selected', 'true');
   // The moving pointer takes the focus to the option under it, which a click chooses.
-  await option(list, 'strict').hover();
-  await expect(option(list, 'strict')).toBeFocused();
+  await option(list, 'reject').hover();
+  await expect(option(list, 'reject')).toBeFocused();
   await listKeys.press(' ');
   await expect(list).toHaveCount(0);
-  await expect(policy()).toHaveAttribute('value', 'strict');
+  await expect(policy()).toHaveAttribute('value', 'reject');
   // A click on the select's label focuses it and leaves its list closed; a click on the select opens it.
   await form.getByRole('tab', { name: /^Host Keys/ }).focus();
-  await form.locator('label[for="field-host-keys-policy"]').click();
+  await form.locator('label[for="field-host-keys-on-unknown"]').click();
   await expect(policy()).toBeFocused();
   await expect(policy()).toHaveAttribute('aria-expanded', 'false');
   await policy().click();
@@ -195,17 +195,17 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await expect(form).toBeHidden();
   console.log('A select opens from the keyboard with its value checked, and keys, typing and the pointer move through its list and choose; its label only focuses it.');
 
-  for (const patch of [{ appearance: 'invalid' }, { terminalAppearance: 'system' }, { terminalFontSize: 7 }, { terminalFontSize: 33 }, { terminalFontSize: 12.5 }, { terminalFont: 'x'.repeat(257) }, { terminalFont: 'Bad\nFont' }, { unknown: true }]) {
+  for (const patch of [{ ui: { color_mode: 'invalid' } }, { terminal: { color_mode: 'system' } }, { terminal: { font_size: 7 } }, { terminal: { font_size: 33 } }, { terminal: { font_size: 12.5 } }, { terminal: { font: 'x'.repeat(257) } }, { terminal: { font: 'Bad\nFont' } }, { unknown: true }]) {
     await assert.rejects(api('settings', patch), undefined, JSON.stringify(patch));
   }
-  assert.deepEqual((await state()).settings, { ...defaults, appearance: 'dark' });
+  assert.deepEqual((await state()).settings, { ...defaults, ui: { ...defaults.ui, color_mode: 'dark' } });
   assert.equal(await themeSource(), 'dark');
   console.log('Invalid settings are rejected without changing the saved settings.');
 
   dialog = await openSettings(page);
   await mode('light').click();
   await colorScheme('light');
-  await expect.poll(async () => (await saved())?.appearance).toBe('light');
+  await expect.poll(async () => (await saved())?.ui?.color_mode).toBe('light');
   await section('Terminal');
   await expect(mode('dark')).toBeChecked();
   await expect(dialog.getByRole('switch', { name: 'Ligatures', exact: true })).toBeChecked();
@@ -215,24 +215,24 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await mode('dark').press('Home');
   await expect(mode('match')).toBeChecked();
   await expect(dialog.locator('.font-sample')).toHaveCSS('background-color', pageBackground.light);
-  await expect.poll(async () => (await saved()).terminalAppearance).toBe('match');
+  await expect.poll(async () => (await saved()).terminal.color_mode).toBe('match');
   await chooseOption(fontChoice(), { label: 'Custom' });
   await expect(family()).toBeFocused();
   await family().fill('  Bartizan Rig Mono  ');
   await family().press('Enter');
-  await expect.poll(async () => (await saved())?.terminalFont).toBe('Bartizan Rig Mono');
+  await expect.poll(async () => (await saved())?.terminal?.font).toBe('Bartizan Rig Mono');
   await size().fill('7');
   await expect(size()).toHaveAttribute('aria-invalid', 'true');
   await size().press('Enter');
   await expect(size()).toHaveValue('13');
-  assert.equal((await state()).settings.terminalFontSize, 13);
+  assert.equal((await state()).settings.terminal.font_size, 13);
   await size().fill('12.5');
   await expect(size()).toHaveAttribute('aria-invalid', 'true');
   await size().press('ArrowDown');
-  await expect.poll(async () => (await saved())?.terminalFontSize).toBe(12);
+  await expect.poll(async () => (await saved())?.terminal?.font_size).toBe(12);
   await size().fill('12.5');
   await size().press('ArrowUp');
-  await expect.poll(async () => (await saved())?.terminalFontSize).toBe(13);
+  await expect.poll(async () => (await saved())?.terminal?.font_size).toBe(13);
   await size().fill('32');
   await size().press('Enter');
   const sample = dialog.locator('.font-sample');
@@ -240,13 +240,18 @@ await withDirectory('appearance', async (directory, cleanup) => {
   assert.ok(await sample.evaluate(node => node.scrollWidth <= node.clientWidth), 'The full font sample fits at the largest size');
   await size().fill('21');
   await size().press('Enter');
-  await expect.poll(async () => (await saved())?.terminalFontSize).toBe(21);
+  await expect.poll(async () => (await saved())?.terminal?.font_size).toBe(21);
   // Each step saves at once.
   await size().press('ArrowUp');
-  await expect.poll(async () => (await saved())?.terminalFontSize).toBe(22);
-  await dialog.getByRole('button', { name: 'Decrease', exact: true }).click();
-  await expect.poll(async () => (await saved())?.terminalFontSize).toBe(21);
+  await expect.poll(async () => (await saved())?.terminal?.font_size).toBe(22);
+  await size().locator('..').getByRole('button', { name: 'Decrease', exact: true }).click();
+  await expect.poll(async () => (await saved())?.terminal?.font_size).toBe(21);
   await expect(size()).toBeFocused();
+  const scrollback = dialog.getByRole('spinbutton', { name: 'Scrollback' });
+  await expect(scrollback).toHaveValue('5000');
+  await scrollback.fill('0');
+  await scrollback.press('Enter');
+  await expect.poll(async () => (await saved()).terminal.scrollback).toBe(0);
   await expect(dialog.locator('.font-sample')).toHaveCSS('font-size', '21px');
   assert.match(await dialog.locator('.font-sample').evaluate(e => e.style.fontFamily), /^"Bartizan Rig Mono", /);
   await closeSettings(page);
@@ -262,13 +267,13 @@ await withDirectory('appearance', async (directory, cleanup) => {
 
   ({ page, state } = await start());
   assert.equal(await themeSource(), 'light');
-  assert.deepEqual((await state()).settings, { ...defaults, appearance: 'light', terminalAppearance: 'match', terminalFont: 'Bartizan Rig Mono', terminalFontSize: 21 });
+  assert.deepEqual((await state()).settings, { ...defaults, ui: { ...defaults.ui, color_mode: 'light' }, terminal: { ...defaults.terminal, scrollback: 0, color_mode: 'match', font: 'Bartizan Rig Mono', font_size: 21 } });
   await expect(page.locator('.rail')).toHaveCSS('background-color', railBackground.light);
   await chooseAppearance(app, 'system');
   await expect.poll(themeSource).toBe('system');
   const systemDark = await app.application.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors);
   await expect.poll(() => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(systemDark);
-  await expect.poll(async () => (await saved())?.appearance).toBe('system');
+  await expect.poll(async () => (await saved())?.ui?.color_mode).toBe('system');
   for (const mode of ['dark', 'light']) {
     await page.emulateMedia({ colorScheme: mode });
     await colorScheme(mode);
@@ -295,7 +300,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await dialog.page().keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(page.locator('[data-sonner-toaster]')).toContainText(failure);
-  assert.equal((await state()).settings.terminalFontSize, 21);
+  assert.equal((await state()).settings.terminal.font_size, 21);
   await rm(config, { recursive: true });
   await writeFile(config, validSource);
   dialog = await openSettings(page);
@@ -304,20 +309,20 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await expect(size()).toHaveValue('21');
   await section('Appearance');
   await mode('dark').click();
-  await expect.poll(async () => (await saved())?.appearance).toBe('dark');
+  await expect.poll(async () => (await saved())?.ui?.color_mode).toBe('dark');
   await expect(dialog.getByRole('alert')).toBeHidden();
   await section('Terminal');
   await expect(family()).toHaveValue('Bartizan Rig Mono');
   await closeSettings(page);
   console.log('A failed save is reported in the dialog, or as a toast once the dialog has closed, and leaves the settings unchanged.');
 
-  await writeFile(config, 'appearance: [\n');
+  await writeFile(config, 'ui: [\n');
   await assert.rejects(app.api('reloadConfig'), /Invalid YAML/);
-  await app.api('settings', { appearance: 'light' });
-  assert.equal((await saved()).terminalFontSize, 21);
-  assert.equal((await state()).settings.terminalFontSize, 21);
+  await app.api('settings', { ui: { color_mode: 'light' } });
+  assert.equal((await saved()).terminal.font_size, 21);
+  assert.equal((await state()).settings.terminal.font_size, 21);
 
-  await writeFile(config, 'appearance: [\n');
+  await writeFile(config, 'ui: [\n');
   ({ page, state } = await start(true));
   assert.equal(await themeSource(), 'system');
   await page.getByRole('button', { name: 'Errors', exact: true }).click();
@@ -329,7 +334,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await expect(mode('system')).toBeChecked();
   await closeSettings(page);
   assert.deepEqual(app.errors, []);
-  await app.api('settings', { appearance: 'dark' });
-  assert.deepEqual({ ...await saved() }, { appearance: 'dark' });
+  await app.api('settings', { ui: { color_mode: 'dark' } });
+  assert.deepEqual({ ...await saved() }, { ui: { color_mode: 'dark' } });
   console.log('A malformed configuration is a current error and the default settings apply.');
 });

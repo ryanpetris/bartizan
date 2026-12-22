@@ -56,7 +56,7 @@ await withDirectory('browsing', async (directory, cleanup) => {
   const origin = `http://127.0.0.1:${http.address().port}`;
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = await writeConfig(directory, { rig: { ...sshProfile(sshd), label: 'Fixture' } }, { terminalWebgl: false });
+  const config = await writeConfig(directory, { rig: { ...sshProfile(sshd), name: 'Fixture' } }, { terminal: { webgl: false } });
   // Real keys reach the window through a window manager, as they do on a desktop.
   const wm = spawn('openbox', ['--sm-disable'], { stdio: 'ignore' });
   cleanup(() => wm.kill());
@@ -449,7 +449,7 @@ await withDirectory('browsing', async (directory, cleanup) => {
   await expect(family).toHaveValue('Bartizan Pasted Mono');
   await expect(family).toBeVisible();
   await closeSettings(page);
-  await api('settings', { terminalFont: 'JetBrains Mono' });
+  await api('settings', { terminal: { font: 'JetBrains Mono' } });
   console.log('A zoomed page\'s menu opens at the pointer and takes the keyboard; a press in the page or Escape closes it and gives the page the keyboard back, and Address keeps its selection through its menu.');
   console.log('A menu or select list that a key opens under a still pointer highlights nothing until the pointer moves.');
 
@@ -562,13 +562,13 @@ await withDirectory('browsing', async (directory, cleanup) => {
   // The status, downloads and address suggestions overlays are open, and the modal, popup and tooltip overlays, which open at launch.
   assert.deepEqual(await application.evaluate(({ webContents }) => webContents.getAllWebContents().map(contents => contents.getURL()).filter(url => !/^(file|http):/.test(url))), ['about:blank', 'about:blank', 'about:blank', 'about:blank', 'about:blank', 'about:blank']);
   assert.equal(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
-  await api('settings', { theme: 'tabs' });
+  await api('settings', { ui: { theme: 'tabs' } });
   // The connection's pill alone shows its status.
   await expect(page.locator('.connection-chip .status-dot')).toBeVisible();
   await expect(page.locator('.tabs-tier .status-dot')).toHaveCount(0);
-  await api('settings', { theme: 'console' });
+  await api('settings', { ui: { theme: 'console' } });
   await expect(page.locator('.titlebar-marker img.favicon')).toBeVisible();
-  await api('settings', { theme: 'rail' });
+  await api('settings', { ui: { theme: 'rail' } });
   // Closing the page from the toolbar gives the blank tab's address field the keyboard.
   await api('browser', session, 'new');
   await expect(address).toHaveValue('');

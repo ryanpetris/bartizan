@@ -211,7 +211,7 @@ function Card({ group }: { group: Group }) {
           {statusText(connection)}
         </span>
         {connection.profileId && connection.failure === hostKeyMismatch && (
-          <Button onClick={() => openConnection(connection.profileId, { fields: { 'host_keys.public_keys': hostKeyMismatch } })}>
+          <Button onClick={() => openConnection(connection.profileId, { fields: { 'host_keys.pinned': hostKeyMismatch } })}>
             Edit Host Keys
           </Button>
         )}

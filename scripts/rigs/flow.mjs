@@ -16,7 +16,7 @@ const recordTails = page => page.evaluate(() => {
 await withDirectory('flow', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = await writeConfig(directory, { rig: sshProfile(sshd) }, { terminalWebgl: false, remoteSessionIntegration: false });
+  const config = await writeConfig(directory, { rig: sshProfile(sshd) }, { remote_sessions: false, terminal: { webgl: false } });
   const app = await launch(directory, config);
   cleanup(app.close);
   const { page, api, waitState, errors } = app;

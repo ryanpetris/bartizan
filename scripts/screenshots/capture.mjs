@@ -19,8 +19,8 @@ await withDirectory('screenshots', async (directory, cleanup) => {
   cleanup(sshd.stop);
   const server = await startSite(3000);
   cleanup(() => server.close());
-  const profile = (label, tag) => ({ ...sshProfile(sshd), label, tags: [tag] });
-  const config = await writeConfig(directory, { development: profile('Development', 'demo'), staging: profile('Staging', 'staging'), builds: profile('Build Farm', 'ci') }, { appearance: 'dark' });
+  const profile = (name, tag) => ({ ...sshProfile(sshd), name, tags: [tag] });
+  const config = await writeConfig(directory, { development: profile('Development', 'demo'), staging: profile('Staging', 'staging'), builds: profile('Build Farm', 'ci') }, { ui: { color_mode: 'dark' } });
   const app = await launch(directory, config);
   cleanup(app.close);
   const { application, page, api, waitState, recordOutput, output, chooseConnection, errors } = app;
@@ -106,7 +106,7 @@ await withDirectory('screenshots', async (directory, cleanup) => {
   const rows = { rail: `[data-kind="terminal"][data-id="${build}"]`, tabs: `[data-kind="tab"][data-id="${dashboard.id}"]`, console: `[data-kind="terminal"][data-id="${logs}"]` };
   const frames = [];
   for (const [theme, row] of Object.entries(rows)) {
-    await api('settings', { theme });
+    await api('settings', { ui: { theme } });
     await page.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
     await chooseConnection(development.id);
     await page.locator(row).click();

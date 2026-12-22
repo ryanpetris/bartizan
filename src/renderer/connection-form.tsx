@@ -39,15 +39,16 @@ function initial(path: string, value: unknown): FieldValue {
   const kind = setting(path)[3].kind;
   const result: FieldValue = { mode: '', text: '', items: [], pending: '', defined: value !== undefined };
   if (value === undefined) return result;
+  if (value === null) return { ...result, mode: 'builtin' };
   if (kind === 'list') {
     result.items = value as string[];
     result.mode = result.items.length ? 'custom' : 'none';
   } else if (kind === 'secret') {
-    const secret = value as { source: string; path?: string };
-    result.mode = secret.source;
-    result.text = secret.path ?? '';
+    const file = (value as { file?: string }).file;
+    result.mode = value === 'prompt' ? 'prompt' : file !== undefined ? 'file' : 'literal';
+    result.text = file ?? '';
   } else if (kind === 'agent') {
-    result.mode = ['SSH_AUTH_SOCK', 'none'].includes(String(value)) ? String(value) : 'path';
+    result.mode = typeof value === 'boolean' ? String(value) : 'path';
     result.text = result.mode === 'path' ? String(value) : '';
   } else if (kind === 'choice') result.mode = String(value);
   else result.text = String(value);
@@ -59,6 +60,7 @@ const listValues = (value: Pick<FieldValue, 'items' | 'pending'>) =>
     : [...value.items];
 function read(path: string, value: FieldValue, baseline: unknown): unknown {
   const def = setting(path)[3];
+  if (value.mode === 'builtin') return null;
   if (def.kind === 'font') return value.defined ? value.text.trim() : undefined;
   if (!def.kind) {
     if (def.numeric && /^\d+$/.test(value.text.trim())) return Number(value.text);
@@ -75,17 +77,17 @@ function read(path: string, value: FieldValue, baseline: unknown): unknown {
   if (!value.mode) return undefined;
   if (def.kind === 'choice') return def.boolean ? value.mode === 'true' : value.mode;
   if (def.kind === 'agent') {
-    if (value.mode !== 'path') return value.mode;
+    if (value.mode !== 'path') return value.mode === 'true';
     if (!value.text.trim()) throw new Error('Enter a socket path');
     return value.text.trim();
   }
   if (def.kind === 'secret') {
-    if (value.mode === 'prompt') return { source: 'prompt' };
+    if (value.mode === 'prompt') return 'prompt';
     if (value.mode === 'literal')
-      return value.text === '' && (baseline as { source?: string } | undefined)?.source === 'literal'
-        ? { source: 'literal' }
-        : { source: 'literal', value: value.text };
-    return { source: 'file', path: value.text.trim() };
+      return value.text === '' && (baseline as { literal?: true } | null)?.literal
+        ? baseline
+        : { literal: value.text };
+    return { file: value.text.trim() };
   }
   if (value.mode === 'none') return [];
   const items = listValues(value);
@@ -312,13 +314,15 @@ function Control({
   const host = useRef<HTMLDivElement>(null);
   const focusDetail = () =>
     requestAnimationFrame(() => host.current?.querySelector<HTMLInputElement>('input:not([hidden])')?.focus());
+  const builtin = get(builtins, path);
+  const builtinLabel = builtin === undefined ? 'Built-in' : `Built-in (${format(path, builtin, method)})`;
   const select = (options: [string, string][], extra?: (mode: string) => void) => (
     <Select
       {...validity}
       id={id}
       name={path}
       value={value.mode}
-      options={[{ value: '', label: inheritLabel }, ...options.map(([key, text]) => ({ value: key, label: text }))]}
+      options={[{ value: '', label: inheritLabel }, { value: 'builtin', label: builtinLabel }, ...options.map(([key, text]) => ({ value: key, label: text }))]}
       onChange={(mode) => {
         update({ mode });
         extra?.(mode);
@@ -328,7 +332,7 @@ function Control({
   if (!def.kind) {
     // A number shows what it takes without a value of its own: the default's, or the built-in one.
     const fallback = inherited ?? (def.number || def.numeric ? get(builtins, path) : undefined);
-    const placeholder = def.empty !== undefined && value.defined ? def.empty : format(path, fallback) || def.empty;
+    const placeholder = value.mode === 'builtin' ? builtinLabel : def.empty !== undefined && value.defined ? def.empty : format(path, fallback) || def.empty;
     const input = def.number ? (
       <NumberField
         {...validity}
@@ -339,7 +343,7 @@ function Control({
         steps={def.steps}
         value={value.text}
         placeholder={placeholder}
-        onValue={(text) => update({ text, defined: true })}
+        onValue={(text) => update({ text, defined: true, mode: '' })}
       />
     ) : (
       <input
@@ -353,7 +357,7 @@ function Control({
         value={value.text}
         placeholder={placeholder}
         aria-required={(path === 'host' && inherited === undefined) || undefined}
-        onChange={(e) => update({ text: e.target.value, defined: true })}
+        onChange={(e) => update({ text: e.target.value, defined: true, mode: '' })}
       />
     );
     return def.unit ? (
@@ -374,8 +378,8 @@ function Control({
         label={label}
         bundled={bundledTerminalFont}
         inherit={inheritLabel}
-        value={value.defined ? value.text : undefined}
-        onChange={(font) => update({ defined: font !== undefined, text: font ?? '' })}
+        value={value.mode === 'builtin' ? String(builtin) : value.defined ? value.text : undefined}
+        onChange={(font) => update({ mode: '', defined: font !== undefined, text: font ?? '' })}
       />
     );
   if (def.kind === 'choice')
@@ -385,8 +389,8 @@ function Control({
       <div ref={host} className="stack">
         {select(
           [
-            ['SSH_AUTH_SOCK', 'SSH_AUTH_SOCK'],
-            ['none', 'None'],
+            ['true', 'SSH_AUTH_SOCK'],
+            ['false', 'None'],
             ['path', 'Socket Path'],
           ],
           (mode) => {
@@ -424,7 +428,7 @@ function Control({
             placeholder={
               value.mode === 'file'
                 ? 'Path'
-                : (baseline as { source?: string } | undefined)?.source === 'literal'
+                : (baseline as { literal?: true } | null)?.literal
                   ? '••••••••'
                   : ''
             }
@@ -493,20 +497,9 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
     [preview, setPreview] = useState<{ text: string; error: boolean; inputs?: unknown[] }>({ text: '', error: false });
   const [unsavedNotice, hold] = useUnsavedNotice(),
     unsaved = useRef(false);
-  const inherited = (path: string) =>
-    get(store.state.defaults, path) ??
-    (
-      {
-        remote_sessions: store.state.settings.remoteSessionIntegration,
-        'terminal.font': store.state.settings.terminalFont,
-        'terminal.font_size': store.state.settings.terminalFontSize,
-        'terminal.ligatures': store.state.settings.terminalLigatures,
-        'terminal.webgl': store.state.settings.terminalWebgl,
-      } as Record<string, unknown>
-    )[path];
-  const method = (read('auth.method', values['auth.method'], undefined) ??
-    inherited('auth.method') ??
-    'auto') as Method;
+  const inherited = (path: string) => get(store.state.defaults, path) ?? get(store.state.settings, path);
+  const selected = read('auth.method', values['auth.method'], undefined);
+  const method = ((selected === undefined ? inherited('auth.method') : selected) ?? 'auto') as Method;
   const relevant = (path: string) => path === 'id' || (setting(path)[3].methods?.includes(method) ?? true);
   const inheritLabel = (path: string) => {
     const value = inherited(path);
@@ -542,7 +535,7 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
     };
   }
   const suggestedId = () => {
-    const source = String(read('label', values.label, undefined) ?? read('host', values.host, undefined) ?? '');
+    const source = String(read('name', values.name, undefined) ?? read('host', values.host, undefined) ?? '');
     const base =
       source
         .toLowerCase()
@@ -737,7 +730,7 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
     <>
       {settings
         .filter(([, , section]) => section === id)
-        .map(([path, label]) => {
+        .map(([path, label, , definition]) => {
           const error = errorFor(path),
             over = overridden(path);
           return (
@@ -754,13 +747,24 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
                 if (!event.currentTarget.contains(event.relatedTarget)) validate(path);
               }}
               trailing={
-                <IconButton
-                  icon="undo"
-                  label={`Reset ${label}`}
-                  className="field-reset"
-                  disabled={!over}
-                  onClick={() => reset(path)}
-                />
+                <>
+                  {path !== 'host' && path !== 'name' && (!('kind' in definition) || definition.kind === 'font') && (
+                    <Button
+                      aria-label={`Use Built-in ${label}`}
+                      disabled={values[path].mode === 'builtin'}
+                      onClick={() => update(path, initial(path, null))}
+                    >
+                      Built-in
+                    </Button>
+                  )}
+                  <IconButton
+                    icon="undo"
+                    label={`Reset ${label}`}
+                    className="field-reset"
+                    disabled={!over}
+                    onClick={() => reset(path)}
+                  />
+                </>
               }
             >
               <Control

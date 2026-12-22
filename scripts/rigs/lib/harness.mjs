@@ -153,13 +153,13 @@ export async function startSshd(directory, { host = '127.0.0.1', passphrase = ''
 export const publicKeyOf = file => readFileSync(file, 'utf8').trim().split(' ', 2).join(' ');
 
 export const sshProfile = sshd => ({
-  host: sshd.host, port: sshd.port, auth: { method: 'key', identity_files: [sshd.identity] }, host_keys: { policy: 'accept-new' },
+  host: sshd.host, port: sshd.port, auth: { method: 'key', key_files: [sshd.identity] }, host_keys: { on_unknown: 'accept-new' },
 });
 
 export async function writeConfig(directory, profiles, settings = {}, defaults) {
   const root = join(directory, 'configuration');
   await mkdir(join(root, 'profiles'), { recursive: true });
-  await writeFile(join(root, 'config.yaml'), 'version: 2\n');
+  await writeFile(join(root, 'config.yaml'), 'version: 3\n');
   await writeFile(join(root, 'settings.yaml'), stringify(settings));
   if (defaults) await writeFile(join(root, 'defaults.yaml'), stringify(defaults));
   for (const [id, profile] of Object.entries(profiles)) await writeFile(join(root, 'profiles', id + '.yaml'), stringify(profile));
@@ -183,7 +183,7 @@ export async function launch(directory, config, { args = [], env = {}, colorSche
   const page = await application.firstWindow();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.waitForFunction(() => window.bartizan);
+  await page.waitForFunction(() => window.bartizan && document.querySelector('#app')?.children.length);
   await application.evaluate(({ BrowserWindow }) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents;
     const send = contents.send.bind(contents);

@@ -139,11 +139,11 @@ async function checkDelayedProfilePreviews(page) {
   await field('port').blur();
   await expect.poll(held).toEqual([{ host: 'second.invalid', port: 22 }]);
   await field('port').fill('70000');
-  await field('label').focus();
+  await field('name').focus();
   await expect(fieldError('port')).toHaveText('Enter a whole number from 1 to 65535');
   await answer();
   await expect(fieldError('port')).toHaveText('Enter a whole number from 1 to 65535');
-  await expect(field('label')).toBeFocused();
+  await expect(field('name')).toBeFocused();
   await field('port').fill('');
   await field('port').blur();
   await expect.poll(held).toEqual([{ host: 'second.invalid' }]);
@@ -181,7 +181,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   const prefix = runtime === 'node' ? ['out/main/server.cjs'] : [...(process.env.BARTIZAN_EXECUTABLE ? [] : ['.']), 'serve'];
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = await writeConfig(directory, { fixture: { ...sshProfile(sshd), tags: ['web'] }, untagged: { label: 'Untagged Web', host: longHost } }, { terminalWebgl: false }, { remote_sessions: false });
+  const config = await writeConfig(directory, { fixture: { ...sshProfile(sshd), tags: ['web'] }, untagged: { name: 'Untagged Web', host: longHost } }, { terminal: { webgl: false }, remote_sessions: false });
   const refused = spawn(executable, [...prefix, '--host', '0.0.0.0', '--port', '0'], { stdio: ['ignore', 'pipe', 'pipe'] });
   let warning = ''; refused.stderr.on('data', chunk => warning += chunk);
   assert.equal(await new Promise(resolve => refused.on('exit', resolve)), 1);
@@ -337,9 +337,9 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
     send: data => api('input', terminal, data),
     clipboard: { read: () => page.evaluate(() => window.rigClipboard.text), write: text => page.evaluate(text => { window.rigClipboard.text = text; }, text) },
     menuPage: async () => page,
-    fontSize: () => page.evaluate(() => window.rigState.settings.terminalFontSize),
+    fontSize: () => page.evaluate(() => window.rigState.settings.terminal.font_size),
     setTheme: async theme => {
-      await api('settings', { theme });
+      await api('settings', { ui: { theme } });
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     },
     narrow: width => page.setViewportSize(width ? { width, height: 600 } : desktopSize),
@@ -470,7 +470,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await expect(linkMenu).toHaveCount(0);
   await expect(row).toBeFocused();
   for (const theme of ['rail', 'tabs', 'console']) {
-    await api('settings', { theme });
+    await api('settings', { ui: { theme } });
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     const fullscreen = page.getByRole('button', { name: 'Toggle Fullscreen' });
     await fullscreen.click();
@@ -507,7 +507,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
     const backgrounds = {};
     for (const appearance of ['light', 'dark', 'system']) {
       await page.emulateMedia({ colorScheme: appearance === 'light' ? 'dark' : 'light' });
-      await api('settings', { appearance });
+      await api('settings', { ui: { color_mode: appearance } });
       const effective = appearance === 'system' ? await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : appearance;
       await expect(page.locator('html')).toHaveAttribute('data-appearance', effective);
       backgrounds[appearance] = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg-main'));
@@ -528,7 +528,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   const changes = { token: firstDraft.token, values: { host: '127.0.0.1' }, reset: [] };
   assert.ok((await api('profilePreview', changes)).includes('127.0.0.1'), 'Another client cannot expire this profile draft');
   await second.close();
-  await api('settings', { theme: 'rail' });
+  await api('settings', { ui: { theme: 'rail' } });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'rail');
   const terminalIds = await page.evaluate(() => window.rigState.terminals.map(item => item.id));
   for (const id of terminalIds) await api('closeTerminal', id);
@@ -545,7 +545,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await api('disconnect', connection);
   await page.waitForFunction(() => window.rigState.connections[0].status === 'closed');
   for (const theme of ['rail', 'tabs', 'console']) {
-    await api('settings', { theme });
+    await api('settings', { ui: { theme } });
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     const message = `Disconnected in ${theme}`;
     await api('reportError', { source: 'rig', message });

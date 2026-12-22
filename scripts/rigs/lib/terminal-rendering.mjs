@@ -13,8 +13,8 @@ export async function testTerminalRendering(app, first, second) {
   const background = () => page.locator('.terminal-host').evaluate(e => getComputedStyle(e).backgroundColor);
   const waitBackground = value => page.waitForFunction(value => getComputedStyle(document.querySelector('.terminal-host')).backgroundColor === value, value);
   await select(first);
-  assert.equal((await settings()).appearance, 'dark');
-  assert.equal((await settings()).terminalAppearance, 'dark');
+  assert.equal((await settings()).ui.color_mode, 'dark');
+  assert.equal((await settings()).terminal.color_mode, 'dark');
   assert.equal(await background(), 'rgb(26, 28, 35)');
   await page.waitForFunction(selector => document.querySelectorAll(selector).length === 1, renderer);
   await chooseAppearance(app, 'light');
@@ -22,7 +22,7 @@ export async function testTerminalRendering(app, first, second) {
   const terminalMode = async mode => {
     const panel = await showSection(await openSettings(page), 'Terminal');
     await colorMode(panel, mode).click();
-    await expect.poll(async () => (await settings()).terminalAppearance).toBe(mode);
+    await expect.poll(async () => (await settings()).terminal.color_mode).toBe(mode);
     await closeSettings(page);
   };
   await terminalMode('match');
@@ -109,11 +109,11 @@ export async function testTerminalRendering(app, first, second) {
   let dialog = await showSection(await openSettings(page), 'Terminal');
   await dialog.getByRole('spinbutton', { name: 'Font Size', exact: true }).fill('18');
   await dialog.getByRole('spinbutton', { name: 'Font Size', exact: true }).press('Enter');
-  await expect.poll(async () => (await settings()).terminalFontSize).toBe(18);
+  await expect.poll(async () => (await settings()).terminal.font_size).toBe(18);
   await chooseOption(dialog.getByRole('button', { name: 'Font', exact: true }), { label: 'Custom' });
   await dialog.getByRole('textbox', { name: 'Font Family', exact: true }).fill('Bartizan Missing Font');
   await dialog.getByRole('textbox', { name: 'Font Family', exact: true }).press('Enter');
-  await expect.poll(async () => (await settings()).terminalFont).toBe('Bartizan Missing Font');
+  await expect.poll(async () => (await settings()).terminal.font).toBe('Bartizan Missing Font');
   await closeSettings(page);
   await expect.poll(async () => { const [rows, columns] = await terminalSize(); return rows < initialSize[0] && columns < initialSize[1]; }).toBe(true);
   await page.waitForFunction(selector => document.querySelectorAll(selector).length === 1, renderer);
@@ -124,7 +124,7 @@ export async function testTerminalRendering(app, first, second) {
   await chooseOption(dialog.getByRole('button', { name: 'Font', exact: true }), 'JetBrains Mono');
   await dialog.getByRole('spinbutton', { name: 'Font Size', exact: true }).fill('13');
   await closeSettings(page);
-  await expect.poll(settings).toEqual({ appearance: 'dark', terminalAppearance: 'match', theme: 'rail', interfaceFont: 'Inter', terminalLigatures: true, terminalWebgl: true, alwaysShowFocusOutlines: false, terminalFont: 'JetBrains Mono', terminalFontSize: 13, remoteSessionIntegration: true });
+  await expect.poll(settings).toEqual({ remote_sessions: true, ui: { color_mode: 'dark', theme: 'rail', font: 'Inter', focus_outlines: 'auto' }, terminal: { color_mode: 'match', ligatures: true, webgl: true, font: 'JetBrains Mono', font_size: 13, scrollback: 5000 } });
   await expect.poll(async () => (await terminalSize()).join('x')).toBe(initialSize.join('x'));
   await draw();
   console.log('Terminal font family and size apply live, keep the session, fall back for a missing family and restore the terminal size.');

@@ -5,7 +5,8 @@ export type { RemoteSession } from './helper-messages';
 import type { Spec, PublicSpec, PublicProfile } from './core/config';
 import type { ConnectionInfo } from './main/connection-info';
 import type { Challenge } from './main/askpass';
-import type { ThemeId } from './themes';
+import type { z } from 'zod';
+import type { settingsSchema, settingsFileSchema } from './core/settings';
 export function shortcutKey({ key, code }: { key: string; code: string }): string {
   return !/^[a-z]$/i.test(key) && /^Key[A-Z]$/.test(code) ? code.slice(3).toLowerCase() : key.toLowerCase();
 }
@@ -96,7 +97,7 @@ export function normalizeHost(input: string): string | undefined {
   return host;
 }
 /** Parses Connect's search as a destination, without DNS lookup or shell interpretation. */
-export function parseDestination(input: string): { host: string; username?: string; port?: number } | undefined {
+export function parseDestination(input: string): { host: string; user?: string; port?: number } | undefined {
   if (input.length > 8193 || /[\x00-\x1f\x7f-\x9f]/.test(input)) return;
   const value = input.trim();
   const at = value.lastIndexOf('@');
@@ -109,7 +110,7 @@ export function parseDestination(input: string): { host: string; username?: stri
   const destination = { host, ...(port !== undefined && { port }) };
   if (at < 0) return destination;
   const username = value.slice(0, at);
-  if (username && usernamePattern.test(username)) return { ...destination, username };
+  if (username && usernamePattern.test(username)) return { ...destination, user: username };
 }
 /**
  * Remote applications, which launch again when the connection reconnects unless their launch was cancelled. `updates`
@@ -295,12 +296,29 @@ export type ErrorEntry = { id: number; source: string; kind: 'current' | 'event'
 export type ErrorLog = { current: ErrorEntry[]; history: ErrorEntry[] };
 export type ErrorReport = { source: string; message: string; connectionId?: string; terminalId?: string; label?: string };
 export type Appearance = 'dark' | 'light' | 'system';
-export type Settings = { appearance: Appearance; terminalAppearance: 'match' | 'light' | 'dark'; theme: ThemeId; interfaceFont: string; terminalFont: string; terminalFontSize: number; terminalLigatures: boolean; terminalWebgl: boolean; alwaysShowFocusOutlines: boolean; remoteSessionIntegration: boolean };
-export const defaultSettings: Settings = { appearance: 'system', terminalAppearance: 'dark', theme: 'rail', interfaceFont: 'Inter', terminalFont: 'JetBrains Mono', terminalFontSize: 13, terminalLigatures: true, terminalWebgl: true, alwaysShowFocusOutlines: false, remoteSessionIntegration: true };
-export type ConnectTarget = { profileId: string } | { host: string; username?: string; port?: number };
+export type Settings = z.infer<typeof settingsSchema>;
+export type SettingsPatch = z.infer<typeof settingsFileSchema>;
+export const defaultSettings: Settings = {
+  ui: { theme: 'rail', color_mode: 'system', font: 'Inter', focus_outlines: 'auto' },
+  terminal: { color_mode: 'dark', font: 'JetBrains Mono', font_size: 13, ligatures: true, webgl: true, scrollback: 5000 },
+  remote_sessions: true,
+};
+
+export function withSettings(base: Settings, patch: SettingsPatch): Settings {
+  return {
+    ui: { ...base.ui, ...patch.ui },
+    terminal: { ...base.terminal, ...patch.terminal },
+    remote_sessions: patch.remote_sessions ?? base.remote_sessions,
+  };
+}
+
+export type ConnectTarget = { profileId: string } | { host: string; user?: string; port?: number };
 export const hostKeyMismatch = 'Host key does not match any configured public key';
-/** The values a connection takes where neither the defaults nor its profile set one. */
-export const builtins: Spec = { port: 22, auth: { method: 'auto', identity_files: [], password: { source: 'prompt' }, passphrase: { source: 'prompt' } }, host_keys: { policy: 'ask' }, terminal: { scrollback: 5000 }, ssh: { ConnectTimeout: 15, ServerAliveInterval: 30, ServerAliveCountMax: 3, ForwardAgent: false } };
+export function connectionDefaults({ terminal: { color_mode, ...terminal }, remote_sessions }: Settings) {
+  return { terminal, remote_sessions };
+}
+
+export const builtins: Spec = { port: 22, auth: { method: 'auto', key_files: [], agent: true, password: 'prompt', passphrase: 'prompt' }, host_keys: { on_unknown: 'ask' }, ...connectionDefaults(defaultSettings), ssh: { ConnectTimeout: 15, ServerAliveInterval: 30, ServerAliveCountMax: 3, ForwardAgent: false } };
 export type ProfileDraft = { token: string; id?: string; file: string; spec: PublicSpec; tags: string[] };
 export type ProfileChanges = { token: string; values: Spec; reset: ProfileField[]; tags?: string[] };
 export type ProfileSaveResult = { profileId: string; connectionId?: string; connectionError?: string };
@@ -332,7 +350,7 @@ export interface API {
   /** Answers a `question` event: whether the user chose to leave the page or open the link. */
   answerQuestion(id: string, proceed: boolean): void;
   setFullscreen(mode: FullscreenMode): Promise<void>;
-  settings(patch: Partial<Settings>): Promise<void>;
+  settings(patch: SettingsPatch): Promise<void>;
   details(id: string): Promise<ConnectionInfo>;
   connect(target: ConnectTarget): Promise<string>;
   disconnect(id: string): Promise<void>;

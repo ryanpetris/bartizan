@@ -59,7 +59,7 @@ await withDirectory('titlebar', async (directory, cleanup) => {
   };
 
   for (const appearance of ['light', 'dark', 'system']) {
-    await api('settings', { appearance });
+    await api('settings', { ui: { color_mode: appearance } });
     const dark = await application.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors);
     await expect.poll(() => page.locator('.rail-topbar').evaluate(node => getComputedStyle(node).backgroundColor)).toBe(dark ? 'rgb(26, 28, 35)' : 'rgb(252, 252, 253)');
     assert.equal(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches), dark);

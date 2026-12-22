@@ -23,7 +23,7 @@ await withDirectory('sessions', async (directory, cleanup) => {
   const tmuxAt = (path, ...args) => execFileSync('/usr/bin/tmux', ['-S', path, ...args], { encoding: 'utf8' });
   const tmux = (...args) => tmuxAt(socket, ...args);
   const sshd = await startSshd(directory, { config: `ForceCommand ${shell}\n` }); cleanup(sshd.stop);
-  const config = await writeConfig(directory, { test: sshProfile(sshd), other: sshProfile(sshd) }, { terminalWebgl: false });
+  const config = await writeConfig(directory, { test: sshProfile(sshd), other: sshProfile(sshd) }, { terminal: { webgl: false } });
   const app = await launch(directory, config); cleanup(app.close);
   const { api, page, waitState, chooseConnection, application, errors } = app;
   await page.evaluate(() => {
@@ -58,7 +58,7 @@ await withDirectory('sessions', async (directory, cleanup) => {
   const listed = (await app.state()).connections[0].remoteSessions.sessions;
   assert.equal(new Set(listed.map(s => s.key)).size, 5);
   assert.notEqual(listed.find(s => s.label === 'build').source, listed.find(s => s.label === 'other-server').source);
-  for (const theme of ['tabs', 'console', 'rail']) { await api('settings', { theme }); await tab().click(); await expect(page.locator('.remote-sessions')).toBeVisible(); }
+  for (const theme of ['tabs', 'console', 'rail']) { await api('settings', { ui: { theme } }); await tab().click(); await expect(page.locator('.remote-sessions')).toBeVisible(); }
   await expect(page.locator('.remote-entry + .details-entry')).toBeVisible();
   await page.locator('.nav-item[data-kind="details"]').click();
   await expect(page.locator('.process-row').filter({ hasText: 'Bartizan Helper' }).locator('.process-status')).toHaveText('Running');
@@ -127,9 +127,9 @@ await withDirectory('sessions', async (directory, cleanup) => {
   await expect(page.locator('.remote-row[data-standing="open"]')).toHaveCount(0);
   const otherDraft = await api('profileDraft', 'other');
   await api('profileSave', { token: otherDraft.token, values: { remote_sessions: false, terminal: { font_size: 18 } }, reset: [], connect: false });
-  await api('settings', { remoteSessionIntegration: false, terminalFontSize: 22 });
+  await api('settings', { remote_sessions: false, terminal: { font_size: 22 } });
   await waitState(s => s.connections.every(c => !c.remoteSessions), 'discovery disabled across connections');
-  await api('settings', { remoteSessionIntegration: true });
+  await api('settings', { remote_sessions: true });
   await waitState(s => s.connections.find(c => c.id === id)?.remoteSessions?.sessions.length === 5, 'inherited discovery starts');
   assert.equal((await app.state()).connections.find(c => c.id === second).remoteSessions, undefined);
   assert.equal((await app.state()).connections.find(c => c.id === second).terminal.font_size, 18);
@@ -148,12 +148,12 @@ await withDirectory('sessions', async (directory, cleanup) => {
   await waitState(s => !s.connections[0].remoteSessions.sessions.some(x => x.label === 'scratch'), 'killed session reconciles');
   assert.throws(() => tmux('has-session', '-t', 'scratch'));
   const retainedHelper = (await app.state()).connections[0].processes.find(p => p.name === 'Bartizan Helper').pid;
-  await api('settings', { remoteSessionIntegration: false });
+  await api('settings', { remote_sessions: false });
   await waitState(s => !s.connections[0].remoteSessions, 'integration disabled');
   await expect(tab()).toHaveCount(0);
   process.kill(retainedHelper, 0);
   assert.equal((await app.state()).connections[0].processes.find(p => p.name === 'Bartizan Helper').pid, retainedHelper);
-  await api('settings', { remoteSessionIntegration: true });
+  await api('settings', { remote_sessions: true });
   // The page is there as soon as discovery is on.
   await waitState(s => s.connections[0].remoteSessions, 'integration on');
   await expect(tab()).toBeVisible();
@@ -170,19 +170,19 @@ await withDirectory('sessions', async (directory, cleanup) => {
   await writeFile(failHelper, '');
   process.kill(retainedHelper, 'SIGKILL');
   await waitState(s => s.connections[0].processes.some(p => p.name === 'Bartizan Helper' && p.status === 'retrying'), 'helper backoff');
-  await api('settings', { remoteSessionIntegration: false });
+  await api('settings', { remote_sessions: false });
   await waitState(s => !s.connections[0].processes.some(p => p.name === 'Bartizan Helper'), 'backoff cancelled');
   await new Promise(resolve => setTimeout(resolve, 1500));
   assert.equal(await readFile(pidFile, 'utf8'), lastStartedHelper, 'Releasing integration demand cancels restart');
   await unlink(failHelper);
-  await api('settings', { remoteSessionIntegration: true });
+  await api('settings', { remote_sessions: true });
   await waitState(s => s.connections[0].remoteSessions?.sessions.length === 4, 'integration starts helper after cancelled backoff');
   await app.recordOutput();
   const retained = (await app.state()).terminals.find(t => t.remoteSession?.label === 'other-server');
   const keptCount = (await app.state()).terminals.length;
   await api('disconnect', id);
   tmuxAt(secondSocket, 'kill-server');
-  await api('settings', { remoteSessionIntegration: false });
+  await api('settings', { remote_sessions: false });
   await api('reconnect', id);
   await expect.poll(() => app.output(retained.id)).toContain('Terminal exited with code');
   await waitState(s => s.terminals.find(t => t.id === retained.id)?.status === 'closed');
@@ -209,7 +209,7 @@ await withDirectory('sessions', async (directory, cleanup) => {
   await api('disconnect', id);
   await api('reconnect', id);
   await expect.poll(() => tmuxAt(secondSocket, 'display-message', '-p', '-t', 'other-server', '#{session_attached}').trim()).toBe('1');
-  await api('settings', { remoteSessionIntegration: true });
+  await api('settings', { remote_sessions: true });
   await waitState(s => s.connections[0].processes.some(p => p.name === 'Bartizan Helper' && p.status === 'running'));
   console.log('Remote terminals reuse their saved attach commands without discovery; failures append red terminal history and stay manual until a successful retry.');
   const finalHelper = (await app.state()).connections[0].processes.find(p => p.name === 'Bartizan Helper').pid;

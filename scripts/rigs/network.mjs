@@ -31,16 +31,17 @@ await withDirectory('network', async (directory, cleanup) => {
   cleanup(() => process.kill(Number(/SSH_AGENT_PID=(\d+)/.exec(agentOutput)[1])));
   execFileSync('ssh-add', [join(directory, 'client')], { env: { ...process.env, SSH_AUTH_SOCK: agentSocket }, stdio: 'ignore' });
 
-  const literal = { source: 'literal', value: password };
-  const automatic = { method: 'auto', agent: 'none', identity_files: [join(directory, 'unauthorized')], password: literal };
+  const literal = { literal: password };
+  const automatic = { method: 'auto', agent: false, key_files: [join(directory, 'unauthorized')], password: literal };
+  const host = '127.0.0.1';
   const config = await writeConfig(directory, {
-    unchecked: { host_keys: { policy: 'off' }, auth: automatic },
-    strict: { host_keys: { policy: 'strict' }, auth: automatic },
-    password: { auth: { method: 'password', password: literal } },
-    agent: { auth: { method: 'agent' }, ssh: { ForwardAgent: true } },
-    interactive: { auth: { method: 'keyboard-interactive' } },
-    cancelled: { auth: { method: 'password' } },
-  }, {}, { host: '127.0.0.1', port, username: 'node', host_keys: { policy: 'accept-new' } });
+    unchecked: { host, host_keys: { on_unknown: 'ignore' }, auth: automatic },
+    strict: { host, host_keys: { on_unknown: 'reject' }, auth: automatic },
+    password: { host, auth: { method: 'password', password: literal } },
+    agent: { host, auth: { method: 'agent' }, ssh: { ForwardAgent: true } },
+    interactive: { host, auth: { method: 'keyboard-interactive' } },
+    cancelled: { host, auth: { method: 'password' } },
+  }, {}, { port, user: 'node', host_keys: { on_unknown: 'accept-new' } });
   const app = await launch(directory, config, { env: { SSH_AUTH_SOCK: agentSocket } }); cleanup(app.close);
   const { application, api, waitState, recordOutput, output, errors } = app;
   await recordOutput();
@@ -57,7 +58,7 @@ await withDirectory('network', async (directory, cleanup) => {
   const unchecked = await connect('unchecked');
   const uncheckedState = await status(unchecked, 'connected');
   assert.ok(!uncheckedState.challenges.some(item => item.connectionId === unchecked));
-  assert.equal(uncheckedState.profiles.find(p => p.id === 'unchecked').spec.host_keys.public_keys, undefined);
+  assert.equal(uncheckedState.profiles.find(p => p.id === 'unchecked').spec.host_keys.pinned, undefined);
   await api('disconnect', unchecked);
   await rejected(await connect('strict'), 'Host key verification failed');
   console.log('Automatic password authentication signs in without prompts, and an unchecked host key is not trusted later.');

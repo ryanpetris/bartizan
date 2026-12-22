@@ -65,8 +65,8 @@ function ProfileSummary({ profile }: { profile: Profile }) {
 function DestinationSummary({ destination }: { destination: NonNullable<ReturnType<typeof parseDestination>> }) {
   const { host } = destination,
     defaults = store.state.defaults;
-  const username = destination.username ?? defaults.username;
-  const parts = endpointParts(host, username, destination.port ?? defaults.port, destination.port !== undefined);
+  const username = destination.user ?? defaults.user ?? undefined;
+  const parts = endpointParts(host, username, destination.port ?? defaults.port ?? undefined, destination.port !== undefined);
   return (
     <>
       <span className="tile" aria-hidden="true">

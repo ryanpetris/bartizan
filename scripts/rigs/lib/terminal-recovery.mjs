@@ -75,7 +75,7 @@ export async function checkTerminalRecovery({ page, api, state, config, sshd, re
   await expect(textarea).toBeFocused();
   const chipDot = page.locator(`.connection-chip[data-id="${connection}"] .status-dot`);
   for (const theme of ['rail', 'tabs', 'console']) {
-    await api('settings', { theme });
+    await api('settings', { ui: { theme } });
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await shown('Connection failed');
     await expect(retry).toHaveCount(1);
@@ -199,7 +199,7 @@ export async function checkTerminalRecovery({ page, api, state, config, sshd, re
   await row(exited).click();
   await expect(label).toHaveText('Terminal closed');
   await expect(label).toHaveAttribute('aria-live', 'off');
-  await api('settings', { theme: 'rail' });
+  await api('settings', { ui: { theme: 'rail' } });
   await expect(label).toHaveText('Terminal closed');
   await expect(retry).toHaveCount(1);
   const connectedGap = await page.evaluate(() => document.querySelector('.connection-disconnect').getBoundingClientRect().left -
@@ -240,7 +240,7 @@ export async function checkTerminalRecovery({ page, api, state, config, sshd, re
 
   // While the connection reconnects, no terminal offers to reconnect; the shell that had exited stays closed after.
   await row(exited).click();
-  await api('settings', { theme: 'tabs' });
+  await api('settings', { ui: { theme: 'tabs' } });
   const held = await silentPort();
   try {
     await point(held.port);
@@ -256,7 +256,7 @@ export async function checkTerminalRecovery({ page, api, state, config, sshd, re
     await api('disconnect', connection);
   } finally { held.close(); }
   await shown('Disconnected');
-  await api('settings', { theme: 'console' });
+  await api('settings', { ui: { theme: 'console' } });
   await point(sshd.port);
   await retry.press('Enter');
   current = await waitState(s => s.terminals.find(t => t.id === first)?.status === 'connected', 'the cut off terminal to restart');

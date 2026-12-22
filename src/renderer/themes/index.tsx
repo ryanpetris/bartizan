@@ -20,4 +20,4 @@ export type Theme = {
   toasts?: () => ThemeManifest['toasts'] | undefined;
 };
 export const registry: Record<ThemeId, Theme> = { rail, tabs, console: consoleTheme };
-export const activeTheme = () => registry[store.state.settings.theme];
+export const activeTheme = () => registry[store.state.settings.ui.theme];

@@ -10,11 +10,11 @@ test('automatic authentication uses OpenSSH default identity paths unless files 
   const spec = resolveSpec(catalog, undefined, { host: 'example.invalid' });
   const identities = (args: string[]) => execFileSync('ssh', ['-G', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).split('\n').filter(line => line.startsWith('identityfile '));
   assert.deepEqual(identities(sshArgs(spec)), identities(['-F', 'none', 'example.invalid']));
-  assert.deepEqual(spec.auth?.identity_files, []);
-  spec.auth!.identity_files = ['/tmp/selected-key'];
+  assert.deepEqual(spec.auth?.key_files, []);
+  spec.auth!.key_files = ['/tmp/selected-key'];
   const selected = identities(sshArgs(spec));
   assert.ok(selected.includes('identityfile /tmp/selected-key'));
   assert.ok(selected.every(line => !line.includes('~/.ssh/')));
-  spec.auth!.method = 'agent'; spec.auth!.identity_files = [];
+  spec.auth!.method = 'agent'; spec.auth!.key_files = [];
   assert.deepEqual(identities(sshArgs(spec)), ['identityfile none']);
 });

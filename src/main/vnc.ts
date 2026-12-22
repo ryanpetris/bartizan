@@ -2,7 +2,7 @@ import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { sshHost } from '../core/ssh';
-import { specSchema } from '../core/config';
+import { portSchema, specSchema } from '../core/config';
 import { vncLimits, type VncDestination, type VncSession } from '../shared';
 import { channelArgs, sessionError } from './remote-sessions';
 import type { ConnectionController } from './connection';
@@ -10,7 +10,7 @@ import type { SshConnection } from './ssh-connection';
 
 export const vncDestinationSchema = z.strictObject({
   host: specSchema.shape.host.unwrap().default('localhost'),
-  port: specSchema.shape.port.unwrap().default(5900),
+  port: portSchema.default(5900),
 });
 
 /** Opens a direct TCP channel through the master. The SSH server resolves the destination. */

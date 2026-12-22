@@ -104,7 +104,7 @@ export async function testBrowserInteractions(app, httpPort, first) {
       }).toBe(true);
     }
     await colorMode(settings, mode).click();
-    await expect.poll(async () => (await state()).settings.appearance).toBe(mode);
+    await expect.poll(async () => (await state()).settings.ui.color_mode).toBe(mode);
     await closeSettings(page);
     await expect.poll(pageViews).toBe(1);
     await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();

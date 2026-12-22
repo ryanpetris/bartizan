@@ -26,7 +26,7 @@ test('askpass delivers a configured password once and keeps MFA and confirmation
   const broker = new Askpass(challenge => { prompts.push(challenge); broker.answer(challenge.id, 'interactive'); });
   await broker.start();
   try {
-    const env = broker.register('connection', { auth: { method: 'password', password: { source: 'literal', value: 'secret' } } }, '', '');
+    const env = broker.register('connection', { auth: { method: 'password', password: { literal: 'secret' } } }, '', '');
     assert.equal((await request(env.BARTIZAN_SOCKET, env.BARTIZAN_TOKEN, "test@example.invalid's password:")).value, 'secret');
     assert.equal((await request(env.BARTIZAN_SOCKET, env.BARTIZAN_TOKEN, "test@example.invalid's password:")).value, 'interactive');
     assert.equal((await request(env.BARTIZAN_SOCKET, env.BARTIZAN_TOKEN, 'Verification code:')).value, 'interactive');
@@ -44,7 +44,7 @@ test('withdraws disconnected challenges and reports unreadable configured creden
   const broker = new Askpass(challenge => { prompts.push(challenge); notified(); }, id => withdrawn.push(id), (message, connectionId) => errors.push({ message, connectionId }));
   await broker.start();
   try {
-    const env = broker.register('connection', { auth: { method: 'password', password: { source: 'file', path: '/nonexistent/bartizan-secret' } } }, '', '');
+    const env = broker.register('connection', { auth: { method: 'password', password: { file: '/nonexistent/bartizan-secret' } } }, '', '');
     let shown = prompted();
     const reply = request(env.BARTIZAN_SOCKET, env.BARTIZAN_TOKEN, "test@example.invalid's password:");
     await within(shown);
@@ -186,15 +186,15 @@ test('invalid configured credentials explain the format error without exposing v
   try {
     for (const [content, expected] of [[Buffer.from('hidden-credential'.repeat(100)), 'Credential must be at most 1023 UTF-8 bytes'], [Buffer.from([0xe4]), 'Configured credential is not valid UTF-8'], [Buffer.from('hidden\ncredential'), 'Credential must be a single line']] as const) {
       await writeFile(path, content);
-      const env = broker.register('connection', { auth: { method: 'password', password: { source: 'file', path } } }, '', '');
+      const env = broker.register('connection', { auth: { method: 'password', password: { file: path } } }, '', '');
       assert.equal((await request(env.BARTIZAN_SOCKET, env.BARTIZAN_TOKEN, "test@example.invalid's password:")).value, 'manual');
       assert.equal(errors.at(-1), expected);
       broker.unregister('connection');
     }
     await rm(path);
     for (const [password, expected] of [
-      [{ source: 'file', path }, 'Credential file could not be read'],
-      [{ source: 'file', path: '/dev/zero' }, 'Credential source must be a regular file'],
+      [{ file: path }, 'Credential file could not be read'],
+      [{ file: '/dev/zero' }, 'Credential source must be a regular file'],
     ] as const) {
       const env = broker.register('connection', { auth: { method: 'password', password } }, '', '');
       assert.equal((await request(env.BARTIZAN_SOCKET, env.BARTIZAN_TOKEN, "test@example.invalid's password:")).value, 'manual');

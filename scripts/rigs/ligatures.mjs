@@ -62,30 +62,30 @@ await withDirectory('ligatures', async (directory, cleanup) => {
   const joinedId = await open('joined');
   const joined = await pixels();
   const cells = await size(joinedId);
-  await settings({ terminalLigatures: false });
+  await settings({ terminal: { ligatures: false } });
   const separate = await pixels();
   assert.ok(!separate.equals(joined), 'Turning ligatures off redraws operators separately');
   assert.deepEqual(await size(joinedId), cells, 'Ligatures keep the terminal cells');
-  await settings({ terminalLigatures: true });
+  await settings({ terminal: { ligatures: true } });
   assert.ok((await pixels()).equals(joined), 'Turning ligatures on joins operators again');
 
   await open('separate');
   assert.ok((await pixels()).equals(separate), 'A connection that turns ligatures off draws operators separately');
-  await settings({ terminalLigatures: false });
+  await settings({ terminal: { ligatures: false } });
   assert.ok((await pixels()).equals(separate));
-  await settings({ terminalLigatures: true });
+  await settings({ terminal: { ligatures: true } });
   assert.ok((await pixels()).equals(separate), 'The connection setting overrides the global one');
   await show(joinedId);
   assert.ok((await pixels()).equals(joined), 'A connection without its own setting follows the global one');
   console.log('Ligatures change operator pixels without changing cells; a connection setting overrides the global setting.');
 
   const sameCells = async () => isDeepStrictEqual(await size(joinedId), cells);
-  await settings({ terminalFont: 'DejaVu Sans Mono', terminalFontSize: 17 });
+  await settings({ terminal: { font: 'DejaVu Sans Mono', font_size: 17 } });
   await waitFor(async () => !(await sameCells()), 'cells for the new font');
   const plain = await pixels();
-  await settings({ terminalLigatures: false });
+  await settings({ terminal: { ligatures: false } });
   assert.ok((await pixels()).equals(plain), 'A font without ligatures keeps operator spacing');
-  await settings({ terminalFont: 'JetBrains Mono', terminalFontSize: 13, terminalLigatures: true });
+  await settings({ terminal: { font: 'JetBrains Mono', font_size: 13, ligatures: true } });
   await waitFor(sameCells, 'cells for the bundled font');
   assert.ok((await pixels()).equals(joined));
   console.log('A font without ligatures draws operators the same with ligatures on or off.');

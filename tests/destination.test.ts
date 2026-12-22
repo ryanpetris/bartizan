@@ -12,13 +12,13 @@ import { sshArgs } from '../src/core/ssh';
 test('destinations share hostname and IP validation with profiles and SSH arguments', async () => {
   for (const host of ['localhost', 'dev_box', 'dev.example.internal', 'host.example.', '192.0.2.1', '::1', '2001:db8::1', '::ffff:192.0.2.1', 'fe80::1%eth0', 'fe80::1%1']) {
     assert.deepEqual(parseDestination(host), { host });
-    assert.deepEqual(parseDestination(` user@${host} `), { host, username: 'user' });
+    assert.deepEqual(parseDestination(` user@${host} `), { host, user: 'user' });
     assert.equal(specSchema.parse({ host }).host, host);
   }
   for (const input of ['', ' ', '@host', 'user@', '-host', '-user@host', 'a b', 'ssh://host', 'host/path', 'host?x', 'host#x', 'bad..host', 'bad.-host', 'host-.local', '[localhost]', '[192.0.2.1]', '[::1', '::1]', '[[::1]]', '999.1.1.1', '127.00.0.1', '1.2.3', '1:2:3', 'fe80::1%', 'fe80::1%bad%scope', 'fe80::1%bad/scope', '\nlocalhost', 'localhost\u0085', 'a'.repeat(64) + '.local']) {
     assert.equal(parseDestination(input), undefined, input);
   }
-  assert.deepEqual(parseDestination('user@[fe80::1%eth0]'), { host: 'fe80::1%eth0', username: 'user' });
+  assert.deepEqual(parseDestination('user@[fe80::1%eth0]'), { host: 'fe80::1%eth0', user: 'user' });
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-destinations-'));
   try {
     writeProfiles(directory, { example: 'host: "[::1]"' });
@@ -34,13 +34,13 @@ test('destinations share hostname and IP validation with profiles and SSH argume
     assert.match(effective, /^port 222$/m);
     assert.equal(resolveSpec({ ...catalog, defaults: { port: 2200 } }, undefined, parseDestination('::1')!).port, 2200);
     assert.equal(resolveSpec({ ...catalog, defaults: { port: 2200 } }, undefined, parseDestination('[::1]:222')!).port, 222);
-    assert.equal(resolveSpec(catalog, undefined, specSchema.parse({ host: '[::1]' })).username, undefined);
+    assert.equal(resolveSpec(catalog, undefined, specSchema.parse({ host: '[::1]' })).user, undefined);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
 
 test('international destinations and usernames reach OpenSSH in separate arguments', () => {
-  const destination = { host: 'bücher.invalid', username: 'team member@realm', port: 222 };
+  const destination = { host: 'bücher.invalid', user: 'team member@realm', port: 222 };
   assert.deepEqual(parseDestination('team member@realm@bücher.invalid:222'), destination);
   const spec = specSchema.parse(destination);
   assert.deepEqual(spec, destination);
@@ -53,7 +53,7 @@ test('destination ports require brackets for IPv6 and integers from 1 to 65535',
   for (const [input, host] of [['192.0.2.1', '192.0.2.1'], ['example.com', 'example.com'], ['[2001:db8::1]', '2001:db8::1'], ['[fe80::1%eth0]', 'fe80::1%eth0']]) {
     for (const port of [1, 222, 65535]) {
       assert.deepEqual(parseDestination(`${input}:${port}`), { host, port });
-      assert.deepEqual(parseDestination(` user@${input}:${port} `), { host, port, username: 'user' });
+      assert.deepEqual(parseDestination(` user@${input}:${port} `), { host, port, user: 'user' });
     }
   }
   assert.deepEqual(parseDestination('2001:db8::1:222'), { host: '2001:db8::1:222' });

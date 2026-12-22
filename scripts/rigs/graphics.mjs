@@ -36,7 +36,7 @@ await withDirectory('graphics', async (directory, cleanup) => {
   const webgl = settingsDialog.getByRole('switch', { name: 'WebGL Rendering', exact: true });
   await expect(webgl).toBeChecked();
   await webgl.uncheck();
-  await expect.poll(async () => (await state()).settings.terminalWebgl).toBe(false);
+  await expect.poll(async () => (await state()).settings.terminal.webgl).toBe(false);
   await closeSettings(page);
   await expect(canvas).toHaveCount(0);
   await select(first);
@@ -44,24 +44,24 @@ await withDirectory('graphics', async (directory, cleanup) => {
   await expect(page.locator('.terminal-surface:not([hidden]) .xterm-rows')).toBeVisible();
   await api('input', first, "echo DOM_RENDERING_OK\n");
   await expect(page.locator('.terminal-surface:not([hidden]) .xterm-rows')).toContainText('DOM_RENDERING_OK');
-  await api('settings', { terminalWebgl: true });
+  await api('settings', { terminal: { webgl: true } });
   await expect(canvas).toHaveCount(1);
 
   for (const enabled of [true, false]) {
-    await api('settings', { terminalWebgl: !enabled });
+    await api('settings', { terminal: { webgl: !enabled } });
     const override = await api('connect', { profileId: enabled ? 'enabled' : 'disabled' });
     const connected = await waitState(s => s.terminals.some(t => t.connectionId === override && t.status === 'connected'));
     await app.chooseConnection(override);
     await select(connected.terminals.find(t => t.connectionId === override).id);
     if (!enabled) await expect(page.locator('.terminal-surface:not([hidden]) .xterm-rows')).toBeVisible();
     await expect(canvas).toHaveCount(enabled ? 1 : 0);
-    await api('settings', { terminalWebgl: enabled });
-    await api('settings', { terminalWebgl: !enabled });
+    await api('settings', { terminal: { webgl: enabled } });
+    await api('settings', { terminal: { webgl: !enabled } });
     await expect(canvas).toHaveCount(enabled ? 1 : 0);
     await api('disconnect', override);
     await api('removeConnection', override);
   }
-  await api('settings', { terminalWebgl: true });
+  await api('settings', { terminal: { webgl: true } });
   await app.chooseConnection(connection);
   await select(first);
   await expect(canvas).toHaveCount(1);
@@ -148,7 +148,7 @@ await withDirectory('graphics', async (directory, cleanup) => {
   await expect(canvas).toHaveCount(1);
   await select(first);
   await expect(canvas).toHaveCount(1);
-  await api('settings', { terminalWebgl: false });
+  await api('settings', { terminal: { webgl: false } });
   await expect(page.locator('.terminal-surface .xterm-screen > canvas:not(.xterm-link-layer)')).toHaveCount(0);
   assert.ok(await page.evaluate(() => window.fullContext.isContextLost()));
   await expect(page.locator('.terminal-surface:not([hidden]) .xterm-rows')).toContainText('HIDDEN_42');
@@ -157,7 +157,7 @@ await withDirectory('graphics', async (directory, cleanup) => {
   const rows = page.locator('.terminal-surface:not([hidden]) .xterm-rows');
   await expect(rows).toContainText('DOM_SPACING_OK');
   assert.ok(Math.abs(await rows.evaluate(node => parseFloat(node.style.letterSpacing))) < 1, 'DOM letter spacing is measured');
-  await api('settings', { terminalWebgl: true });
+  await api('settings', { terminal: { webgl: true } });
   await expect(canvas).toHaveCount(1);
   console.log('A terminal that leaves WebGL while hidden draws through the DOM renderer with measured letter spacing.');
 
@@ -249,9 +249,9 @@ await withDirectory('graphics', async (directory, cleanup) => {
   await select(second);
   await expect(canvas).toHaveCount(0);
   await expect(page.locator('#error-count')).toHaveText('1');
-  await api('settings', { terminalWebgl: false });
+  await api('settings', { terminal: { webgl: false } });
   await expect(page.locator('#error-count')).toBeHidden();
-  await api('settings', { terminalWebgl: true });
+  await api('settings', { terminal: { webgl: true } });
   await expect(page.locator('#error-count')).toHaveText('1');
   console.log('Graphics errors persist through backend updates and history clearing, resolve per terminal, and collapse to one global failure.');
 

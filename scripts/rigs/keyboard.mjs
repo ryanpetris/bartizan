@@ -14,7 +14,7 @@ const press = (page, keys) => page.keyboard.press(keys);
 await withDirectory('keyboard', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
   cleanup(sshd.stop);
-  const config = await writeConfig(directory, { fixture: sshProfile(sshd) }, { remoteSessionIntegration: false });
+  const config = await writeConfig(directory, { fixture: sshProfile(sshd) }, { remote_sessions: false });
   const vncPort = await freePort();
   const desktop = spawn('Xtigervnc', ['-displayfd', '1', '-rfbport', String(vncPort), '-localhost', '-SecurityTypes', 'None', '-geometry', '320x200'], { stdio: ['ignore', 'pipe', 'ignore'] });
   cleanup(() => desktop.kill());
@@ -74,7 +74,7 @@ await withDirectory('keyboard', async (directory, cleanup) => {
     webContents.getFocusedWebContents()?.getURL())).toBe(origin + path);
 
   for (const theme of ['rail', 'tabs', 'console']) {
-    await api('settings', { theme });
+    await api('settings', { ui: { theme } });
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await row(page, 'terminal', second).click();
     await press(page, 'Control+Tab');

@@ -6,7 +6,7 @@ import type { Spec } from '../core/config';
 export const quoteShell = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 /** Every channel must use the existing master, including when its socket disappears. */
 export function channelArgs(socket: string, spec: Spec): string[] {
-  return ['-F', 'none', '-S', socket, '-o', 'ControlMaster=no', '-o', 'ProxyCommand=/bin/false', '-o', 'BatchMode=yes', '-o', `ForwardAgent=${spec.ssh?.ForwardAgent ? 'yes' : 'no'}`, '-p', String(spec.port ?? 22), ...(spec.username ? ['-l', spec.username] : [])];
+  return ['-F', 'none', '-S', socket, '-o', 'ControlMaster=no', '-o', 'ProxyCommand=/bin/false', '-o', 'BatchMode=yes', '-o', `ForwardAgent=${spec.ssh?.ForwardAgent ? 'yes' : 'no'}`, '-p', String(spec.port ?? 22), ...(spec.user ? ['-l', spec.user] : [])];
 }
 export const sessionError = (output: string) => stripVTControlCharacters(output).split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(-3).join('\n').slice(-1024).replace(/^[\uDC00-\uDFFF]/, '');
 export function loginCommand(command: string): string {

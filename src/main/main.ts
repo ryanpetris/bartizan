@@ -48,7 +48,10 @@ else {
   useElectronDirectory(process.env.XDG_CACHE_HOME);
   app.commandLine.appendSwitch('disable-http-cache');
   app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'disable_non_proxied_udp');
-  void app.whenReady().then(openWindow);
+  void app.whenReady().then(openWindow).catch(error => {
+    dialog.showErrorBox('Startup failed', String(error));
+    app.exit(1);
+  });
 }
 async function openWindow() {
   observeGraphics();
@@ -57,10 +60,10 @@ async function openWindow() {
   try { config = configurationDirectory(args, process.cwd(), directory); }
   catch (error) { console.error(String(error)); app.exit(1); return; }
   let settings = { ...defaultSettings };
-  nativeTheme.themeSource = settings.appearance;
+  nativeTheme.themeSource = settings.ui.color_mode;
   // The native window controls follow the theme's title bar and the appearance.
   const titleBarOverlay = (modal = false) => {
-    const { height, dark, light } = themes[settings.theme].controls;
+    const { height, dark, light } = themes[settings.ui.theme].controls;
     const { color, symbolColor, modalSymbolColor } = nativeTheme.shouldUseDarkColors ? dark : light;
     // Let the header backdrop show through the native button strip.
     return { height, color: modal ? '#00000000' : color, symbolColor: modal ? modalSymbolColor : symbolColor };
@@ -96,7 +99,7 @@ async function openWindow() {
   const backend = await createBackend({
     config, helper: join(__dirname, 'askpass.cjs'),
     capabilities: { embeddedBrowser: true, nativeFilePicker: true, externalBrowser: externalBrowserAvailable(), vnc: true }, send,
-    appearance(value) { settings = value; nativeTheme.themeSource = settings.appearance; updateTitleBar(); },
+    appearance(value) { settings = value; nativeTheme.themeSource = settings.ui.color_mode; updateTitleBar(); },
     extend({ sessions, send, handle, serialize, terminalConnection, reportError }) {
   const browsers = new BrowserWindowController();
   // Each question settles with the user's answer. It settles unanswered if withdrawn, if the renderer navigates or

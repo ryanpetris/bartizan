@@ -37,7 +37,7 @@ await withDirectory('config', async (directory, cleanup) => {
   });
   assert.equal((await state()).file, file);
   assert.deepEqual((await readdir(data)).sort(), ['config.yaml']);
-  assert.equal(await readFile(join(data, 'config.yaml'), 'utf8'), 'version: 2\n');
+  assert.equal(await readFile(join(data, 'config.yaml'), 'utf8'), 'version: 3\n');
   await assert.rejects(access(file), { code: 'ENOENT' });
   // Connect keeps its initial search focus, and Home offers a direct way to create the first profile.
   let connect = page.locator('.connect');
@@ -134,27 +134,27 @@ await withDirectory('config', async (directory, cleanup) => {
   await writeFile(join(data, 'profiles/fixture.yaml'), `host: example.invalid
 auth:
   method: key
-  identity_files: [keys/work]
+  key_files: [keys/work]
 `);
   await symlink('fixture.yaml', join(data, 'profiles/alias.yaml'));
   await writeFile(defaults, '# port: 2201\n');
-  await writeFile(file, 'appearance: dark\nterminalAppearance: dark\nfuture: true\n');
+  await writeFile(file, 'ui: {color_mode: dark}\nterminal: {color_mode: dark}\nfuture: true\n');
   await app.api('reloadConfig');
   const draft = await app.api('profileDraft', 'fixture');
   assert.equal(draft.file, join(data, 'profiles/fixture.yaml'));
-  await app.api('settings', { terminalLigatures: false });
-  await app.api('settings', { appearance: 'light' });
-  await app.api('profileSave', { token: draft.token, values: { label: 'Edited', auth: { method: 'auto' } }, reset: [], connect: false });
-  assert.deepEqual(parse(await readFile(file, 'utf8')), { appearance: 'light', terminalAppearance: 'dark', terminalLigatures: false });
-  assert.deepEqual((await state()).profiles.map(p => [p.id, p.spec.label]), [['alias', 'Edited'], ['fixture', 'Edited']]);
+  await app.api('settings', { terminal: { ligatures: false } });
+  await app.api('settings', { ui: { color_mode: 'light' } });
+  await app.api('profileSave', { token: draft.token, values: { name: 'Edited', auth: { method: 'auto' } }, reset: [], connect: false });
+  assert.deepEqual(parse(await readFile(file, 'utf8')), { ui: { color_mode: 'light' }, terminal: { color_mode: 'dark', ligatures: false } });
+  assert.deepEqual((await state()).profiles.map(p => [p.id, p.spec.name]), [['alias', 'Edited'], ['fixture', 'Edited']]);
   const saved = parse(await readFile(draft.file, 'utf8'));
-  assert.deepEqual(saved.auth, { method: 'auto', identity_files: ['keys/work'] });
+  assert.deepEqual(saved.auth, { method: 'auto', key_files: ['keys/work'] });
   assert.equal(saved.host, 'example.invalid');
 
   await writeFile(join(data, 'config.yaml'), 'version: 99\n');
   await assert.rejects(app.api('reloadConfig'), /unsupported version/);
   assert.deepEqual((await state()).profiles.map(p => p.id), ['alias', 'fixture']);
-  await assert.rejects(app.api('settings', { appearance: 'light' }), /unsupported version/);
+  await assert.rejects(app.api('settings', { ui: { color_mode: 'light' } }), /unsupported version/);
   const pending = await app.api('profileDraft');
   await assert.rejects(app.api('profileSave', { token: pending.token, id: 'new', values: {}, reset: [], connect: false }), /unsupported version/);
   console.log('An unsupported version blocks reload and saves.');
@@ -162,12 +162,12 @@ auth:
   const restricted = join(directory, 'restricted');
   const profiles = join(restricted, 'profiles');
   await mkdir(profiles, { recursive: true });
-  await writeFile(join(restricted, 'config.yaml'), 'version: 2\n');
-  await writeFile(join(restricted, 'settings.yaml'), 'terminalFontSize: 18\n');
+  await writeFile(join(restricted, 'config.yaml'), 'version: 3\n');
+  await writeFile(join(restricted, 'settings.yaml'), 'terminal: {font_size: 18}\n');
   await chmod(profiles, 0o000);
   try {
     ({ state } = await start(restricted, { continueOnError: true }));
-    assert.equal((await state()).settings.terminalFontSize, 18);
+    assert.equal((await state()).settings.terminal.font_size, 18);
     assert.match((await state()).configError, /profiles/);
   } finally { await chmod(profiles, 0o700); }
   console.log('An unreadable profiles directory leaves settings available.');

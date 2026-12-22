@@ -6,7 +6,7 @@ import { checkTerminalRecovery } from './lib/terminal-recovery.mjs';
 
 await withDirectory('details', async (directory, cleanup) => {
   const sshd = await startSshd(directory); cleanup(sshd.stop);
-  const config = await writeConfig(directory, { test: sshProfile(sshd) }, { remoteSessionIntegration: false });
+  const config = await writeConfig(directory, { test: sshProfile(sshd) }, { remote_sessions: false });
   const app = await launch(directory, config); cleanup(app.close);
   const { api, page, waitState, application } = app;
   const id = await api('connect', { profileId: 'test' });
@@ -17,7 +17,7 @@ await withDirectory('details', async (directory, cleanup) => {
   const tab = page.locator('.nav-item[data-kind="details"]');
   const details = page.locator('.connection-details');
   for (const theme of ['rail', 'tabs', 'console']) {
-    await api('settings', { theme });
+    await api('settings', { ui: { theme } });
     await expect(tab).toBeVisible();
     await expect(tab).toHaveAttribute('draggable', 'false');
     await tab.click();
@@ -32,7 +32,7 @@ await withDirectory('details', async (directory, cleanup) => {
     // Rail rules the connection's pages off from its items; the other themes keep them outside the scrolling list.
     if (theme === 'rail') assert.equal(await page.locator('.connection-pages').evaluate(node => getComputedStyle(node).borderTopWidth), '1px');
     else assert.equal(await tab.evaluate(node => Boolean(node.closest('.tabs-strip, .console-scroll'))), false);
-    await api('settings', { remoteSessionIntegration: true });
+    await api('settings', { remote_sessions: true });
     await expect(details.locator('.process-status')).toHaveText(['Running']);
     await expect(details.locator('.process-pid')).toHaveText(/^PID \d+$/);
     await expect(details.locator('[aria-labelledby="security-title"]')).toHaveCount(security ? 1 : 0);
@@ -59,7 +59,7 @@ await withDirectory('details', async (directory, cleanup) => {
       })).toBe(true);
     }
     if (process.env.BARTIZAN_DETAILS_SCREENSHOTS) await page.screenshot({ path: join(process.env.BARTIZAN_DETAILS_SCREENSHOTS, `details-${theme}.png`) });
-    await api('settings', { remoteSessionIntegration: false });
+    await api('settings', { remote_sessions: false });
     await expect(details.locator('.process-status')).toHaveText(['Running']);
   }
   const terminal = (await app.state()).terminals[0].id;

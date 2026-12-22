@@ -24,7 +24,7 @@ export const colorMode = (dialog, mode) => dialog.getByRole('radiogroup', { name
 export async function chooseAppearance(app, mode) {
   const dialog = await openSettings(app.page);
   await colorMode(dialog, mode).click();
-  await expect.poll(async () => (await app.state()).settings.appearance).toBe(mode);
+  await expect.poll(async () => (await app.state()).settings.ui.color_mode).toBe(mode);
   await closeSettings(app.page);
 }
 /** Reads the background of a select's option list, which it opens and closes again. */
