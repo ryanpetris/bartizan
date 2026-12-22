@@ -49,7 +49,7 @@ export class SshConnection {
       const temporary = mkdtempSync(join(tmpdir(), 'bartizan-ssh-'));
       this.socket = join(temporary, 'mux');
       this.cleanup = () => { clearInterval(this.probe); this.askpass.unregister(this.id); rmSync(temporary, { recursive: true, force: true }); };
-      const pins = this.spec.host_keys?.pinned?.map(keyMaterial) ?? [];
+      const pins = this.spec.trust?.pinned?.map(keyMaterial) ?? [];
       const helper = usesHostKeyHelper(this.spec) ? join(temporary, 'host-key') : undefined;
       if (helper) writeFileSync(helper, '#!/bin/sh\nexport ELECTRON_RUN_AS_NODE=1\nexec "$BARTIZAN_EXEC" "$BARTIZAN_HOST_KEY_JS" "$@"\n', { mode: 0o700 });
       this.port = await unusedPort();

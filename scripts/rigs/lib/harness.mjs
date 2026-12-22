@@ -153,13 +153,13 @@ export async function startSshd(directory, { host = '127.0.0.1', passphrase = ''
 export const publicKeyOf = file => readFileSync(file, 'utf8').trim().split(' ', 2).join(' ');
 
 export const sshProfile = sshd => ({
-  host: sshd.host, port: sshd.port, auth: { method: 'key', key_files: [sshd.identity] }, host_keys: { on_unknown: 'accept-new' },
+  host: sshd.host, port: sshd.port, auth: { method: 'key', key_files: [sshd.identity] }, trust: { on_unknown: 'accept-new' },
 });
 
 export async function writeConfig(directory, profiles, settings = {}, defaults) {
   const root = join(directory, 'configuration');
   await mkdir(join(root, 'profiles'), { recursive: true });
-  await writeFile(join(root, 'config.yaml'), 'version: 3\n');
+  await writeFile(join(root, 'config.yaml'), 'version: 4\n');
   await writeFile(join(root, 'settings.yaml'), stringify(settings));
   if (defaults) await writeFile(join(root, 'defaults.yaml'), stringify(defaults));
   for (const [id, profile] of Object.entries(profiles)) await writeFile(join(root, 'profiles', id + '.yaml'), stringify(profile));

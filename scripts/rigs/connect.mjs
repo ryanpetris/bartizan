@@ -19,7 +19,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { host: '::1', config: configLines });
   cleanup(sshd.stop);
   const config = await writeConfig(directory, { loopback: { name: 'IPv6 profile', host: '[::1]' } }, { remote_sessions: false }, {
-    port: sshd.port, auth: { method: 'key', key_files: [sshd.identity] }, host_keys: { on_unknown: 'accept-new' },
+    port: sshd.port, auth: { method: 'key', key_files: [sshd.identity] }, trust: { on_unknown: 'accept-new' },
   });
   const profileFile = join(config, 'profiles/loopback.yaml'), defaults = join(config, 'defaults.yaml');
   const source = await readFile(profileFile, 'utf8'), shared = await readFile(defaults, 'utf8');
@@ -56,7 +56,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   await recordOutput();
 
   const connectWithPin = async publicKey => {
-    await writeFile(profileFile, stringify({ ...parse(source), host_keys: { on_unknown: 'ask', pinned: [publicKeyOf(publicKey)] } }));
+    await writeFile(profileFile, stringify({ ...parse(source), trust: { on_unknown: 'ask', pinned: [publicKeyOf(publicKey)] } }));
     await api('reloadConfig');
     return api('connect', { profileId: 'loopback' });
   };
@@ -104,7 +104,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   await homeView.getByRole('button', { name: 'Edit Host Keys' }).click();
   const editor = dialogs.locator('#connection-dialog');
   await expect(editor.locator('#connection-panel-host-keys')).toBeVisible();
-  const pins = editor.locator('[data-path="host_keys.pinned"]');
+  const pins = editor.locator('[data-path="trust.pinned"]');
   await pins.getByRole('button', { name: `Remove ${publicKeyOf(`${sshd.identity}.pub`)}` }).click();
   await pins.getByRole('textbox').fill(publicKeyOf(sshd.hostKey));
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
@@ -473,7 +473,7 @@ await withDirectory('connect', async (directory, cleanup) => {
     assert.equal((await app.state()).connections.length, 0, invalid);
   }
   await leaveConnect();
-  assert.deepEqual(parse(await readFile(profileFile, 'utf8')).host_keys.pinned, [publicKeyOf(sshd.hostKey)]);
+  assert.deepEqual(parse(await readFile(profileFile, 'utf8')).trust.pinned, [publicKeyOf(sshd.hostKey)]);
   assert.equal(await readFile(defaults, 'utf8'), shared);
   assert.deepEqual(errors, []);
   console.log('Invalid destinations that match no profile offer nothing to connect, and only the saved profile records its public key.');

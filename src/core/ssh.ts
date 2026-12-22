@@ -9,15 +9,15 @@ export const sshHost = (host: string) => /[^\x00-\x7f]/.test(host) ? domainToASC
 const quoteArgument = (value: string) => '"' + value.replaceAll('\\', '\\\\').replaceAll('"', '\\"') + '"';
 const quoteOption = (value: string) => quoteArgument(value.replaceAll('%', '%%'));
 
-export function usesHostKeyHelper({ host_keys: keys }: Spec) {
-  return Boolean(keys?.pinned?.length) || (keys?.on_unknown !== 'reject' && keys?.on_unknown !== 'ignore');
+export function usesHostKeyHelper({ trust }: Spec) {
+  return Boolean(trust?.pinned?.length) || (trust?.on_unknown !== 'reject' && trust?.on_unknown !== 'ignore');
 }
 
 export function sshArgs(spec: Spec, socksPort?: number | '<allocated port>', hostKeyHelper = '<host-key helper>'): string[] {
   const args = ['-F', 'none'];
   const option = (key: string, value: string | number | boolean) => args.push('-o', `${key}=${typeof value === 'boolean' ? (value ? 'yes' : 'no') : value}`);
   const verify = usesHostKeyHelper(spec);
-  const unchecked = !verify && spec.host_keys?.on_unknown === 'ignore';
+  const unchecked = !verify && spec.trust?.on_unknown === 'ignore';
   option('UserKnownHostsFile', unchecked ? '/dev/null' : 'none');
   option('GlobalKnownHostsFile', 'none'); option('UpdateHostKeys', false); option('CheckHostIP', false);
   option('StrictHostKeyChecking', !unchecked);

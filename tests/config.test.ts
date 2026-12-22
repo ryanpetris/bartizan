@@ -147,7 +147,7 @@ test('automatic authentication tries configured passwords before keyboard-intera
   assert.ok(sshArgs(builtins).includes('PreferredAuthentications=publickey,keyboard-interactive,password'));
 });
 test('ignore disables unpinned host verification', () => {
-  const args = sshArgs(merge(builtins, { host_keys: { on_unknown: 'ignore' as const } }));
+  const args = sshArgs(merge(builtins, { trust: { on_unknown: 'ignore' as const } }));
   assert.ok(args.includes('UserKnownHostsFile=/dev/null'));
   assert.ok(args.includes('GlobalKnownHostsFile=none'));
   assert.ok(args.includes('StrictHostKeyChecking=no'));
@@ -201,7 +201,7 @@ test('startup creates a private empty configuration and preserves existing conte
     assert.deepEqual(fresh.profiles, []);
     assert.deepEqual(fresh.settings, defaultSettings);
     assert.deepEqual(readdirSync(root), ['config.yaml']);
-    assert.equal(readFileSync(file, 'utf8'), 'version: 3\n');
+    assert.equal(readFileSync(file, 'utf8'), 'version: 4\n');
     assert.equal(statSync(file).mode & 0o777, 0o600);
     writeFileSync(file, 'invalid input');
     ensureConfiguration(root);
@@ -247,7 +247,7 @@ test('discovery reads direct .yaml profiles and resolves paths against the root'
 test('startup loads independent files and reports each rejected file without values', async t => {
   const root = configuration(t, {
     broken: 'port: "private"',
-    invalid: 'host_keys:\n  pinned: ["bad"]',
+    invalid: 'trust:\n  pinned: ["bad"]',
     kept: 'host: example.invalid\nunknown: true',
   }, 'port: 2222');
   writeFileSync(join(root, 'settings.yaml'), 'ui: {color_mode: dark}\nterminal: {font_size: "large"}');
@@ -273,7 +273,7 @@ host: example.invalid
 user: null
 port: null
 auth: {method: null, agent: null, password: null, key_files: []}
-host_keys: {on_unknown: null}
+trust: {on_unknown: null}
 ssh: {ConnectTimeout: null, Compression: null}
 terminal: {scrollback: null, color_mode: dark}
 remote_sessions: null
@@ -283,7 +283,7 @@ name: Ignored
 user: deploy
 port: 2200
 auth: {method: password, agent: false, password: {literal: private}, key_files: [key]}
-host_keys: {on_unknown: ignore}
+trust: {on_unknown: ignore}
 ssh: {ConnectTimeout: 8, Compression: true, ForwardAgent: true}
 terminal: {font_size: 17}
 remote_sessions: true

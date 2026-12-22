@@ -37,7 +37,7 @@ await withDirectory('config', async (directory, cleanup) => {
   });
   assert.equal((await state()).file, file);
   assert.deepEqual((await readdir(data)).sort(), ['config.yaml']);
-  assert.equal(await readFile(join(data, 'config.yaml'), 'utf8'), 'version: 3\n');
+  assert.equal(await readFile(join(data, 'config.yaml'), 'utf8'), 'version: 4\n');
   await assert.rejects(access(file), { code: 'ENOENT' });
   // Connect keeps its initial search focus, and Home offers a direct way to create the first profile.
   let connect = page.locator('.connect');
@@ -162,7 +162,7 @@ auth:
   const restricted = join(directory, 'restricted');
   const profiles = join(restricted, 'profiles');
   await mkdir(profiles, { recursive: true });
-  await writeFile(join(restricted, 'config.yaml'), 'version: 3\n');
+  await writeFile(join(restricted, 'config.yaml'), 'version: 4\n');
   await writeFile(join(restricted, 'settings.yaml'), 'terminal: {font_size: 18}\n');
   await chmod(profiles, 0o000);
   try {

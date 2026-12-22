@@ -112,7 +112,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await page.locator('.connect .page-toolbar').getByRole('button', { name: 'New Profile', exact: true }).click();
   const form = (await app.modal()).locator('#connection-dialog');
   await form.getByRole('tab', { name: 'Host Keys', exact: true }).click();
-  const policy = () => form.locator('#field-host-keys-on-unknown');
+  const policy = () => form.locator('#field-trust-on-unknown');
   keys = form.page().keyboard;
   const option = (list, value) => list.locator(`[role="option"][data-value="${value}"]`);
   const opened = async () => {
@@ -184,7 +184,7 @@ await withDirectory('appearance', async (directory, cleanup) => {
   await expect(policy()).toHaveAttribute('value', 'reject');
   // A click on the select's label focuses it and leaves its list closed; a click on the select opens it.
   await form.getByRole('tab', { name: /^Host Keys/ }).focus();
-  await form.locator('label[for="field-host-keys-on-unknown"]').click();
+  await form.locator('label[for="field-trust-on-unknown"]').click();
   await expect(policy()).toBeFocused();
   await expect(policy()).toHaveAttribute('aria-expanded', 'false');
   await policy().click();

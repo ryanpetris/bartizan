@@ -12,11 +12,11 @@ test('format errors are bounded and do not disclose source credentials', async (
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-formats-'));
   try {
     for (const [name, source] of [
-      ['broken', 'version: 3\ntheme: ["private-value"'],
-      ['duplicate', 'version: 3\nversion: 3'],
-      ['extra field', 'version: 3\ntheme: "tabs"'],
-      ['extra mapping', 'version: 3\nsettings: {}'],
-      ['wrong type', 'version: "3"'],
+      ['broken', 'version: 4\ntheme: ["private-value"'],
+      ['duplicate', 'version: 4\nversion: 4'],
+      ['extra field', 'version: 4\ntheme: "tabs"'],
+      ['extra mapping', 'version: 4\nsettings: {}'],
+      ['wrong type', 'version: "4"'],
       ['unsupported', 'version: 99'],
       ['missing', ''],
     ]) {

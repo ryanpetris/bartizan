@@ -96,9 +96,9 @@ export async function saveHostKey(catalog: Catalog, id: string, offered: Spec, p
   // A profile or its defaults can change while the trust dialog is open.
   const current = resolveSpec(catalog, undefined, locate(draft.profile!, catalog.root));
   if (sshHost(current.host!) !== offered.host || current.port !== offered.port ||
-      current.host_keys?.on_unknown !== offered.host_keys?.on_unknown || current.host_keys?.pinned?.length)
+      current.trust?.on_unknown !== offered.trust?.on_unknown || current.trust?.pinned?.length)
     throw new Error('Host or trust settings changed. Reload configuration and reconnect.');
-  const values = { host_keys: { pinned: [publicKey] } };
+  const values = { trust: { pinned: [publicKey] } };
   const prepared = await prepareProfile(catalog, draft, { values, reset: [] });
   saveProfile(draft, prepared);
   return prepared.catalog;

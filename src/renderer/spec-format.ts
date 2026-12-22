@@ -7,7 +7,7 @@ export const sections: [SectionId, string][] = [
 
 export const labels: Record<string, Record<string, string>> = {
   'auth.method': { auto: 'Automatic', agent: 'SSH Agent', key: 'Identity File', password: 'Password', 'keyboard-interactive': 'Keyboard-Interactive' },
-  'host_keys.on_unknown': { ask: 'Ask', reject: 'Reject', 'accept-new': 'Accept New', ignore: 'Ignore' },
+  'trust.on_unknown': { ask: 'Ask', reject: 'Reject', 'accept-new': 'Accept New', ignore: 'Ignore' },
   remote_sessions: { true: 'Enabled', false: 'Disabled' },
   'terminal.ligatures': { true: 'Enabled', false: 'Disabled' },
   'terminal.webgl': { true: 'Enabled', false: 'Disabled' },

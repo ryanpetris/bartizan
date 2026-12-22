@@ -318,7 +318,7 @@ export function connectionDefaults({ terminal: { color_mode, ...terminal }, remo
   return { terminal, remote_sessions };
 }
 
-export const builtins: Spec = { port: 22, auth: { method: 'auto', key_files: [], agent: true, password: 'prompt', passphrase: 'prompt' }, host_keys: { on_unknown: 'ask' }, ...connectionDefaults(defaultSettings), ssh: { ConnectTimeout: 15, ServerAliveInterval: 30, ServerAliveCountMax: 3, ForwardAgent: false } };
+export const builtins: Spec = { port: 22, auth: { method: 'auto', key_files: [], agent: true, password: 'prompt', passphrase: 'prompt' }, trust: { on_unknown: 'ask' }, ...connectionDefaults(defaultSettings), ssh: { ConnectTimeout: 15, ServerAliveInterval: 30, ServerAliveCountMax: 3, ForwardAgent: false } };
 export type ProfileDraft = { token: string; id?: string; file: string; spec: PublicSpec; tags: string[] };
 export type ProfileChanges = { token: string; values: Spec; reset: ProfileField[]; tags?: string[] };
 export type ProfileSaveResult = { profileId: string; connectionId?: string; connectionError?: string };

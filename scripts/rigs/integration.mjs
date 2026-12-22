@@ -63,7 +63,7 @@ await withDirectory('integration', async (directory, cleanup) => {
   const profile = sshProfile(sshd);
   profile.auth.passphrase = { literal: 'rig-passphrase' };
   const config = await writeConfig(directory, {
-    rig: profile, other: profile, ask: { ...profile, host: 'localhost', host_keys: { on_unknown: 'ask' } },
+    rig: profile, other: profile, ask: { ...profile, host: 'localhost', trust: { on_unknown: 'ask' } },
     template: { host: sshd.host, port: sshd.port, auth: { method: 'key' } }, broken: {},
   });
   const askFile = join(config, 'profiles/ask.yaml'), askSource = await readFile(askFile, 'utf8');
@@ -181,7 +181,7 @@ await withDirectory('integration', async (directory, cleanup) => {
       await api('answer', pending.challenges.find(c => c.connectionId === delayed).id, 'yes');
       await waitState(s => s.connections.find(c => c.id === delayed)?.status === 'connected');
       assert.equal(await shell(initial, 'stty size </dev/tty'), '17 64');
-      assert.deepEqual(parse(await readFile(askFile, 'utf8')).host_keys.pinned, [publicKeyOf(sshd.hostKey)]);
+      assert.deepEqual(parse(await readFile(askFile, 'utf8')).trust.pinned, [publicKeyOf(sshd.hostKey)]);
       await writeFile(askFile, askSource);
       await api('reloadConfig');
     }

@@ -43,7 +43,7 @@ export const specSchema = z.object({
     agent: z.union([z.boolean(), pathValue]).nullish(),
     password: secretSchema.nullish(), passphrase: secretSchema.nullish(),
   }).optional(),
-  host_keys: z.object({
+  trust: z.object({
     on_unknown: z.enum(['ask', 'reject', 'accept-new', 'ignore']).nullish(),
     pinned: pinsSchema.nullish(),
   }).optional(),

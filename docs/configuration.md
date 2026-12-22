@@ -14,9 +14,9 @@ The desktop app runs browser sessions in memory with HTTP caching disabled. On L
 
 The configuration directory holds four kinds of YAML files.
 
-- `config.yaml` is required and holds only `version: 3` at the top level. Any other key makes the file invalid.
+- `config.yaml` is required and holds only `version: 4` at the top level. Any other key makes the file invalid.
 - `settings.yaml` is optional and holds app settings at the top level, with no `version` key.
-- `defaults.yaml` is optional and hand-edited. It holds shared connection defaults at the top level using only `user`, `port`, `auth`, `host_keys`, and `ssh`. Both direct connections and saved profiles inherit from it.
+- `defaults.yaml` is optional and hand-edited. It holds shared connection defaults at the top level using only `user`, `port`, `auth`, `trust`, and `ssh`. Both direct connections and saved profiles inherit from it.
 - `profiles/<id>.yaml` is optional and holds one saved profile per `.yaml` file directly under `profiles/`, with profile fields at the top level. Only profile files hold `name`, `host`, and `tags`. Profiles can also override every field in `defaults.yaml`, `remote_sessions`, and per-profile `terminal` settings.
 
 The filename without `.yaml` supplies the profile ID. Profile IDs accept letters, digits, `_`, and `-`, and `__proto__` is disallowed. Edit `name` to change the display name shown in the UI, or rename the `.yaml` file to change the profile ID.
@@ -24,7 +24,7 @@ The filename without `.yaml` supplies the profile ID. Profile IDs accept letters
 `config.yaml`
 
 ```yaml
-version: 3
+version: 4
 ```
 
 `settings.yaml`
@@ -72,9 +72,9 @@ These are example destinations and credentials. Substitute your server and key f
 
 ## Startup, reload, and file writes
 
-At startup, Bartizan creates `config.yaml` with only `version: 3` if the file does not exist. Bartizan creates `settings.yaml` when you first save app settings and `profiles/` when you first save a profile. You can add `settings.yaml` or `defaults.yaml` at any time.
+At startup, Bartizan creates `config.yaml` with only `version: 4` if the file does not exist. Bartizan creates `settings.yaml` when you first save app settings and `profiles/` when you first save a profile. You can add `settings.yaml` or `defaults.yaml` at any time.
 
-When an existing configuration directory has `config.yaml` with `version: 2`, Bartizan converts the directory in place to version 3 at startup before loading. Bartizan validates the converted configuration before writing any file and writes `config.yaml` with `version: 3` last. Shared terminal defaults take precedence over app settings, including the font that Console uses for its interface. Each profile keeps its effective host and inherits its name from the shared label if it has no label of its own. Conversion writes full files and drops comments, formatting, and unknown keys. If conversion fails, Bartizan stops startup.
+When an existing configuration directory has `config.yaml` with `version: 2` or `version: 3`, Bartizan converts the directory in place to version 4 at startup before loading. Bartizan validates the converted configuration before writing any file and writes `config.yaml` with `version: 4` last. For version 3, Bartizan renames `host_keys` to `trust` in `defaults.yaml` and `profiles/<id>.yaml`, keeps pinned keys and unknown-host behavior, and leaves `settings.yaml` unchanged. Bartizan discards any `trust` field that version 3 ignored. For version 2, Bartizan writes `trust` directly, and shared terminal defaults take precedence over app settings, including the font that Console uses for its interface. Each version 2 profile keeps its effective host and inherits its name from the shared label if it has no label of its own. Conversion writes full files and drops comments, formatting, and unknown keys in each file it writes. If conversion fails, Bartizan stops startup.
 
 At startup, Bartizan validates each YAML file against its schema and skips invalid files in full. Empty and comment-only `settings.yaml`, `defaults.yaml`, and `profiles/<id>.yaml` files count as empty maps, and those files ignore unknown keys. Bartizan logs unreadable files and directories. In the desktop app, startup failures open one warning dialog listing the failures, with **Quit** as the default and **Continue** to keep going. Continuing uses the valid files that loaded, and saving settings afterwards can overwrite a damaged or unreadable `settings.yaml`.
 
@@ -104,7 +104,7 @@ Console uses `terminal.font` for its interface as well. `ui.font` applies to the
 
 ## Defaults and profiles
 
-`defaults.yaml` accepts only `user`, `port`, `auth`, `host_keys`, and `ssh` at the root. `profiles/<id>.yaml` accepts `name`, `host`, and `tags`, plus overrides for every `defaults.yaml` field, `remote_sessions`, and the per-profile `terminal` settings.
+`defaults.yaml` accepts only `user`, `port`, `auth`, `trust`, and `ssh` at the root. `profiles/<id>.yaml` accepts `name`, `host`, and `tags`, plus overrides for every `defaults.yaml` field, `remote_sessions`, and the per-profile `terminal` settings.
 
 | Field | Files | Behavior |
 | --- | --- | --- |
@@ -114,7 +114,7 @@ Console uses `terminal.font` for its interface as well. `ui.font` applies to the
 | `user` | `defaults.yaml`, `profiles/<id>.yaml` | Remote account, which may contain spaces or `@`. An omitted field inherits the shared user. An empty string or `null` uses the local account name |
 | `port` | `defaults.yaml`, `profiles/<id>.yaml` | Integer from 1 to 65535, defaulting to `22` |
 | `auth` | `defaults.yaml`, `profiles/<id>.yaml` | Authentication settings. See [Authentication](#authentication) |
-| `host_keys` | `defaults.yaml`, `profiles/<id>.yaml` | Host key pins and unknown-host behavior. See [Host keys](#host-keys) |
+| `trust` | `defaults.yaml`, `profiles/<id>.yaml` | Host key pins and unknown-host behavior. See [Host keys](#host-keys) |
 | `ssh` | `defaults.yaml`, `profiles/<id>.yaml` | Canonical OpenSSH options. See [OpenSSH options](#openssh-options) |
 | `terminal.font` | `profiles/<id>.yaml` | Override `terminal.font` from `settings.yaml` |
 | `terminal.font_size` | `profiles/<id>.yaml` | Override `terminal.font_size` from `settings.yaml`, from 8 to 32 |
@@ -131,7 +131,7 @@ Direct connections inherit built-in defaults, then `defaults.yaml` for connectio
 
 Nested mappings merge by field. Omitting a key inherits from the lower layer. Set an individual field such as `port` or `ssh.ConnectTimeout` to `null` to use its built-in or OpenSSH default. Sections such as `ssh` and `auth` must be mappings. Choosing **Built-in** saves `null`. Choosing **Reset** for a field in the profile editor deletes that key from `profiles/<id>.yaml` so the profile inherits again.
 
-List fields, `auth.key_files` and `host_keys.pinned`, replace inherited lists in full, and an empty list `[]` clears an inherited list. `auth.password` and `auth.passphrase` replace inherited credentials atomically as a whole.
+List fields, `auth.key_files` and `trust.pinned`, replace inherited lists in full, and an empty list `[]` clears an inherited list. `auth.password` and `auth.passphrase` replace inherited credentials atomically as a whole.
 
 ## Authentication
 
@@ -178,22 +178,22 @@ Bartizan supplies a configured password or passphrase once per connection for it
 
 Bartizan verifies SSH host keys using full plain OpenSSH public keys and ignores system and user SSH configuration and known hosts.
 
-Set `host_keys.pinned` to a YAML list of full plain OpenSSH public keys, one per entry, such as `ssh-ed25519` followed by a valid base64 key. Optional comments do not affect trust. OpenSSH checks configured public keys with `ssh-keygen`. A profile's `host_keys.pinned` replaces any list inherited from `defaults.yaml`. Both `[]` and `null` clear inherited pins.
+Set `trust.pinned` to a YAML list of full plain OpenSSH public keys, one per entry, such as `ssh-ed25519` followed by a valid base64 key. Optional comments do not affect trust. OpenSSH checks configured public keys with `ssh-keygen`. A profile's `trust.pinned` replaces any list inherited from `defaults.yaml`. Both `[]` and `null` clear inherited pins.
 
 ```yaml
-host_keys:
+trust:
   pinned:
     - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 ```
 
-When effective pinned keys exist, Bartizan enforces them first regardless of `host_keys.on_unknown`, including `ignore`. Any matching pinned key passes, and a mismatch fails before sign-in. Host key verification accepts plain OpenSSH host keys and rejects host certificates.
+When effective pinned keys exist, Bartizan enforces them first regardless of `trust.on_unknown`, including `ignore`. Any matching pinned key passes, and a mismatch fails before sign-in. Host key verification accepts plain OpenSSH host keys and rejects host certificates.
 
-Without effective pinned keys, `host_keys.on_unknown` controls verification.
+Without effective pinned keys, `trust.on_unknown` controls verification.
 
 | Value | Behavior |
 | --- | --- |
-| `ask` | Default. Show the host and full public key, then save it to `host_keys.pinned` in the profile when you choose **Trust and Save**. |
-| `accept-new` | Save the offered public key to `host_keys.pinned` in the profile automatically. |
+| `ask` | Default. Show the host and full public key, then save it to `trust.pinned` in the profile when you choose **Trust and Save**. |
+| `accept-new` | Save the offered public key to `trust.pinned` in the profile automatically. |
 | `reject` | Require a pinned public key and reject unknown hosts. |
 | `ignore` | Skip host key checking and do not save public keys. |
 

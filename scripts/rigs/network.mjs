@@ -35,13 +35,13 @@ await withDirectory('network', async (directory, cleanup) => {
   const automatic = { method: 'auto', agent: false, key_files: [join(directory, 'unauthorized')], password: literal };
   const host = '127.0.0.1';
   const config = await writeConfig(directory, {
-    unchecked: { host, host_keys: { on_unknown: 'ignore' }, auth: automatic },
-    strict: { host, host_keys: { on_unknown: 'reject' }, auth: automatic },
+    unchecked: { host, trust: { on_unknown: 'ignore' }, auth: automatic },
+    strict: { host, trust: { on_unknown: 'reject' }, auth: automatic },
     password: { host, auth: { method: 'password', password: literal } },
     agent: { host, auth: { method: 'agent' }, ssh: { ForwardAgent: true } },
     interactive: { host, auth: { method: 'keyboard-interactive' } },
     cancelled: { host, auth: { method: 'password' } },
-  }, {}, { port, user: 'node', host_keys: { on_unknown: 'accept-new' } });
+  }, {}, { port, user: 'node', trust: { on_unknown: 'accept-new' } });
   const app = await launch(directory, config, { env: { SSH_AUTH_SOCK: agentSocket } }); cleanup(app.close);
   const { application, api, waitState, recordOutput, output, errors } = app;
   await recordOutput();
@@ -58,7 +58,7 @@ await withDirectory('network', async (directory, cleanup) => {
   const unchecked = await connect('unchecked');
   const uncheckedState = await status(unchecked, 'connected');
   assert.ok(!uncheckedState.challenges.some(item => item.connectionId === unchecked));
-  assert.equal(uncheckedState.profiles.find(p => p.id === 'unchecked').spec.host_keys.pinned, undefined);
+  assert.equal(uncheckedState.profiles.find(p => p.id === 'unchecked').spec.trust.pinned, undefined);
   await api('disconnect', unchecked);
   await rejected(await connect('strict'), 'Host key verification failed');
   console.log('Automatic password authentication signs in without prompts, and an unchecked host key is not trusted later.');

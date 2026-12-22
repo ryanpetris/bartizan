@@ -19,7 +19,7 @@ await withDirectory('profiles', async (directory, cleanup) => {
     incomplete: { name: 'Template', user: 'template-user' },
     ...Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`item-${i}`, { host: `node-${i}.example.invalid` }])),
   }, {}, {
-    port: sshd.port, auth: { method: 'key', key_files: [sshd.identity] }, host_keys: { pinned: [publicKeyOf(sshd.hostKey)] },
+    port: sshd.port, auth: { method: 'key', key_files: [sshd.identity] }, trust: { pinned: [publicKeyOf(sshd.hostKey)] },
     ssh: { HostKeyAlgorithms: '+ssh-rsa', ServerAliveInterval: 10 },
   });
   const folder = join(config, 'profiles');

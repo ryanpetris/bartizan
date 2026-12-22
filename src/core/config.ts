@@ -8,11 +8,12 @@ import { settingsFileSchema } from './settings';
 import { parseConfiguration, writeNew } from './files';
 export { parseConfiguration, readConfiguration } from './files';
 import { defaultsSchema, profileIdSchema, profileSchema, secretValue, type Catalog, type Profile, type PublicSecret, type PublicSpec, type Secret, type Spec } from './config-schema';
-import { migrateV2 } from './migrate';
+import { migrateConfiguration } from './migrate';
 export { profileIdSchema, profileSchema, secretSchema, secretValue, specSchema, sshSchema, tagsSchema, portSchema, type Catalog, type Profile, type PublicProfile, type PublicSecret, type PublicSpec, type Secret, type Spec } from './config-schema';
 
 const configFile = (root: string) => join(root, 'config.yaml');
-const marker = 'version: 3\n';
+const currentVersion = 4;
+const marker = `version: ${currentVersion}\n`;
 export const settingsFile = (root: string) => join(root, 'settings.yaml');
 export const profileFile = (root: string, id: string) => join(root, 'profiles', id + '.yaml');
 
@@ -51,13 +52,13 @@ export function catalogProfile(root: string, id: string, raw: z.infer<typeof pro
 
 function version(root: string) {
   const file = configFile(root);
-  const parsed = z.strictObject({ version: z.literal([2, 3]) }).safeParse(parseConfiguration(file));
+  const parsed = z.strictObject({ version: z.literal([2, 3, currentVersion]) }).safeParse(parseConfiguration(file));
   if (!parsed.success) throw new Error(`${file}: Invalid configuration or unsupported version`);
   return parsed.data.version;
 }
 
 export function requireVersion(root: string) {
-  if (version(root) !== 3)
+  if (version(root) !== currentVersion)
     throw new Error(`${configFile(root)}: Invalid configuration or unsupported version`);
 }
 
@@ -89,14 +90,14 @@ export async function loadCatalog(root: string, { startup = false, onError = con
     if (!startup) throw new Error(message);
     onError(message);
   };
-  let convert = false;
-  try {
-    if (startup) {
+  if (startup) {
+    let sourceVersion;
+    try {
       ensureConfiguration(root);
-      convert = version(root) === 2;
-    } else requireVersion(root);
-  } catch (error) { report((error as Error).message); }
-  if (convert) await migrateV2(root, marker);
+      sourceVersion = version(root);
+    } catch (error) { report((error as Error).message); }
+    if (sourceVersion !== undefined && sourceVersion !== currentVersion) await migrateConfiguration(root, sourceVersion, marker);
+  } else requireVersion(root);
 
   const savedSettings = await loadSettings(root, report) ?? {};
   const defaults = await loadFile(join(root, 'defaults.yaml'), defaultsSchema, report) ?? {};
