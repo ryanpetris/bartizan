@@ -1,14 +1,12 @@
-import { lstatSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { parse, stringify, TomlError } from 'smol-toml';
-import { parseDocument } from 'yaml';
+import { parseDocument, YAMLParseError } from 'yaml';
 import { z } from 'zod';
 import { builtins, defaultSettings, normalizeHost, profileIdPattern, usernamePattern, type Settings } from '../shared';
 import { settingsSchema, fontSchema, fontSizeSchema } from './settings';
 import { writeNew } from './files';
-import { rejectedOptions } from './ssh';
 import { validHostKey } from './host-keys';
 
 const text = z.string().refine(s => !/[\x00-\x1f\x7f]/.test(s), 'Control characters are not allowed');
@@ -73,11 +71,11 @@ export const tagsSchema = z.array(text.refine(value => !/[\u0080-\u009f]/.test(v
 });
 export const profileIdSchema = name.regex(profileIdPattern, 'Invalid profile ID');
 export const profileSchema = specSchema.extend({ tags: tagsSchema.optional() });
-export const settingsFileSchema = z.object(settingsSchema.shape).partial();
-const configFile = (root: string) => join(root, 'config.toml');
-const marker = 'version = 3\n';
-export const settingsFile = (root: string) => join(root, 'settings.toml');
-export const profileFile = (root: string, id: string) => join(root, 'profiles', id + '.toml');
+const settingsFileSchema = z.object(settingsSchema.shape).partial();
+const configFile = (root: string) => join(root, 'config.yaml');
+const marker = 'version: 2\n';
+export const settingsFile = (root: string) => join(root, 'settings.yaml');
+export const profileFile = (root: string, id: string) => join(root, 'profiles', id + '.yaml');
 
 export function merge<T>(base: T, patch: Partial<T>): T {
   const result = structuredClone(base) as Record<string, unknown>;
@@ -109,11 +107,14 @@ export function readConfiguration(file: string): string {
   catch { throw new Error(`${file}: Configuration is not valid UTF-8`); }
 }
 /** Parser messages include source lines that may contain credentials. */
-export function parseConfiguration(file: string, source = readConfiguration(file)) {
-  try { return parse(source); }
-  catch (error) {
-    const position = error instanceof TomlError ? `:${error.line}:${error.column}` : '';
-    throw new Error(`${file}${position}: Invalid TOML`);
+export function parseConfiguration(file: string, source = readConfiguration(file)): unknown {
+  try {
+    const document = parseDocument(source);
+    if (document.errors.length) throw document.errors[0];
+    return document.contents === null ? {} : document.toJS();
+  } catch (error) {
+    const position = error instanceof YAMLParseError && error.linePos?.[0];
+    throw new Error(`${file}${position ? `:${position.line}:${position.col}` : ''}: Invalid YAML`);
   }
 }
 
@@ -124,8 +125,7 @@ export function catalogProfile(root: string, id: string, raw: z.infer<typeof pro
 
 export function requireVersion(root: string) {
   const file = configFile(root);
-  const config = parseConfiguration(file);
-  if (config.version !== 3 || Object.keys(config).length !== 1)
+  if (!z.strictObject({ version: z.literal(2) }).safeParse(parseConfiguration(file)).success)
     throw new Error(`${file}: Invalid configuration or unsupported version`);
 }
 
@@ -158,15 +158,15 @@ export async function loadCatalog(root: string, { startup = false, onError = con
     onError(message);
   };
   try {
-    if (startup && !lstatSync(configFile(root), { throwIfNoEntry: false })) await initializeConfiguration(root, report);
+    if (startup) ensureConfiguration(root);
     requireVersion(root);
   } catch (error) { report((error as Error).message); }
 
   const savedSettings = await loadSettings(root, report) ?? {};
-  const defaults = await loadFile(join(root, 'defaults.toml'), specSchema, report) ?? {};
+  const defaults = await loadFile(join(root, 'defaults.yaml'), specSchema, report) ?? {};
   const profiles: Profile[] = [];
   for (const entry of profileEntries(join(root, 'profiles'), report)) {
-    if (entry.isDirectory() || !entry.name.endsWith('.toml')) continue;
+    if (entry.isDirectory() || !entry.name.endsWith('.yaml')) continue;
     const id = entry.name.slice(0, -5);
     const file = profileFile(root, id);
     if (!profileIdSchema.safeParse(id).success) {
@@ -236,60 +236,4 @@ export function ensureConfiguration(root: string): void {
   mkdirSync(root, { recursive: true, mode: 0o700 });
   try { writeNew(configFile(root), marker); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
-}
-
-function readYaml(file: string) {
-  const document = parseDocument(readConfiguration(file));
-  if (document.errors.length || document.warnings.length) return;
-  return document.contents === null ? {} : document.toJS();
-}
-
-function conversionError(file: string, error: unknown, report: Report) {
-  // YAML parser messages can include literal credentials.
-  report(`Cannot convert ${file}: ${(error as NodeJS.ErrnoException).code ?? 'invalid YAML'}`);
-}
-
-function isVersion2(file: string, report: Report) {
-  try {
-    if (!lstatSync(file, { throwIfNoEntry: false })) return false;
-    if (z.strictObject({ version: z.literal(2) }).safeParse(readYaml(file)).success) return true;
-    report(`Cannot convert ${file}: invalid configuration or unsupported version`);
-  } catch (error) { conversionError(file, error, report); }
-  return false;
-}
-
-async function convertFile(file: string, schema: typeof settingsFileSchema | typeof specSchema | typeof profileSchema, report: Report) {
-  try {
-    const target = file.slice(0, -5) + '.toml';
-    if (!lstatSync(file, { throwIfNoEntry: false }) || lstatSync(target, { throwIfNoEntry: false })) return;
-    const result = await schema.safeParseAsync(readYaml(file));
-    if (!result.success) {
-      report(`Cannot convert ${file}: invalid configuration`);
-      return;
-    }
-    if ('ssh' in result.data && result.data.ssh && (await rejectedOptions(result.data.ssh)).length) {
-      report(`Cannot convert ${file}: invalid OpenSSH options`);
-      return;
-    }
-    writeNew(target, stringify(result.data));
-    unlinkSync(file);
-  } catch (error) { conversionError(file, error, report); }
-}
-
-async function initializeConfiguration(root: string, report: Report) {
-  const config = join(root, 'config.yaml');
-  if (!isVersion2(config, report)) return ensureConfiguration(root);
-
-  await convertFile(join(root, 'settings.yaml'), settingsFileSchema, report);
-  await convertFile(join(root, 'defaults.yaml'), specSchema, report);
-  const directory = join(root, 'profiles');
-  for (const entry of profileEntries(directory, report)) {
-    const { name } = entry;
-    if (!entry.isDirectory() && name.endsWith('.yaml') && profileIdSchema.safeParse(name.slice(0, -5)).success)
-      await convertFile(join(directory, name), profileSchema, report);
-  }
-  try {
-    writeNew(configFile(root), marker);
-    unlinkSync(config);
-  } catch (error) { conversionError(config, error, report); }
 }

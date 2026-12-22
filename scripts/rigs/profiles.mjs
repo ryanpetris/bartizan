@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { parse } from 'smol-toml';
+import { parse } from 'yaml';
 import { withDirectory, publicKeyOf, startSshd, launch, chooseOption, writeConfig } from './lib/harness.mjs';
 import { tabToResults } from './lib/profile-launch.mjs';
 
@@ -23,11 +23,11 @@ await withDirectory('profiles', async (directory, cleanup) => {
     ssh: { HostKeyAlgorithms: '+ssh-rsa', ServerAliveInterval: 10 },
   });
   const folder = join(config, 'profiles');
-  const file = id => join(folder, id + '.toml');
+  const file = id => join(folder, id + '.yaml');
   const app = await launch(directory, config);
   cleanup(app.close);
   const { application, page, api, state, waitState, errors, menu } = app;
-  const readProfile = async id => structuredClone(parse(await readFile(file(id), 'utf8')));
+  const readProfile = async id => parse(await readFile(file(id), 'utf8'));
   const dialogs = await app.modal();
   const connect = page.locator('.connect');
   const search = connect.getByRole('combobox', { name: 'Profile or Host', exact: true });

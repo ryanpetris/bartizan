@@ -12,15 +12,15 @@ test('format errors are bounded and do not disclose source credentials', async (
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-formats-'));
   try {
     for (const [name, source] of [
-      ['broken', 'version = 3\ntheme = ["private-value"'],
-      ['duplicate', 'version = 3\nversion = 3'],
-      ['extra field', 'version = 3\ntheme = "tabs"'],
-      ['extra table', 'version = 3\n[settings]'],
-      ['wrong type', 'version = "3"'],
-      ['unsupported', 'version = 99'],
+      ['broken', 'version: 2\ntheme: ["private-value"'],
+      ['duplicate', 'version: 2\nversion: 2'],
+      ['extra field', 'version: 2\ntheme: "tabs"'],
+      ['extra mapping', 'version: 2\nsettings: {}'],
+      ['wrong type', 'version: "2"'],
+      ['unsupported', 'version: 99'],
       ['missing', ''],
     ]) {
-      writeFileSync(join(dir, 'config.toml'), source);
+      writeFileSync(join(dir, 'config.yaml'), source);
       await assert.rejects(loadCatalog(dir), error => error instanceof Error && !error.message.includes('private-value'), name);
     }
   } finally { rmSync(dir, { recursive: true }); }

@@ -13,7 +13,7 @@ await withDirectory('smoke', async (directory, cleanup) => {
     storage: BrowserWindow.getAllWindows()[0].webContents.session.storagePath,
     httpCacheDisabled: app.commandLine.hasSwitch('disable-http-cache'),
   }));
-  assert.equal((await state()).file, join(config, 'bartizan', 'settings.toml'));
+  assert.equal((await state()).file, join(config, 'bartizan', 'settings.yaml'));
   assert.equal(dirname(paths.profile), join(directory, 'cache', 'bartizan'));
   assert.equal(paths.session, paths.profile);
   assert.equal(paths.storage, null);

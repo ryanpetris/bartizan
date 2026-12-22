@@ -61,7 +61,7 @@ test('pins merge from defaults and override every permissive host trust policy',
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-pins-'));
   try {
     const key = createKey(join(directory, 'host'));
-    writeProfiles(directory, { example: 'host = "example.invalid"' }, `host_keys.public_keys = ["${key}"]`);
+    writeProfiles(directory, { example: 'host: example.invalid' }, `host_keys:\n  public_keys: ["${key}"]`);
     const catalog = await loadCatalog(directory);
     assert.deepEqual(resolveSpec(catalog, 'example', {}).host_keys?.public_keys, [key]);
     assert.deepEqual(resolveSpec(catalog, 'example', { host_keys: { public_keys: [] } }).host_keys?.public_keys, []);
@@ -94,35 +94,35 @@ test('the pin helper accepts the installed plain key types and excludes certific
 test('learning a public key updates only the selected profile and preserves inherited settings', async t => {
   const root = mkdtempSync(join(tmpdir(), 'bartizan-pin-'));
   t.after(() => rmSync(root, { recursive: true }));
-  const source = '# Profile\nhost = "example.invalid"\n';
+  const source = '# Profile\nhost: example.invalid\n';
   const key = createKey(join(root, 'host'));
-  writeProfiles(root, { first: source, second: source }, 'host_keys.policy = "accept-new"');
+  writeProfiles(root, { first: source, second: source }, 'host_keys:\n  policy: "accept-new"');
   const catalog = await loadCatalog(root);
   const spec = resolveSpec(catalog, 'first', {});
   const updated = await saveHostKey(catalog, 'first', spec, key);
   assert.deepEqual(updated, await loadCatalog(root));
   assert.deepEqual(resolveSpec(updated, 'first', {}).host_keys, { policy: 'accept-new', public_keys: [key] });
   assert.deepEqual(resolveSpec(updated, 'second', {}).host_keys, { policy: 'accept-new' });
-  assert.equal(readFileSync(join(root, 'profiles/second.toml'), 'utf8'), source);
+  assert.equal(readFileSync(join(root, 'profiles/second.yaml'), 'utf8'), source);
 });
 
 test('pending trust cannot replace a new pin or follow a changed destination or policy', async t => {
   const root = mkdtempSync(join(tmpdir(), 'bartizan-pin-'));
   t.after(() => rmSync(root, { recursive: true }));
   const key = createKey(join(root, 'host'));
-  writeProfiles(root, { example: '' }, 'host = "example.invalid"');
+  writeProfiles(root, { example: '' }, 'host: example.invalid');
   const catalog = await loadCatalog(root);
   const spec = resolveSpec(catalog, 'example', {});
-  const file = join(root, 'profiles/example.toml');
-  for (const contents of ['port = 2222', 'host = "other.invalid"', 'host_keys.policy = "strict"', `host_keys.public_keys = ["${key}"]`]) {
+  const file = join(root, 'profiles/example.yaml');
+  for (const contents of ['port: 2222', 'host: other.invalid', 'host_keys:\n  policy: "strict"', `host_keys:\n  public_keys: ["${key}"]`]) {
     writeFileSync(file, contents);
     await assert.rejects(saveHostKey(catalog, 'example', spec, key), /changed/);
     assert.equal(readFileSync(file, 'utf8'), contents);
   }
   writeFileSync(file, '');
-  writeFileSync(join(root, 'defaults.toml'), 'host = "other.invalid"');
+  writeFileSync(join(root, 'defaults.yaml'), 'host: other.invalid');
   await assert.rejects(saveHostKey(await loadCatalog(root), 'example', spec, key), /changed/);
-  writeFileSync(join(root, 'defaults.toml'), 'invalid = [');
+  writeFileSync(join(root, 'defaults.yaml'), 'invalid: [');
   const saved = await saveHostKey(catalog, 'example', spec, key);
   assert.deepEqual(resolveSpec(saved, 'example', {}).host_keys?.public_keys, [key]);
 });
@@ -135,13 +135,13 @@ test('more than 64 public keys validate once per key material across loads, prev
       execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', keyFile]);
       return readFileSync(`${keyFile}.pub`, 'utf8').trim();
     });
-    writeProfiles(directory, { example: 'host = "example.invalid"' });
+    writeProfiles(directory, { example: 'host: example.invalid' });
     const bin = join(directory, 'bin'), count = join(directory, 'calls');
     mkdirSync(bin);
     const wrapper = join(bin, 'ssh-keygen');
     writeFileSync(wrapper, '#!/bin/sh\nprintf x >> "$COUNT_FILE"\nexec "$REAL_SSH_KEYGEN" "$@"\n');
     chmodSync(wrapper, 0o755);
-    const script = `import { stringify } from 'smol-toml';
+    const script = `import { stringify } from 'yaml';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { loadCatalog, resolveSpec, specSchema } from './src/core/config.ts';
@@ -150,7 +150,7 @@ const keys = ${JSON.stringify(keys)};
 const config = ${JSON.stringify(directory)};
 const count = () => readFileSync(${JSON.stringify(count)}, 'utf8').length;
 const exercise = async () => {
-  writeFileSync(config + '/defaults.toml', stringify({ host_keys: { public_keys: [...keys.slice(0, 65), keys[0] + ' duplicate'] } }));
+  writeFileSync(config + '/defaults.yaml', stringify({ host_keys: { public_keys: [...keys.slice(0, 65), keys[0] + ' duplicate'] } }));
   const catalog = await loadCatalog(config);
   for (let i = 0; i < 3; i++) {
     const spec = resolveSpec(catalog, 'example', {});

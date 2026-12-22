@@ -2,7 +2,7 @@ import { writeProfiles } from './config-fixture';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, lstatSync, symlinkSync, writeFileSync, readFileSync, statSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync, readFileSync, statSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 import { configurationDirectory, ensureConfiguration, loadCatalog, merge, resolveSpec, specSchema, redactSpec, readSecret, secretSchema } from '../src/core/config';
@@ -12,7 +12,7 @@ import { builtins, defaultSettings } from '../src/shared';
 test('defaults, profile overrides and cleared lists', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-test-'));
   try {
-    writeProfiles(dir, { test: 'host = "example.invalid"\nusername = "test"\nport = 22\n' }, 'port = 2222\n[auth]\nidentity_files = ["key"]\n');
+    writeProfiles(dir, { test: 'host: example.invalid\nusername: test\nport: 22\n' }, 'port: 2222\nauth:\n  identity_files: [key]\n');
     const c = await loadCatalog(dir);
     assert.equal(c.defaults.port, 2222);
     assert.equal(c.defaults.auth?.identity_files?.[0], join(dir, 'key'));
@@ -25,8 +25,8 @@ test('profile tags normalize and stay outside connection settings', async () => 
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-test-'));
   try {
     writeProfiles(dir, {
-      tagged: 'host = "example.invalid"\nusername = "test"\ntags = [" Backend ", "backend", "Team Blue", "<b>literal</b>"]\n',
-      plain: '', empty: 'tags = []',
+      tagged: 'host: example.invalid\nusername: test\ntags: [" Backend ", "backend", "Team Blue", "<b>literal</b>"]\n',
+      plain: '', empty: 'tags: []',
     });
     const catalog = await loadCatalog(dir);
     assert.deepEqual(catalog.profiles.map(p => p.tags), [[], [], ['Backend', 'Team Blue', '<b>literal</b>']]);
@@ -36,8 +36,8 @@ test('profile tags normalize and stay outside connection settings', async () => 
     assert.deepEqual(sshArgs(resolved), sshArgs(resolveSpec({ ...catalog, profiles: catalog.profiles.map(p => ({ ...p, tags: [] })) }, 'tagged', {})));
     assert.deepEqual(specSchema.parse({ tags: ['override'] }), {});
     for (const tags of [[''], ['  '], ['bad\tlabel'], ['bad\nlabel'], ['bad\u0085label'], ['bad\u009blabel'], [42], 'backend']) {
-      writeProfiles(dir, { invalid: `tags = ${JSON.stringify(tags)}` });
-      await assert.rejects(loadCatalog(dir), /invalid\.toml/);
+      writeProfiles(dir, { invalid: `tags: ${JSON.stringify(tags)}` });
+      await assert.rejects(loadCatalog(dir), /invalid\.yaml/);
     }
   } finally { rmSync(dir, { recursive: true }); }
 });
@@ -63,11 +63,11 @@ test('SSH arguments respect isolation, authentication and algorithm selection', 
   execFileSync('ssh', ['-G', ...args]);
 });
 
-test('malformed TOML never returns a literal credential in diagnostics', async () => {
+test('malformed YAML never returns a literal credential in diagnostics', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-test-'));
   try {
-    writeProfiles(dir, { broken: '[auth]\npassword = {source = "literal", value = "super-secret" trailing}\n' });
-    await assert.rejects(loadCatalog(dir), error => error instanceof Error && !error.message.includes('super-secret') && /broken\.toml:2:/.test(error.message));
+    writeProfiles(dir, { broken: 'auth:\n  password: {source: literal, value: "super-secret" trailing}\n' });
+    await assert.rejects(loadCatalog(dir), error => error instanceof Error && !error.message.includes('super-secret') && /broken\.yaml:2:/.test(error.message));
   } finally { rmSync(dir, { recursive: true }); }
 });
 test('agent paths with spaces and missing selected identities remain explicit', async () => {
@@ -96,7 +96,7 @@ test('automatic identity policy constrains selected files and permits agent-only
 test('reserved profile IDs are rejected', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-test-'));
   try {
-    writeProfiles(dir, { ['__proto__']: 'host = "example.invalid"' });
+    writeProfiles(dir, { ['__proto__']: 'host: example.invalid' });
     await assert.rejects(loadCatalog(dir), /Invalid profile ID/);
   } finally { rmSync(dir, { recursive: true }); }
 });
@@ -196,12 +196,12 @@ test('configuration arguments select one path relative to the launching director
 test('startup creates a private empty configuration and preserves existing content', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-config-'));
   try {
-    const root = join(dir, 'nested'), file = join(root, 'config.toml');
+    const root = join(dir, 'nested'), file = join(root, 'config.yaml');
     const fresh = await loadCatalog(root, { startup: true });
     assert.deepEqual(fresh.profiles, []);
     assert.deepEqual(fresh.settings, defaultSettings);
-    assert.deepEqual(readdirSync(root), ['config.toml']);
-    assert.equal(readFileSync(file, 'utf8'), 'version = 3\n');
+    assert.deepEqual(readdirSync(root), ['config.yaml']);
+    assert.equal(readFileSync(file, 'utf8'), 'version: 2\n');
     assert.equal(statSync(file).mode & 0o777, 0o600);
     writeFileSync(file, 'invalid input');
     ensureConfiguration(root);
@@ -214,86 +214,9 @@ test('startup creates a private empty configuration and preserves existing conte
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-
-test('startup converts valid version 2 files independently and logs failures without values', async t => {
-  const root = mkdtempSync(join(tmpdir(), 'bartizan-convert-'));
-  t.after(() => rmSync(root, { recursive: true }));
-  const profiles = join(root, 'profiles');
-  mkdirSync(profiles);
-  const log = t.mock.method(console, 'error', () => {});
-  const write = (name: string, value: string) => writeFileSync(join(root, name), value);
-  const read = (name: string) => readFileSync(join(root, name), 'utf8');
-  execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'fixture', '-f', join(profiles, 'key')]);
-  const key = read('profiles/key.pub').trim();
-  write('config.yaml', 'version: 2\n');
-  write('settings.yaml', 'appearance: &shade dark\nterminalAppearance: *shade\n');
-  write('defaults.yaml', 'port: 2222\nauth: {method: key, identity_files: [keys/id]}');
-  write('profiles/001.yaml', `host: example.invalid\nauth: {passphrase: {source: file, path: secrets/key}}\nhost_keys: {public_keys: ["${key}"], unknown: true}`);
-  write('profiles/last.yaml', 'tags: [ops]\nauth: {password: {source: literal, value: "sample"}}');
-  const untouched = {
-    'profiles/bad.yaml': 'auth: {password: {source: literal, value: "private-value"',
-    'profiles/invalid.yaml': 'host: example.invalid\nport: bad',
-    'profiles/option.yaml': 'ssh: {LogLevel: invalid}',
-    'profiles/conflict.yaml': 'port: 3333',
-    'profiles/conflict.toml': 'port = 4444',
-    'profiles/bad.id.yaml': 'port: 2222',
-    'profiles/scratch.yml': 'port: 2222',
-    'notes.yaml': 'port: 2222',
-  };
-  for (const [name, value] of Object.entries(untouched)) write(name, value);
-  symlinkSync('../notes.yaml', join(profiles, 'link.yaml'));
-  mkdirSync(join(profiles, 'nested.yaml'));
-  write('profiles/nested.yaml/other.yaml', 'port: 2222');
-  const catalog = await loadCatalog(root, { startup: true });
-  assert.deepEqual(readdirSync(root).sort(), ['config.toml', 'defaults.toml', 'notes.yaml', 'profiles', 'settings.toml']);
-  assert.equal(read('config.toml'), 'version = 3\n');
-  assert.equal(catalog.settings.appearance, 'dark');
-  assert.equal(catalog.settings.terminalAppearance, 'dark');
-  assert.deepEqual(catalog.profiles.map(p => p.id), ['001', 'conflict', 'last', 'link']);
-  const spec = resolveSpec(catalog, '001', {});
-  assert.deepEqual(spec.host_keys, { policy: 'ask', public_keys: [key] });
-  assert.doesNotMatch(read('profiles/001.toml'), /unknown/);
-  assert.equal(spec.port, 2222);
-  assert.deepEqual(spec.auth?.identity_files, [join(root, 'keys/id')]);
-  assert.deepEqual(spec.auth?.passphrase, { source: 'file', path: join(root, 'secrets/key') });
-  assert.match(read('profiles/001.toml'), /path = "secrets\/key"/);
-  assert.deepEqual(catalog.profiles[2].spec.auth?.password, { source: 'literal', value: 'sample' });
-  for (const id of ['001', 'last', 'link']) {
-    assert.ok(lstatSync(join(profiles, id + '.toml')).isFile());
-    assert.equal(statSync(join(profiles, id + '.toml')).mode & 0o777, 0o600);
-    assert.ok(!readdirSync(profiles).includes(id + '.yaml'));
-  }
-  for (const [name, value] of Object.entries(untouched)) assert.equal(read(name), value);
-  assert.equal(catalog.profiles[3].spec.port, 2222);
-  assert.equal(read('profiles/nested.yaml/other.yaml'), 'port: 2222');
-  const errors = log.mock.calls.map(call => call.arguments.join(' ')).join('\n');
-  for (const id of ['bad', 'invalid', 'option']) assert.ok(errors.includes(id + '.yaml'));
-  assert.doesNotMatch(errors, /private-value|bad\.id|scratch|notes|link|nested|conflict/);
-  assert.deepEqual(await loadCatalog(root, { startup: true }), catalog);
-  assert.equal(log.mock.callCount(), 3);
-});
-
-test('only a version 2 marker starts conversion, and existing TOML takes precedence', async t => {
-  const root = mkdtempSync(join(tmpdir(), 'bartizan-marker-'));
-  t.after(() => rmSync(root, { recursive: true }));
-  const file = join(root, 'config.yaml');
-  const settings = join(root, 'settings.yaml');
-  writeFileSync(settings, 'appearance: dark');
-  writeFileSync(file, 'version: 2\nextra: true');
-  const log = t.mock.method(console, 'error', () => {});
-  const catalog = await loadCatalog(root, { startup: true });
-  assert.deepEqual(catalog.settings, defaultSettings);
-  assert.equal(log.mock.callCount(), 1);
-  assert.equal(readFileSync(file, 'utf8'), 'version: 2\nextra: true');
-  writeFileSync(file, 'version: 2');
-  assert.deepEqual(await loadCatalog(root, { startup: true }), catalog);
-  assert.equal(readFileSync(settings, 'utf8'), 'appearance: dark');
-  assert.equal(readFileSync(file, 'utf8'), 'version: 2');
-});
-
 test('configuration reads reject special files and malformed UTF-8', { timeout: 5000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-config-bounds-'));
-  const path = join(dir, 'config.toml');
+  const path = join(dir, 'config.yaml');
   try {
     execFileSync('mkfifo', [path]);
     await assert.rejects(loadCatalog(dir), /regular file/);
@@ -310,10 +233,10 @@ function configuration(t: import('node:test').TestContext, profiles: Record<stri
   return root;
 }
 
-test('discovery reads direct .toml profiles and resolves paths against the root', async t => {
-  const root = configuration(t, { '001': '[auth]\nidentity_files = ["key"]\nagent = "socket"\npassword = {source = "file", path = "secret"}' });
-  mkdirSync(join(root, 'profiles/nested.toml'));
-  for (const name of ['nested.toml/other.toml', 'scratch.txt', 'backup.toml~']) writeFileSync(join(root, 'profiles', name), '[');
+test('discovery reads direct .yaml profiles and resolves paths against the root', async t => {
+  const root = configuration(t, { '001': 'auth:\n  identity_files: [key]\n  agent: socket\n  password: {source: file, path: secret}' });
+  mkdirSync(join(root, 'profiles/nested.yaml'));
+  for (const name of ['nested.yaml/other.yaml', 'scratch.txt', 'backup.yaml~']) writeFileSync(join(root, 'profiles', name), '[');
   const { profiles } = await loadCatalog(root);
   assert.deepEqual(profiles.map(p => p.id), ['001']);
   assert.deepEqual(profiles[0].spec.auth, {
@@ -323,23 +246,23 @@ test('discovery reads direct .toml profiles and resolves paths against the root'
 
 test('startup loads independent files and reports each rejected file without values', async t => {
   const root = configuration(t, {
-    broken: 'port = "private"',
-    invalid: 'host_keys.public_keys = ["bad"]',
-    kept: 'host = "example.invalid"\nunknown = true',
-  }, 'port = 2222');
-  writeFileSync(join(root, 'settings.toml'), 'appearance = "dark"\nterminalFontSize = "large"');
+    broken: 'port: "private"',
+    invalid: 'host_keys:\n  public_keys: ["bad"]',
+    kept: 'host: example.invalid\nunknown: true',
+  }, 'port: 2222');
+  writeFileSync(join(root, 'settings.yaml'), 'appearance: dark\nterminalFontSize: "large"');
   const errors: string[] = [];
   const catalog = await loadCatalog(root, { startup: true, onError: message => errors.push(message) });
   assert.deepEqual(catalog.settings, defaultSettings);
   assert.deepEqual(catalog.profiles.map(p => p.id), ['kept']);
   assert.equal(resolveSpec(catalog, 'kept', {}).port, 2222);
   assert.equal(errors.length, 3);
-  for (const name of ['settings', 'invalid', 'broken']) assert.ok(errors.some(message => message.includes(name + '.toml')));
+  for (const name of ['settings', 'invalid', 'broken']) assert.ok(errors.some(message => message.includes(name + '.yaml')));
   assert.doesNotMatch(errors.join(), /private|large/);
-  await assert.rejects(loadCatalog(root), /settings\.toml/);
+  await assert.rejects(loadCatalog(root), /settings\.yaml/);
 });
 
 test('reading SSH options leaves native option validation to OpenSSH', async t => {
-  const catalog = await loadCatalog(configuration(t, { test: 'ssh.LogLevel = "custom"' }));
+  const catalog = await loadCatalog(configuration(t, { test: 'ssh:\n  LogLevel: "custom"' }));
   assert.equal(catalog.profiles[0].spec.ssh?.LogLevel, 'custom');
 });

@@ -1,4 +1,4 @@
-import { stringify } from 'smol-toml';
+import { stringify } from 'yaml';
 import { _electron } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -159,10 +159,10 @@ export const sshProfile = sshd => ({
 export async function writeConfig(directory, profiles, settings = {}, defaults) {
   const root = join(directory, 'configuration');
   await mkdir(join(root, 'profiles'), { recursive: true });
-  await writeFile(join(root, 'config.toml'), 'version = 3\n');
-  await writeFile(join(root, 'settings.toml'), stringify(settings));
-  if (defaults) await writeFile(join(root, 'defaults.toml'), stringify(defaults));
-  for (const [id, profile] of Object.entries(profiles)) await writeFile(join(root, 'profiles', id + '.toml'), stringify(profile));
+  await writeFile(join(root, 'config.yaml'), 'version: 2\n');
+  await writeFile(join(root, 'settings.yaml'), stringify(settings));
+  if (defaults) await writeFile(join(root, 'defaults.yaml'), stringify(defaults));
+  for (const [id, profile] of Object.entries(profiles)) await writeFile(join(root, 'profiles', id + '.yaml'), stringify(profile));
   return root;
 }
 

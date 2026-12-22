@@ -96,13 +96,13 @@ await withDirectory('network', async (directory, cleanup) => {
 
   await api('disconnect', connection);
   await api('removeConnection', connection);
-  const saved = await digest(join(config, 'profiles/password.toml'));
+  const saved = await digest(join(config, 'profiles/password.yaml'));
   inContainer('rm', '/tmp/hostkey', '/tmp/hostkey.pub');
   inContainer('ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', '/tmp/hostkey');
   inContainer('sh', '-c', 'kill -HUP "$(cat /tmp/sshd.pid)"');
   await serving();
   await rejected(await connect('password'), 'Host key does not match any configured public key');
-  assert.equal(await digest(join(config, 'profiles/password.toml')), saved);
+  assert.equal(await digest(join(config, 'profiles/password.yaml')), saved);
   assert.deepEqual(await Promise.all(sshFiles.map(digest)), originalSshFiles);
   assert.deepEqual(errors, []);
   console.log('A changed host key is rejected, and the system SSH configuration and trust files stay unchanged.');

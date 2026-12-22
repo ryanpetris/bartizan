@@ -1,6 +1,6 @@
 import { accessSync, constants, lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { stringify } from 'smol-toml';
+import { stringify } from 'yaml';
 import { z } from 'zod';
 import { merge, requireVersion, loadSettings, settingsFile, profileFile, catalogProfile, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolveSpec, specSchema, tagsSchema, type Catalog, type Spec } from './config';
 import { settingsSchema } from './settings';

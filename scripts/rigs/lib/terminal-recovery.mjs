@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { stringify } from 'smol-toml';
+import { stringify } from 'yaml';
 import { createServer } from 'node:net';
 import { expect } from '@playwright/test';
 import { freePort, sshProfile, waitFor } from './harness.mjs';
 
 async function writeProfile(config, sshd, port) {
-  await writeFile(join(config, 'profiles/recovery.toml'), stringify({ ...sshProfile(sshd), port, terminal: { webgl: false } }));
+  await writeFile(join(config, 'profiles/recovery.yaml'), stringify({ ...sshProfile(sshd), port, terminal: { webgl: false } }));
 }
 
 /** Ends every connection an sshd serves by stopping the processes it started for them. */

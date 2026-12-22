@@ -10,7 +10,7 @@ import { profileDraft, prepareProfile, saveProfile, saveSettings } from '../src/
 
 test('settings and profiles persist together without losing unrelated values', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-settings-'));
-  const file = join(directory, 'settings.toml');
+  const file = join(directory, 'settings.yaml');
   try {
     ensureConfiguration(directory);
     let catalog = await loadCatalog(directory);
@@ -47,23 +47,23 @@ test('settings and profiles persist together without losing unrelated values', a
     saved = await loadCatalog(directory);
     assert.equal(saved.profiles[0].spec.terminal, undefined);
     assert.equal(saved.profiles[0].spec.remote_sessions, undefined);
-    assert.deepEqual({ ...parseConfiguration(file) }, { ...settings, appearance: 'light' });
+    assert.deepEqual(parseConfiguration(file), { ...settings, appearance: 'light' });
     writeFileSync(file, 'invalid source');
     const initial = await loadCatalog(directory, { startup: true, onError: () => {} });
     await saveSettings(initial, { appearance: 'dark' });
-    assert.deepEqual({ ...parseConfiguration(file) }, { appearance: 'dark' });
+    assert.deepEqual(parseConfiguration(file), { appearance: 'dark' });
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
 test('settings saves write only recognized, explicit fields', async t => {
   const root = mkdtempSync(join(tmpdir(), 'bartizan-settings-'));
   t.after(() => rmSync(root, { recursive: true }));
-  const file = join(root, 'settings.toml');
+  const file = join(root, 'settings.yaml');
   ensureConfiguration(root);
-  writeFileSync(file, 'appearance = "dark" # theme\nfuture = true\n');
+  writeFileSync(file, 'appearance: dark # theme\nfuture: true\n');
   const catalog = await loadCatalog(root);
-  writeFileSync(file, 'appearance = "light"\nfuture = true\nterminalFontSize = 21\n');
+  writeFileSync(file, 'appearance: light\nfuture: true\nterminalFontSize: 21\n');
   const saved = await saveSettings(catalog, { terminalLigatures: false });
-  assert.equal(readFileSync(file, 'utf8'), 'appearance = "light"\nterminalFontSize = 21\nterminalLigatures = false\n');
+  assert.equal(readFileSync(file, 'utf8'), 'appearance: light\nterminalFontSize: 21\nterminalLigatures: false\n');
   assert.deepEqual(saved, await loadCatalog(root));
 });

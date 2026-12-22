@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { expect } from '@playwright/test';
 import { join } from 'node:path';
 import { readFile, rm, writeFile } from 'node:fs/promises';
-import { parse, stringify } from 'smol-toml';
+import { parse, stringify } from 'yaml';
 import { openConnect } from './profile-launch.mjs';
 import { chooseOption } from './harness.mjs';
 
 export async function testHostKeyPins(app, config, publicKey, wrong) {
   const { page, state, api } = app;
-  const rig = join(config, 'profiles/rig.toml'), pinnedFile = join(config, 'profiles/pinned.toml'), defaults = join(config, 'defaults.toml');
+  const rig = join(config, 'profiles/rig.yaml'), pinnedFile = join(config, 'profiles/pinned.yaml'), defaults = join(config, 'defaults.yaml');
   const original = await readFile(rig, 'utf8');
   const wait = (id, status) => expect.poll(async () => (await state()).connections.find(c => c.id === id)?.status).toBe(status);
   const close = async id => { await api('disconnect', id); await api('removeConnection', id); };

@@ -21,7 +21,7 @@ test('destinations share hostname and IP validation with profiles and SSH argume
   assert.deepEqual(parseDestination('user@[fe80::1%eth0]'), { host: 'fe80::1%eth0', username: 'user' });
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-destinations-'));
   try {
-    writeProfiles(directory, { example: 'host = "[::1]"' });
+    writeProfiles(directory, { example: 'host: "[::1]"' });
     assert.equal(resolveSpec(await loadCatalog(directory), 'example', {}).host, '::1');
     const catalog = { defaults: {}, profiles: [], root: '', settings: defaultSettings };
     const spec = resolveSpec(catalog, undefined, parseDestination('user@[fe80::1%eth0]:222')!);

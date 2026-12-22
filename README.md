@@ -42,7 +42,7 @@ OpenSSH is required. See the [installation guide](docs/installation.md) for macO
 
 Bartizan opens on **Connect**. Choose **New Profile**, enter your SSH details, and connect, or enter a hostname or `user@host` in Connect's search to connect directly. Use the connection's add menu for more terminals or a browser. Each browser can hold several tabs, and its traffic goes through that connection.
 
-Save a profile to connect again from Connect. Profiles can also inherit shared defaults from your [TOML configuration](docs/configuration.md).
+Save a profile to connect again from Connect. Profiles can also inherit shared defaults from your [YAML configuration](docs/configuration.md).
 
 See [Using Bartizan](docs/usage.md) for browsers, terminal controls, and keyboard shortcuts.
 

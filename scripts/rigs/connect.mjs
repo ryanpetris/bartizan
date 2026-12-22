@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { parse, stringify } from 'smol-toml';
+import { parse, stringify } from 'yaml';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -21,7 +21,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   const config = await writeConfig(directory, { loopback: { label: 'IPv6 profile', host: '[::1]' } }, {}, {
     remote_sessions: false, port: sshd.port, auth: { method: 'key', identity_files: [sshd.identity] }, host_keys: { policy: 'accept-new' },
   });
-  const profileFile = join(config, 'profiles/loopback.toml'), defaults = join(config, 'defaults.toml');
+  const profileFile = join(config, 'profiles/loopback.yaml'), defaults = join(config, 'defaults.yaml');
   const source = await readFile(profileFile, 'utf8'), shared = await readFile(defaults, 'utf8');
   const app = await launch(directory, config);
   cleanup(app.close);
