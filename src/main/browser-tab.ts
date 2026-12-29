@@ -1,9 +1,10 @@
 import { WebContentsView, app, dialog, shell, type BrowserWindow, type WebContents } from 'electron';
+import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { MIMEType } from 'node:util';
 import { join } from 'node:path';
-import { browserShortcut, namedByAddress, pageAddress, stepZoom, systemLink, untitledName, type BrowserTab, type Bounds } from '../shared';
+import { browserShortcut, namedByAddress, pageAddress, stepZoom, systemLink, untitledName, type SavedTabRef, type BrowserTab, type Bounds } from '../shared';
 import type { BrowserSession } from './browser-session';
 import { linkURL, webAddress } from './link-menu';
 
@@ -15,7 +16,7 @@ const unresponsive = 'Page not responding';
 /** Windows showing a question about opening a link in another application, which they ask one at a time. */
 const asking = new WeakSet<BrowserWindow>();
 /** A tab's address, title and page: a new page, or one the page of another tab opened, shown in front of the session's other tabs unless `background`. */
-export type TabOptions = { url?: string; title?: string; contents?: WebContents; background?: boolean };
+export type TabOptions = { saved?: SavedTabRef; url?: string; title?: string; contents?: WebContents; background?: boolean };
 
 export class BrowserTabController {
   readonly info: BrowserTab;
@@ -51,10 +52,10 @@ export class BrowserTabController {
   private refresh = () => {};
   private changed = () => this.owner.changed();
   private renderOwner = () => this.owner.render();
-  constructor(readonly owner: BrowserSession, { url, title, contents, background }: TabOptions = {}) {
+  constructor(readonly owner: BrowserSession, { saved, url, title, contents, background }: TabOptions = {}) {
     const entry = owner, id = entry.info.id;
     this.adopted = Boolean(contents);
-    const tab: BrowserTab = this.info = { id: randomUUID(), title: title ?? 'New Tab', url: contents ? 'about:blank' : url ?? '', loading: false, canBack: false, canForward: false, audible: false, muted: false, zoom: 100, devtools: false };
+    const tab: BrowserTab = this.info = { saved, id: randomUUID(), title: title ?? 'New Tab', url: contents ? 'about:blank' : url ?? '', loading: false, canBack: false, canForward: false, audible: false, muted: false, zoom: 100, devtools: false };
     const view = this.view = new WebContentsView(contents ? { webContents: contents } : { webPreferences: { session: entry.session, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, spellcheck: false, focusOnNavigation: false } });
     this.contentsId = view.webContents.id;
     // A page's popup shows the address it holds, which its opener can write into before it leaves.
@@ -74,6 +75,7 @@ export class BrowserTabController {
       void this.close();
       clearAuthentication();
       if (entry.closed) return;
+      if (entry.info.application?.application === 'url') { void entry.close(); return; }
       this.renderOwner(); this.changed();
     });
     // A page's new window takes the keyboard as it starts, even in a tab out of view, which hands it back to the tab on
@@ -93,7 +95,7 @@ export class BrowserTabController {
       this.pending = undefined; tab.error = 'Page crashed'; this.refresh(); tab.loading = false; this.changed();
     });
     // An application's page is left in view while it does not respond.
-    view.webContents.on('unresponsive', () => { this.hung = true; if (entry.info.application) return; tab.loading = false; tab.error ??= unresponsive; this.changed(); });
+    view.webContents.on('unresponsive', () => { this.hung = true; if (entry.application) return; tab.loading = false; tab.error ??= unresponsive; this.changed(); });
     view.webContents.on('responsive', () => { this.hung = false; if (tab.error === unresponsive) { tab.error = undefined; this.refresh(); } });
     view.webContents.on('did-start-navigation', details => { if (details.isMainFrame && !details.isSameDocument) clearAuthentication(); });
     view.webContents.on('login', (event, details, auth, callback) => {
@@ -148,7 +150,7 @@ export class BrowserTabController {
       const committed = current && (current !== 'about:blank' || this.adopted) ? current : '';
       if (committed) {
         const page = contents.getTitle();
-        tab.title = (page && !namedByAddress(page, committed) ? page : '') || title || untitledName(committed) || (committed === 'about:blank' ? committed : 'New Tab');
+        tab.title = (entry.info.application || committed === url ? saved?.name : undefined) || (page && !namedByAddress(page, committed) ? page : '') || title || untitledName(committed) || (committed === 'about:blank' ? committed : 'New Tab');
       }
       tab.url = this.pending ?? (committed || (this.adopted ? 'about:blank' : ''));
       tab.loading = loading;
@@ -226,6 +228,12 @@ export class BrowserTabController {
     if (['navigate', 'reload', 'hard-reload', 'close'].includes(action) || action === 'back' && view.webContents.navigationHistory.canGoBack() || action === 'forward' && view.webContents.navigationHistory.canGoForward()) entry.certificates.forget(tab);
     if (userInitiated && ['navigate', 'reload', 'hard-reload', 'back', 'forward'].includes(action)) entry.muted.delete(key);
     if (entry.info.application && ['screenshot', 'clear-site-data', 'external'].includes(action)) throw new Error('Applications do not offer this command');
+    // A page that has stopped responding is ended first, so that it loads in a new process.
+    if (this.hung && !entry.application && (action === 'reload' || action === 'hard-reload' || (action === 'navigate' && tab.saved))) {
+      const gone = once(view.webContents, 'render-process-gone', { signal: this.questions.signal });
+      this.hung = false; this.restarting = true; view.webContents.forcefullyCrashRenderer();
+      await gone;
+    }
     switch (action) {
       case 'focus':
         // A tab whose selection is still on its way takes the keyboard once it is selected.
@@ -295,8 +303,6 @@ export class BrowserTabController {
       case 'back': if (view.webContents.navigationHistory.canGoBack()) view.webContents.navigationHistory.goBack(); break;
       case 'forward': if (view.webContents.navigationHistory.canGoForward()) view.webContents.navigationHistory.goForward(); break;
       case 'reload': case 'hard-reload':
-        // A page that has stopped responding is ended first, so that it loads in a new process.
-        if (this.hung && !entry.info.application) { this.hung = false; this.restarting = true; view.webContents.forcefullyCrashRenderer(); }
         // A tab whose first page never arrived has nothing to reload, so it is sent there again.
         if (!view.webContents.getURL() && this.requested) void view.webContents.loadURL(this.requested).catch(() => {});
         else if (action === 'reload') view.webContents.reload();

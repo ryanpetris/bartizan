@@ -10,6 +10,9 @@ export type PickerRow = {
   key: string;
   /** The heading the row falls under; rows sharing one follow the first of them. */
   group?: string;
+  context?: boolean;
+  parent?: string;
+  expand?: { name: string; open: boolean; toggle(): void };
   className?: string;
   /** Whether choosing the row does nothing, as while the page is busy; the row keeps its place in the focus order. */
   disabled?: boolean;
@@ -79,7 +82,7 @@ export function Picker({
   useLayoutEffect(() => onViewActivated(() => search.current?.focus()), []);
   // The result made current, while it remains; otherwise the first once the search has text.
   const found = current ? rows.findIndex((row) => row.key === current.key) : -1;
-  const chosen = found >= 0 ? found : query.trim() && rows.length ? 0 : -1;
+  const chosen = found >= 0 ? found : query.trim() ? rows.findIndex(row => !row.context) : -1;
   // Tab reaches the current result, or its action if that had focus last; with none, the first result.
   const stop = Math.max(chosen, 0),
     stopAction = found >= 0 && current!.action && !!rows[stop]?.action;
@@ -107,6 +110,23 @@ export function Picker({
   };
   const choose = (row: PickerRow) => {
     if (!row.disabled) row.choose();
+  };
+  const horizontal = (index: number, key: string, editing: boolean) => {
+    const row = rows[index];
+    if (!row || (key !== 'ArrowRight' && key !== 'ArrowLeft')) return false;
+    const right = key === 'ArrowRight';
+    if (row.expand && row.expand.open !== right) {
+      row.expand.toggle();
+      return true;
+    }
+    const next = row.parent && !right ? rows.findIndex(r => r.key === row.parent)
+      : editing && row.expand && right ? index + 1 : -1;
+    if (next < 0) return false;
+    setCurrent({ key: rows[next].key, action: false });
+    const cell = document.getElementById(cellId(next));
+    cell?.scrollIntoView({ block: 'nearest' });
+    if (!editing) cell?.querySelector('button')?.focus();
+    return true;
   };
   const cellId = (index: number) => `${name}-item-${index}`;
   return (
@@ -169,6 +189,9 @@ export function Picker({
                 const cell = event.currentTarget.ownerDocument.getElementById(cellId(next));
                 cell?.scrollIntoView({ block: 'nearest' });
                 activeResultTooltip(cell);
+              } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+                const field = event.currentTarget;
+                if (field.selectionStart !== field.value.length || !horizontal(chosen, event.key, true)) return;
               } else if (event.key === 'Enter') {
                 if (rows[chosen]) choose(rows[chosen]);
               } else if (event.key === 'Escape') {
@@ -225,6 +248,7 @@ export function Picker({
             const row = (event.target as Element).closest('[role="row"]')!,
               index = cells.indexOf(row),
               action = !!(event.target as Element).closest('.row-actions');
+            if (!action && horizontal(index, event.key, false)) { event.preventDefault(); return; }
             const to = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: cells.length - 1 }[event.key];
             let target: HTMLElement | null | undefined;
             if (to !== undefined) target = button(cells[Math.min(cells.length - 1, Math.max(0, to))], action);
@@ -240,6 +264,7 @@ export function Picker({
                 <button
                   type="button"
                   data-id={row.key}
+                  aria-expanded={row.expand?.open}
                   {...row.item}
                   className={`picker-item ${row.item?.className ?? ''}`.trim()}
                   data-chosen={index === chosen || undefined}
@@ -249,6 +274,14 @@ export function Picker({
                 >
                   {row.content}
                 </button>
+                {row.expand && (
+                  <button type="button" className="profile-toggle" tabIndex={-1}
+                    aria-expanded={row.expand.open}
+                    aria-label={`${row.expand.open ? 'Collapse' : 'Expand'} ${row.expand.name}`}
+                    onClick={row.expand.toggle}>
+                    <Icon name={row.expand.open ? 'down' : 'right'} />
+                  </button>
+                )}
               </div>
               {row.action && (
                 <span role="gridcell" className="row-actions">

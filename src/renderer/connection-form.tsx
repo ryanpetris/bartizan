@@ -3,7 +3,7 @@ import { settings, setting, type SectionId, type Method, type ProfileField } fro
 import type { Spec } from '../core/config';
 import { builtins, profileIdPattern, type ProfileDraft, type ProfileChanges } from '../shared';
 import { Icon, IconButton, Button, NumberField, wholeNumber, useUnsavedNotice } from './ui';
-import { api, store, render, run, describeError, report, profileName, activeConnection, focusConnection } from './store';
+import { api, store, render, run, describeError, report, profileName, focusConnection, connectTarget } from './store';
 import { openModal } from './dialogs';
 import { openMenu } from './menu';
 import { ClosedDialog, Field, FormDialog, Sections } from './form-dialog';
@@ -912,28 +912,13 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
     </FormDialog>
   );
 }
-const launching = new Set<string>();
-/** Connects a profile and shows it, resolving to whether a connection was made. */
-export function connectProfile(profileId: string): Promise<boolean> {
-  const active = activeConnection(profileId);
-  if (active) {
-    focusConnection(active.id);
-    return Promise.resolve(true);
-  }
-  if (launching.has(profileId)) return Promise.resolve(true);
-  launching.add(profileId);
-  return api
-    .connect({ profileId })
-    .then(
-      (id) => {
-        focusConnection(id);
-        return true;
-      },
-      (error: unknown) => {
-        if (shown) report('session', error);
-        else openConnection(profileId, error);
-        return false;
-      },
-    )
-    .finally(() => launching.delete(profileId));
+export function connectProfile(profileId: string, tab?: string): Promise<boolean> {
+  return connectTarget({ profileId, tab }).then(
+    () => true,
+    (error: unknown) => {
+      if (shown) report('session', error);
+      else openConnection(profileId, error);
+      return false;
+    },
+  );
 }

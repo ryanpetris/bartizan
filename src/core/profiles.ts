@@ -106,7 +106,7 @@ export async function saveHostKey(catalog: Catalog, id: string, offered: Spec, p
 
 /** Resolves an unsaved draft as a connection without a profile. */
 export function draftSpec(draft: Draft, changes: Changes): Spec {
-  const { tags: _tags, ...spec } = applyChanges(draft, changes);
+  const { tags, tabs, default_tab, ...spec } = applyChanges(draft, changes);
   return locate(spec, draft.root);
 }
 

@@ -130,14 +130,19 @@ export type ProcessReport = RemoteProcess | { id: string; status: 'stopped' };
 export type RemoteSessions = { sessions: RemoteSession[]; loading: boolean; errors: SessionFailure[] };
 /** `installed` lists the optional applications found on the host since it connected; it is absent until they have been looked for. */
 export type Connection = { id: string; profileId?: string; label: string; host: string; username?: string; port?: number; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; failure?: string; lost?: boolean; terminal: NonNullable<Spec['terminal']>; processes: RemoteProcess[]; remoteSessions?: RemoteSessions; installed?: ApplicationId[] };
-export type TerminalSession = { remoteSession?: RemoteSession; id: string; connectionId: string; status: 'connecting' | 'connected' | 'closed'; attempt?: string; exitCode?: number; failure?: string };
+export type SavedTabRef = { id: string; name: string };
+export type TerminalSession = { manual?: boolean; saved?: SavedTabRef; remoteSession?: RemoteSession; id: string; connectionId: string; status: 'connecting' | 'connected' | 'closed'; attempt?: string; exitCode?: number; failure?: string };
 export const terminalInputInterrupted = 'Terminal input interrupted.';
 export type VncDestination = { host: string; port: number };
 /**
  * A VNC tab keeps its destination and ID across attempts. Connected means the SSH channel has spawned, before RFB
  * authentication. Natural closure is published when a read reaches EOF, after all preceding bytes have been delivered.
  */
-export type VncSession = VncDestination & { id: string; connectionId: string; attempt: string; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; error?: string };
+export type VncCredentials = { username?: string; password?: string };
+export type VncPreferences = {
+  scaling?: 'fit' | 'resize' | 'zoom'; zoom?: number; view_only?: boolean; quality?: number; compression?: number; dot_cursor?: boolean;
+};
+export type VncSession = VncDestination & { saved?: SavedTabRef; preferences?: VncPreferences; id: string; connectionId: string; attempt: string; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; error?: string };
 /** Bytes per read and maximum outstanding input per attempt, including IPC and the SSH pipe. */
 export const vncLimits = { chunk: 64 * 1024, input: 1024 * 1024 };
 export type CertificateChallenge = { id: string; url: string; origin: string; error: string; fingerprint: string; subject: string; issuer: string; validFrom: string; validTo: string };
@@ -145,11 +150,11 @@ export type CertificateChallenge = { id: string; url: string; origin: string; er
  * A browser tab; `zoom` is in percent, and `devtools` is whether its developer tools are open. `certificate` holds the
  * page's own request until answered, and `blockedCertificate` is one a resource of the page on show was refused for.
  */
-export type BrowserTab = { id: string; title: string; url: string; loading: boolean; canBack: boolean; canForward: boolean; error?: string; certificate?: CertificateChallenge; blockedCertificate?: CertificateChallenge; audible: boolean; muted: boolean; zoom: number; devtools: boolean };
+export type BrowserTab = { saved?: SavedTabRef; id: string; title: string; url: string; loading: boolean; canBack: boolean; canForward: boolean; error?: string; certificate?: CertificateChallenge; blockedCertificate?: CertificateChallenge; audible: boolean; muted: boolean; zoom: number; devtools: boolean };
 /** A download whose save location has been chosen; sizes are in bytes, and `total` is 0 when unknown. */
 export type Download = { id: string; name: string; state: 'progressing' | 'completed' | 'cancelled' | 'failed'; received: number; total: number };
 /** A browser session; `name` is the name the user gave it, and `closedTabs` how many closed tabs it can reopen. */
-export type Workspace = { application?: ApplicationState; id: string; connectionId: string; color?: number; name?: string; tabs: BrowserTab[]; activeTab?: string; downloads: Download[]; closedTabs: number };
+export type Workspace = { application?: ApplicationState | { application: 'url'; event?: never }; id: string; connectionId: string; color?: number; name?: string; tabs: BrowserTab[]; activeTab?: string; downloads: Download[]; closedTabs: number };
 /** An address as a page is named after it: without its scheme, without a trailing slash, and with its escapes read. */
 const bareAddress = (text: string) => {
   try { text = decodeURI(text); } catch { /* A malformed escape stands as it is. */ }
@@ -312,7 +317,7 @@ export function withSettings(base: Settings, patch: SettingsPatch): Settings {
   };
 }
 
-export type ConnectTarget = { profileId: string } | { host: string; user?: string; port?: number };
+export type ConnectTarget = { profileId: string; tab?: string } | { host: string; user?: string; port?: number };
 export const hostKeyMismatch = 'Host key does not match any configured public key';
 export function connectionDefaults({ terminal: { color_mode, ...terminal }, remote_sessions }: Settings) {
   return { terminal, remote_sessions };
@@ -369,7 +374,7 @@ export interface API {
   /** Ends only the named attempt and keeps its tab. */
   stopVnc(connectionId: string, id: string, attempt: string): Promise<void>;
   /** One outstanding read per attempt. Null ends the stream; bytes never appear in state or events. */
-  readVnc(connectionId: string, id: string, attempt: string): Promise<Uint8Array | null>;
+  readVnc(connectionId: string, id: string, attempt: string): Promise<Uint8Array | { data: Uint8Array; credentials: VncCredentials } | null>;
   /** Copies the input before returning. Await rejection and end the viewer if delivery fails. */
   writeVnc(connectionId: string, id: string, attempt: string, data: Uint8Array): Promise<void>;
   newApplication(connectionId: string, application: string): Promise<string>;

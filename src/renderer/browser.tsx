@@ -599,7 +599,7 @@ export function pageVisible() {
       view &&
       workspace &&
       tab &&
-      (!workspace.application || applicationShowsPage(workspace.application, tab)) &&
+      (!workspace.application?.event || applicationShowsPage(workspace.application, tab)) &&
       (tab.url || tab.loading) &&
       !shownChallenge(tab) &&
       !view.hidden,

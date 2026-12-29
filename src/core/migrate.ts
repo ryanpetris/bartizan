@@ -85,7 +85,7 @@ export async function migrateConfiguration(root: string, version: 2 | 3, marker:
     // A field ignored by v3 must not become an active trust policy on upgrade.
     const keys = { host_keys: specSchema.shape.trust, trust: z.unknown().optional() };
     const defaultsV3 = defaultsSchema.extend(keys);
-    const profileV3 = profileSchema.extend(keys);
+    const profileV3 = specSchema.extend({ tags: profileSchema.shape.tags, ...keys });
     async function renameTrust(file: string, schema: typeof defaultsV3 | typeof profileV3) {
       const { data, replace } = await read(file, schema);
       const { host_keys, trust, ...rest } = data;

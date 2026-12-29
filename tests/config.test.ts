@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, writeFileSync, readFileSync, statSync, rmSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
-import { configurationDirectory, ensureConfiguration, loadCatalog, merge, resolveSpec, specSchema, redactSpec, readSecret, secretSchema } from '../src/core/config';
+import { configurationDirectory, ensureConfiguration, loadCatalog, merge, resolveSpec, specSchema, profileSchema, redactSpec, readSecret, secretSchema } from '../src/core/config';
 import { sshArgs } from '../src/core/ssh';
 import { builtins, defaultSettings } from '../src/shared';
 
@@ -307,4 +307,18 @@ remote_sessions: true
 test('credentials allow unknown fields but never two sources', () => {
   assert.deepEqual(secretSchema.parse({ file: 'path', future: true }), { file: 'path' });
   assert.throws(() => secretSchema.parse({ file: 'path', literal: 'hidden' }));
+});
+
+test('saved tabs require a known default, valid destinations, and one application source', () => {
+  for (const profile of [
+    { default_tab: 'missing' },
+    { default_tab: 'constructor', tabs: {} },
+    { tabs: { test: { type: 'application' } } },
+    { tabs: { test: { type: 'application', builtin: 't3', url: 'https://example.invalid/' } } },
+    { tabs: { test: { type: 'browser', url: 'file:///test' } } },
+    { tabs: { test: { type: 'application', url: 'https://user:password@example.invalid/' } } },
+    { tabs: { test: { type: 'vnc', port: 0 } } },
+    { tabs: { test: { type: 'vnc', password: { literal: 'secret', file: 'password' } } } },
+    { tabs: { test: { type: 'terminal', reconnect: 'always' } } },
+  ]) assert.equal(profileSchema.safeParse(profile).success, false);
 });

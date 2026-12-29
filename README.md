@@ -17,7 +17,7 @@ Keep a shell, build output, logs, and browser tabs together for each remote conn
 - Use VNC desktops reached through that SSH host, with keyboard and mouse input, zoom, remote resizing, special keys, and a clipboard panel.
 - Browse through the connection's SOCKS forward, including DNS lookups. If SSH drops, browser traffic stops until you reconnect.
 - Keep separate browsers, each with its own in-memory cookies and site storage.
-- Save connection profiles, search by tags, and arrange your connections to match your work.
+- Save connection profiles with optional YAML-defined tabs, search by tags or tabs, and arrange your connections to match your work.
 - Choose your fonts and theme, with terminal ligatures and JetBrains Mono bundled.
 
 Bartizan keeps its own SSH settings and host keys. It ignores system and user SSH configuration and known hosts.
@@ -42,7 +42,7 @@ OpenSSH is required. See the [installation guide](docs/installation.md) for macO
 
 Bartizan opens on **Connect**. Choose **New Profile**, enter your SSH details, and connect, or enter a hostname or `user@host` in Connect's search to connect directly. Use the connection's add menu for more terminals or a browser. Each browser can hold several tabs, and its traffic goes through that connection.
 
-Save a profile to connect again from Connect. Profiles can also inherit shared defaults from your [YAML configuration](docs/configuration.md).
+Save a profile to connect again from Connect. Profiles can inherit shared defaults and define saved tabs and a default tab in your [YAML configuration](docs/configuration.md).
 
 See [Using Bartizan](docs/usage.md) for browsers, terminal controls, and keyboard shortcuts.
 

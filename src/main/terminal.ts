@@ -22,7 +22,7 @@ export class TerminalController {
   rows = 30;
   private repaint?: ReturnType<typeof setTimeout>;
   reconnectOnConnect = false;
-  private command?: string;
+  command?: string;
   private attempted = false;
   /** Output sent to each attached client that it has not yet processed. */
   readonly unprocessed = new Map<string, number>();
@@ -53,7 +53,7 @@ export class TerminalController {
         clearTimeout(this.repaint); this.repaint = undefined;
         clearInterval(this.watch); this.watch = undefined;
         this.info.status = 'closed'; this.info.exitCode = interrupted ? undefined : exitCode; this.info.attempt = undefined; this.process = undefined;
-        this.reconnectOnConnect = interrupted;
+        this.reconnectOnConnect = interrupted && !this.info.manual;
         this.connection.terminalEnded(this);
         if (!interrupted && exitCode !== 0) {
           if (exitCode === 255 && /^mux_client_request_session: session request failed:/m.test(diagnostic)) this.info.failure = 'Could not open terminal';
@@ -140,7 +140,7 @@ export class TerminalController {
     this.data(this.info.id, `${freshOutput}\x1b[31m${text}\x1b[0m\r\n`);
   }
   stop(interrupted = false) {
-    if (this.info.status === 'connected') this.reconnectOnConnect = interrupted;
+    if (this.info.status === 'connected') this.reconnectOnConnect = interrupted && !this.info.manual;
     clearTimeout(this.repaint); this.repaint = undefined;
     clearInterval(this.watch); this.watch = undefined;
     const process = this.process; this.process = undefined;

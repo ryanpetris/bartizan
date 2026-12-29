@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PublicProfile as Profile } from '../core/config';
 import { parseDestination } from '../shared';
-import { Button, IconButton, Tags } from './ui';
+import { Button, Icon, IconButton, Tags } from './ui';
 import { Notice, Picker, type PickerPosition, type PickerRow } from './picker';
 import {
   api,
@@ -14,7 +14,9 @@ import {
   profileEndpoint,
   activeConnection,
   matchProfiles,
-  focusConnection,
+  savedTabIcon,
+  tabType,
+  connectTarget,
 } from './store';
 import { pageName } from './chrome';
 import { openConnection, connectProfile } from './connection-form';
@@ -88,13 +90,18 @@ function DestinationSummary({ destination }: { destination: NonNullable<ReturnTy
 const hold = 1500;
 export function Connect() {
   const [position] = useState<PickerPosition>({ query: '', top: 0 });
-  return store.selection?.kind === 'connect' ? <ConnectPage position={position} /> : null;
+  const [expanded, setExpanded] = useState(new Map<string, boolean>());
+  return store.selection?.kind === 'connect' ? <ConnectPage position={position} expanded={expanded} setExpanded={setExpanded} /> : null;
 }
 /**
  * The page the New Connection button shows: the profiles that match the search, each with Edit, then a direct
  * connection when the search names a destination. Choosing a row connects to it.
  */
-function ConnectPage({ position }: { position: PickerPosition }) {
+function ConnectPage({ position, expanded, setExpanded }: {
+  position: PickerPosition;
+  expanded: Map<string, boolean>;
+  setExpanded(value: Map<string, boolean>): void;
+}) {
   const [query, setQuery] = useState(position.query),
     [connecting, setConnecting] = useState(false),
     [failure, setFailure] = useState<unknown>();
@@ -116,10 +123,14 @@ function ConnectPage({ position }: { position: PickerPosition }) {
   };
   const destination = parseDestination(query);
   const rows: PickerRow[] = [
-    ...matchProfiles(query).map((profile): PickerRow => {
+    ...matchProfiles(query).flatMap(({ profile, matches, context }): PickerRow[] => {
       const connection = activeConnection(profile.id);
-      return {
-        key: `profile:${profile.id}`,
+      const key = `profile:${profile.id}`;
+      const open = expanded.get(profile.id) ?? !!matches.length;
+      const tabs = matches.length ? matches : profile.tabs ?? [];
+      const parent: PickerRow = {
+        key, context: context && open,
+        expand: tabs.length ? { open, toggle: () => setExpanded(new Map(expanded).set(profile.id, !open)), name: profileName(profile) } : undefined,
         className: 'profile-row',
         disabled: connecting,
         row: { 'data-id': profile.id },
@@ -137,6 +148,17 @@ function ConnectPage({ position }: { position: PickerPosition }) {
           />
         ),
       };
+      if (!open) return [parent];
+      return [parent, ...tabs.map((tab): PickerRow => ({
+        key: `tab:${profile.id}:${tab.id}`, parent: key, className: 'saved-row', disabled: connecting,
+        item: { 'aria-label': `${tab.name}, ${tabType[tab.type]}, ${profileName(profile)}` },
+        content: <>
+          <Icon name={savedTabIcon(tab)} />
+          <span className="item-label">{tab.name}</span>
+          <span className="item-detail">{tabType[tab.type]}</span>
+        </>,
+        choose: () => start(() => connectProfile(profile.id, tab.id)),
+      }))];
     }),
     ...(destination
       ? [
@@ -146,13 +168,7 @@ function ConnectPage({ position }: { position: PickerPosition }) {
             disabled: connecting,
             item: { className: 'destination-item' },
             content: <DestinationSummary destination={destination} />,
-            choose: () =>
-              start(() =>
-                run('session', api.connect(destination)).then((id) => {
-                  if (id) focusConnection(id);
-                  return Boolean(id);
-                }),
-              ),
+            choose: () => start(() => run('session', connectTarget(destination)).then(Boolean)),
           } satisfies PickerRow,
         ]
       : []),
@@ -168,7 +184,7 @@ function ConnectPage({ position }: { position: PickerPosition }) {
       placeholder="Search or enter user@host"
       position={position}
       query={query}
-      onQuery={setQuery}
+      onQuery={value => { setQuery(value); setExpanded(new Map()); }}
       rows={rows}
       busy={connecting}
       notices={message ? <Notice>{message}</Notice> : undefined}

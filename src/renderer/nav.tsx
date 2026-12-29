@@ -22,6 +22,8 @@ import {
   openTerminal,
   openBrowser,
   openApplication,
+  openSavedTab,
+  savedTabIcon,
   applicationIcon,
   openBrowserTab,
   render,
@@ -553,6 +555,12 @@ type Addition = { name: string; icon: IconName; application?: boolean; asks?: bo
 function additions(connection: Connection): Addition[][] {
   const id = connection.id,
     { embeddedBrowser, vnc } = store.state.capabilities;
+  const profile = store.state.profiles.find(p => p.id === connection.profileId);
+  const saved = profile?.tabs?.map((tab): Addition => ({
+    name: tab.name, application: true,
+    icon: savedTabIcon(tab),
+    open: () => void openSavedTab(profile.id, tab.id, id),
+  }));
   const application = (name: string, app: 't3' | 'vscode'): Addition => ({ name, icon: applicationIcon(app), application: true, open: () => void openApplication(id, app) });
   return [
     [
@@ -561,6 +569,7 @@ function additions(connection: Connection): Addition[][] {
       ...(vnc ? [{ name: 'VNC', icon: 'display', asks: true, open: () => openNewVnc(id) } satisfies Addition] : []),
     ],
     embeddedBrowser ? [...(connection.installed?.includes('t3') ? [application('T3 Code', 't3')] : []), application('Visual Studio Code', 'vscode')] : [],
+    saved ?? [],
   ];
 }
 /**

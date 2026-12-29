@@ -79,6 +79,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path == '/.well-known/t3/environment':
             self.reply(200, json.dumps({'environmentId': 'fixture', 'label': 'fixture'}), 'application/json')
         elif self.path.startswith('/pair'):
+            if (state / 'fail-pair').exists():
+                self.close_connection = True
+                return
             self.reply(200, PAIR)
         else:
             self.reply(200, PAGE.format(state='paired' if self.paired() else 'unpaired'))

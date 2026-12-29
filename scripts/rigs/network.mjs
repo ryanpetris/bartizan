@@ -40,7 +40,7 @@ await withDirectory('network', async (directory, cleanup) => {
     password: { host, auth: { method: 'password', password: literal } },
     agent: { host, auth: { method: 'agent' }, ssh: { ForwardAgent: true } },
     interactive: { host, auth: { method: 'keyboard-interactive' } },
-    cancelled: { host, auth: { method: 'password' } },
+    cancelled: { host, auth: { method: 'password' }, tabs: { task: { type: 'terminal', command: 'echo task' } } },
   }, {}, { port, user: 'node', trust: { on_unknown: 'accept-new' } });
   const app = await launch(directory, config, { env: { SSH_AUTH_SOCK: agentSocket } }); cleanup(app.close);
   const { application, api, waitState, recordOutput, output, errors } = app;
@@ -89,10 +89,23 @@ await withDirectory('network', async (directory, cleanup) => {
 
   const interactive = await connect('interactive');
   await api('answer', (await challenge(interactive)).id, password);
-  await status(interactive, 'connected');
-  const cancelled = await connect('cancelled');
+  const signedIn = await status(interactive, 'connected');
+  await api('closeTerminal', signedIn.terminals.find(t => t.connectionId === interactive).id);
+  await api('disconnect', interactive);
+  await api('reconnect', interactive);
+  const prompt = await challenge(interactive);
+  assert.equal((await app.state()).terminals.filter(t => t.connectionId === interactive).length, 0);
+  assert.equal(await connect('interactive'), interactive);
+  await api('answer', prompt.id, password);
+  const resumed = await status(interactive, 'connected');
+  assert.equal(resumed.terminals.filter(t => t.connectionId === interactive && t.status === 'connected').length, 1);
+  const cancelled = await api('connect', { profileId: 'cancelled', tab: 'task' });
   await api('answer', (await challenge(cancelled)).id, null);
   await status(cancelled, 'closed');
+  await api('reconnect', cancelled);
+  await api('answer', (await challenge(cancelled)).id, password);
+  const retried = await status(cancelled, 'connected');
+  assert.ok(!retried.terminals.some(t => t.connectionId === cancelled));
   console.log('Keyboard-interactive authentication signs in, and cancelling a password prompt closes the connection.');
 
   await api('disconnect', connection);

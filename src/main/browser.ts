@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { BrowserWindow, ContextMenuParams } from 'electron';
-import type { PageKeyAction, Event, Workspace } from '../shared';
+import type { PageKeyAction, Event, Workspace, SavedTabRef } from '../shared';
 import type { ConnectionController } from './connection';
 import type { BrowserWindowController } from './browser-window';
 import { BrowserSession } from './browser-session';
@@ -17,13 +17,13 @@ export class Browsers {
   added?: () => void;
   constructor(readonly connection: ConnectionController, readonly host: BrowserWindowController, readonly window: BrowserWindow,
     readonly shortcut: (id: string, action: PageKeyAction) => void, readonly send: (event: Event) => void) {}
-  async open(url?: string, session?: string, fallback = false, application?: Pick<Workspace, 'name' | 'application'>) {
+  async open(url?: string, session?: string, fallback = false, application?: Pick<Workspace, 'name' | 'application'>, saved?: SavedTabRef) {
     const named = session ? this.entries.get(session) : undefined;
     const usable = named && !named.info.application ? named : undefined;
     if (session && session !== 'new' && !usable && !fallback) throw new Error('Browser is closed');
     const existing = session === 'new' ? undefined : usable ?? this.sessions()[0];
     const entry = existing ?? await this.create(application);
-    try { await entry.open({ url, title: application?.name }); }
+    try { await entry.open({ url, saved, title: saved?.name ?? application?.name }); }
     catch (error) { if (!existing) await entry.close(true); throw error; }
     return entry.info.id;
   }

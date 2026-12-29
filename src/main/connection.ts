@@ -1,15 +1,15 @@
 import { Processes } from './processes';
 import { userInfo } from 'node:os';
-import { remoteCommand, loginCommand } from './remote-sessions';
+import { remoteCommand, loginCommand, terminalCommand } from './remote-sessions';
 import type { HelperMessage, HelperRequest, RemoteSession } from '../helper-messages';
 import { RemoteHelper } from './remote-helper';
 import { RemoteIntegration } from './remote-integration';
-import { connectionSettings, resolveSpec, validateConnection, type Spec, type Catalog } from '../core/config';
+import { connectionSettings, resolveSpec, validateConnection, type Spec, type Catalog, type SavedTab } from '../core/config';
 import { sshHost } from '../core/ssh';
 import type { Configuration } from '../core/configuration';
 import type { Browsers } from './browser';
 import { ApplicationSession } from './application-session';
-import { applications, type ApplicationId, type Connection, type TerminalSession, type VncDestination } from '../shared';
+import { applications, type ApplicationId, type SavedTabRef, type Connection, type TerminalSession, type VncDestination } from '../shared';
 import type { ConnectionInfo } from './connection-info';
 import type { Askpass } from './askpass';
 import { SshConnection } from './ssh-connection';
@@ -66,9 +66,67 @@ export class ConnectionController {
     else this.helperUsers.delete(consumer);
     this.syncHelper();
   }
-  async openApplication(application: ApplicationId) {
+  readonly pendingTabs = new Map<string, () => void>();
+  get hasTabs() {
+    return this.pendingTabs.size > 0 || this.terminals.size > 0 || this.vncs.size > 0 || [...this.browsers?.entries.values() ?? []].some(b => b.tabs.size);
+  }
+  private get destinationChanged() {
+    return this.transport && (!this.spec.host || destination(this.transport.spec) !== destination(this.spec));
+  }
+  private checkSavedDestination() {
+    if (this.destinationChanged) throw new Error('SSH destination changed. Close saved tabs and reconnect.');
+  }
+  async openSavedTab(id: string, tab: SavedTab) {
+    if (this.info.status !== 'connected') throw new Error('Connection is not connected');
+    const saved = { id, name: tab.name ?? id };
+    if (tab.type === 'terminal') {
+      const existing = [...this.terminals.values()].find(t => t.info.saved?.id === id);
+      if (existing && existing.info.status !== 'closed') return;
+      this.checkSavedDestination();
+      const terminal = existing ?? this.allocateTerminal();
+      terminal.info.saved = saved;
+      terminal.info.manual = tab.reconnect === 'manual' || (!!tab.command && !tab.reconnect);
+      const command = terminalCommand(tab.directory, tab.command);
+      terminal.command = command ? loginCommand(command) : undefined;
+      this.startTerminal(terminal);
+      return;
+    }
+    if (tab.type === 'vnc') {
+      const existing = [...this.vncs.values()].find(v => v.info.saved?.id === id);
+      if (existing && existing.info.status !== 'closed') return;
+      this.checkSavedDestination();
+      const { host = 'localhost', port = 5900, type, name, username, password, ...preferences } = tab;
+      const vnc = existing ?? new VncController(this, { host, port });
+      Object.assign(vnc.info, { host, port, saved, preferences });
+      vnc.credentials = { username, password };
+      this.vncs.set(vnc.info.id, vnc);
+      vnc.start(this.transport!);
+      return;
+    }
     if (!this.browsers) throw new Error('Embedded browsers are unavailable');
-    const id = await this.browsers.open(undefined, 'new', false, { name: applications[application].name, application: ApplicationSession.initial(application) });
+    for (const browser of this.browsers.entries.values()) {
+      const page = browser.info.tabs.find(t => t.saved?.id === id);
+      if (!page) continue;
+      const event = browser.info.application?.event;
+      if (!page.error && event?.type !== 'applications.ended') return;
+      this.checkSavedDestination();
+      if (event?.type === 'applications.ended' || (page.error && event?.type === 'applications.ready' && browser.application?.relaunches))
+        await browser.application?.retry();
+      else if (page.error && !browser.application && tab.url) await browser.action('navigate', page.id, tab.url, true);
+      else if (page.error && event?.type === 'applications.ready') await browser.action('reload', page.id);
+      return;
+    }
+    this.checkSavedDestination();
+    if (tab.type === 'application' && tab.builtin) await this.openApplication(tab.builtin, saved);
+    else {
+      const app = tab.type === 'application';
+      await this.browsers.open(tab.url, app ? 'new' : undefined, false,
+        app ? { name: saved.name, application: { application: 'url' } } : undefined, saved);
+    }
+  }
+  async openApplication(application: ApplicationId, saved?: SavedTabRef) {
+    if (!this.browsers) throw new Error('Embedded browsers are unavailable');
+    const id = await this.browsers.open(undefined, 'new', false, { name: saved?.name ?? applications[application].name, application: ApplicationSession.initial(application) }, saved);
     const browser = this.browsers.entries.get(id)!;
     browser.application = new ApplicationSession(this, browser, application);
     browser.application.start();
@@ -106,18 +164,24 @@ export class ConnectionController {
     await this.ended;
     if (this.info.status !== 'closed') return;
     const spec = validateConnection(this.configuration.catalog, this.info.profileId, this.spec);
+    if (this.destinationChanged && ([...this.terminals.values(), ...this.vncs.values()].some(t => t.info.saved)
+        || [...this.browsers?.entries.values() ?? []].some(b => b.info.tabs.some(t => t.saved))))
+      throw new Error('SSH destination changed. Close saved tabs before reconnecting.');
     Object.assign(this.info, { host: spec.host!, username: spec.user, port: spec.port, status: 'connecting', exitCode: undefined, failure: undefined, lost: undefined });
     this.sshFailure(undefined, this.info.id, this.info.label);
-    const initial = initialTerminal && !this.terminals.size ? this.allocateTerminal() : undefined;
-    if (initial) initial.reconnectOnConnect = true;
+    const initial = initialTerminal ? this.openInitialTerminal() : undefined;
     let diagnosticTerminal = initial;
     const transport = this.transport = new SshConnection({ ...spec, host: sshHost(spec.host!) }, this.info.id, this.info.profileId, this.askpass, this.askpassHelper,
       () => {
         diagnosticTerminal = undefined;
         this.info.status = 'connected'; this.integration.sync(this.spec.remote_sessions!); this.browsers?.sync();
-        for (const terminal of this.terminals.values()) if (terminal.reconnectOnConnect) this.startTerminal(terminal);
-        for (const vnc of this.vncs.values()) if (vnc.reconnectOnConnect) vnc.start(transport);
+        // An explicit launch uses the definition selected in Connect, including any edits since the previous attempt.
+        const resume = (tab: TerminalController | VncController) => tab.reconnectOnConnect && !(tab.info.saved && this.pendingTabs.has(tab.info.saved.id));
+        for (const terminal of this.terminals.values()) if (resume(terminal)) this.startTerminal(terminal);
+        for (const vnc of this.vncs.values()) if (resume(vnc)) vnc.start(transport);
         for (const browser of this.browsers?.entries.values() ?? []) { const event = browser.info.application?.event; if (event?.type === 'applications.ended' && event.reason !== 'cancelled') browser.application?.retry(true); }
+        for (const launch of this.pendingTabs.values()) launch();
+        this.pendingTabs.clear();
         void this.detect(transport);
         this.changed();
       },
@@ -139,6 +203,19 @@ export class ConnectionController {
     try { await transport.start(); }
     catch (error) { this.info.status = 'closed'; initial?.close(); this.disconnected(); this.failVncReconnects(String(error)); this.changed(); throw error; }
     this.changed();
+  }
+  openInitialTerminal() {
+    if (this.hasTabs) return;
+    const terminal = this.allocateTerminal();
+    this.launchTerminal(terminal);
+    return terminal;
+  }
+  private launchTerminal(terminal: TerminalController) {
+    if (this.info.status === 'connected') this.startTerminal(terminal);
+    else {
+      terminal.reconnectOnConnect = true;
+      this.changed();
+    }
   }
   private allocateTerminal(remoteSession?: TerminalSession['remoteSession']) {
     const terminal = new TerminalController(this, this.data, remoteSession);
@@ -241,13 +318,10 @@ export class ConnectionController {
   async reconnectTerminal(id: string) {
     const terminal = this.terminals.get(id);
     if (!terminal || terminal.info.status !== 'closed') return;
-    if (this.info.status === 'connected') this.startTerminal(terminal);
-    else {
-      terminal.reconnectOnConnect = true;
-      if (this.info.status === 'closed') {
-        try { await this.connect(false); }
-        catch (error) { if (terminal.reconnectOnConnect) terminal.failure(String(error)); this.changed(); }
-      }
+    this.launchTerminal(terminal);
+    if (this.info.status === 'closed') {
+      try { await this.connect(false); }
+      catch (error) { if (terminal.reconnectOnConnect) terminal.failure(String(error)); this.changed(); }
     }
   }
   newTerminal(command?: string, remoteSession?: TerminalSession['remoteSession']): string {
@@ -268,6 +342,7 @@ export class ConnectionController {
     return this.transport?.details() ?? Promise.resolve({ status: this.info.status, username: this.info.username || userInfo().username });
   }
   private disconnected() {
+    this.pendingTabs.clear();
     this.info.installed = undefined;
     this.integration.sync(false);
     for (const application of this.applications.values()) application.fail('Connection disconnected');

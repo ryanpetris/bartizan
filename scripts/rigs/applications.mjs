@@ -474,6 +474,18 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   assert.ok(alive(restarted.pid));
   await closeT3(t3Sessions(current)[1]);
   await expect.poll(() => alive(restarted.pid)).toBe(false);
+  await writeConfig(directory, { test: { ...sshProfile(sshd), tabs: { code: { type: 'application', builtin: 't3' } } } }, { remote_sessions: false });
+  await api('reloadConfig');
+  const failPair = join(home, '.t3/userdata/fail-pair');
+  await writeFile(failPair, '');
+  const saved = { profileId: 'test', tab: 'code' };
+  await api('connect', saved);
+  const failed = await waitState(s => t3Sessions(s)[0]?.tabs[0]?.error, 'failed T3 Code sign-in page');
+  await rm(failPair);
+  await api('connect', saved);
+  current = await t3Ready(1, 'new sign-in link for the saved tab', launches(failed));
+  await expect.poll(t3Pages).toEqual([`${(await starts()).at(-1).port} paired`]);
+  await closeT3(t3Sessions(current)[0]);
   assert.deepEqual(app.errors, []);
   console.log('Application launch, consent, native view, cache, cleanup, retry, cancel and T3 Code passed');
 });

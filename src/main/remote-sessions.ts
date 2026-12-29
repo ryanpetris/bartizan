@@ -13,6 +13,12 @@ export function loginCommand(command: string): string {
   const script = `exec sh -c ${quoteShell(command)}`;
   return `exec sh -c ${quoteShell(`case "\${SHELL##*/}" in csh|tcsh) session_shell_flags=-ic ;; *) session_shell_flags=-ilc ;; esac; exec "$SHELL" "$session_shell_flags" ${quoteShell(script)}`)}`;
 }
+export function terminalCommand(directory?: string, command?: string) {
+  if (!directory) return command;
+  const path = directory === '~' ? '"$HOME"' : directory.startsWith('~/') ? '"$HOME"/' + quoteShell(directory.slice(2))
+    : quoteShell(directory.startsWith('/') ? directory : './' + directory);
+  return `cd ${path} || exit\n${command ?? 'exec "$SHELL" -i'}`;
+}
 /** Runs a command through the login shell, skipping any output before the command starts. */
 export function remoteCommand(socket: string, spec: Spec, command: string): Promise<string> {
   const marker = `bartizan-${randomUUID()}`;

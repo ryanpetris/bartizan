@@ -2,7 +2,7 @@ import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { sshHost } from '../core/ssh';
-import { portSchema, specSchema } from '../core/config';
+import { portSchema, specSchema, readSecret, type Secret } from '../core/config';
 import { vncLimits, type VncDestination, type VncSession } from '../shared';
 import { channelArgs, sessionError } from './remote-sessions';
 import type { ConnectionController } from './connection';
@@ -29,12 +29,15 @@ export class VncController {
   private cleanup?: () => void;
   private exitChecked = false;
   private exited = false;
+  private firstRead = true;
+  credentials?: { username?: string; password?: Secret };
   constructor(readonly connection: ConnectionController, destination: VncDestination) {
     this.info = { ...destination, id: randomUUID(), connectionId: connection.info.id, attempt: randomUUID(), status: 'connecting' };
   }
   start(transport: SshConnection) {
     this.stop();
     this.exitChecked = this.exited = false;
+    this.firstRead = true;
     Object.assign(this.info, { attempt: randomUUID(), status: 'connecting', error: undefined, exitCode: undefined });
     try {
       const child = this.child = spawn('ssh', vncArgs(transport, this.info), { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, LC_ALL: 'C' } });
@@ -97,6 +100,19 @@ export class VncController {
   private current(attempt: string) {
     if (attempt !== this.info.attempt) throw new Error('VNC attempt is no longer current');
     return this.child;
+  }
+  /** Only the viewer of this attempt receives credentials, with its first bytes. */
+  async readViewer(attempt: string) {
+    const data = await this.read(attempt);
+    if (!data || !this.firstRead || !this.credentials || attempt !== this.info.attempt) return data;
+    this.firstRead = false;
+    try {
+      const { username, password } = this.credentials;
+      return { data, credentials: { username, password: readSecret(password) } };
+    } catch {
+      this.failure('Could not read VNC password');
+      return null;
+    }
   }
   read(attempt: string): Promise<Uint8Array | null> {
     const child = this.current(attempt);

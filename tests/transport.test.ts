@@ -120,3 +120,31 @@ test('state reuses redacted profiles until a successful configuration change', a
     assert.equal(backend.state().profiles, profiles);
   } finally { await backend.close(); await rm(directory, { recursive: true, force: true }); }
 });
+
+test('saved tab summaries omit commands and VNC secrets and respect desktop capabilities', async t => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { createBackend } = await import('../src/backend/app');
+  const { writeProfiles } = await import('./config-fixture');
+  const directory = mkdtempSync(join(tmpdir(), 'bartizan-tabs-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  writeProfiles(directory, { demo: [
+    'default_tab: desktop',
+    'tabs:',
+    '  desktop: {type: vnc, password: {literal: private-password}}',
+    '  monitor: {type: terminal, command: private-command}',
+  ].join('\n') });
+  for (const vnc of [true, false]) {
+    const backend = await createBackend({ config: directory, helper: '', send() {},
+      capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc } });
+    try {
+      const draft = await backend.request('profile-draft', ['demo']);
+      assert.doesNotMatch(JSON.stringify([draft, backend.snapshot()]), /private-/);
+      const profile = backend.state().profiles[0];
+      assert.equal(profile.default_tab, vnc ? 'desktop' : undefined);
+      assert.deepEqual(profile.tabs?.map(tab => tab.name), vnc ? ['desktop', 'monitor'] : ['monitor']);
+      await assert.rejects(backend.request('connect', [{ profileId: 'demo', tab: vnc ? 'missing' : 'desktop' }]), /unavailable/);
+    } finally { await backend.close(); }
+  }
+});

@@ -17,7 +17,7 @@ The configuration directory holds four kinds of YAML files.
 - `config.yaml` is required and holds only `version: 4` at the top level. Any other key makes the file invalid.
 - `settings.yaml` is optional and holds app settings at the top level, with no `version` key.
 - `defaults.yaml` is optional and hand-edited. It holds shared connection defaults at the top level using only `user`, `port`, `auth`, `trust`, and `ssh`. Both direct connections and saved profiles inherit from it.
-- `profiles/<id>.yaml` is optional and holds one saved profile per `.yaml` file directly under `profiles/`, with profile fields at the top level. Only profile files hold `name`, `host`, and `tags`. Profiles can also override every field in `defaults.yaml`, `remote_sessions`, and per-profile `terminal` settings.
+- `profiles/<id>.yaml` is optional and holds one saved profile per `.yaml` file directly under `profiles/`, with profile fields at the top level. Only profile files hold `name`, `host`, `tags`, `tabs`, and `default_tab`. Profiles can also override every field in `defaults.yaml`, `remote_sessions`, and per-profile `terminal` settings.
 
 The filename without `.yaml` supplies the profile ID. Profile IDs accept letters, digits, `_`, and `-`, and `__proto__` is disallowed. Edit `name` to change the display name shown in the UI, or rename the `.yaml` file to change the profile ID.
 
@@ -80,7 +80,7 @@ At startup, Bartizan validates each YAML file against its schema and skips inval
 
 After editing files on disk, choose **Reload Configuration** in Connect. If any file fails to read or validate during reload, Bartizan keeps the previous configuration active. Otherwise app settings apply immediately, and connection settings take effect on subsequent connections.
 
-UI editors validate changes before saving and name the affected fields in validation errors. Each editor writes only its own file, `settings.yaml` for app settings or `profiles/<id>.yaml` for a profile. Bartizan creates new files directly. For an existing file, it writes a temporary file in the same directory and renames it over the original. Each whole-file write serializes validated data without wrapping long values and drops comments, formatting, and unknown keys in that file. Bartizan preserves file permissions and symlinks. If a profile's own file changes on disk after its form opens, reopen the form before saving. Changes to other files do not invalidate an open draft.
+UI editors validate changes before saving and name the affected fields in validation errors. Each editor writes only its own file, `settings.yaml` for app settings or `profiles/<id>.yaml` for a profile. Bartizan creates new files directly. For an existing file, it writes a temporary file in the same directory and renames it over the original. Each whole-file write serializes validated data without wrapping long values and drops comments, formatting, and unknown keys in that file. Saving a profile in the UI keeps its YAML-configured `tabs` and `default_tab` intact. Bartizan preserves file permissions and symlinks. If a profile's own file changes on disk after its form opens, reopen the form before saving. Changes to other files do not invalidate an open draft.
 
 ## App settings
 
@@ -104,13 +104,15 @@ Console uses `terminal.font` for its interface as well. `ui.font` applies to the
 
 ## Defaults and profiles
 
-`defaults.yaml` accepts only `user`, `port`, `auth`, `trust`, and `ssh` at the root. `profiles/<id>.yaml` accepts `name`, `host`, and `tags`, plus overrides for every `defaults.yaml` field, `remote_sessions`, and the per-profile `terminal` settings.
+`defaults.yaml` accepts only `user`, `port`, `auth`, `trust`, and `ssh` at the root. `profiles/<id>.yaml` accepts `name`, `host`, `tags`, `tabs`, and `default_tab`, plus overrides for every `defaults.yaml` field, `remote_sessions`, and the per-profile `terminal` settings.
 
 | Field | Files | Behavior |
 | --- | --- | --- |
 | `name` | `profiles/<id>.yaml` | Display name, defaulting to the profile ID |
 | `host` | `profiles/<id>.yaml` | Required when connecting. Accepts an ASCII or internationalized hostname, an IPv4 address, or an IPv6 address |
 | `tags` | `profiles/<id>.yaml` | List of search tags. Bartizan trims tags and deduplicates them without regard to case |
+| `tabs` | `profiles/<id>.yaml` | YAML-only mapping of saved tabs for the profile. See [Saved tabs](#saved-tabs) |
+| `default_tab` | `profiles/<id>.yaml` | YAML-only key from `tabs` to open when connecting to an empty profile. See [Saved tabs](#saved-tabs) |
 | `user` | `defaults.yaml`, `profiles/<id>.yaml` | Remote account, which may contain spaces or `@`. An omitted field inherits the shared user. An empty string or `null` uses the local account name |
 | `port` | `defaults.yaml`, `profiles/<id>.yaml` | Integer from 1 to 65535, defaulting to `22` |
 | `auth` | `defaults.yaml`, `profiles/<id>.yaml` | Authentication settings. See [Authentication](#authentication) |
@@ -123,7 +125,7 @@ Console uses `terminal.font` for its interface as well. `ui.font` applies to the
 | `terminal.scrollback` | `profiles/<id>.yaml` | Override `terminal.scrollback` from `settings.yaml`, from 0 to 100000 lines |
 | `remote_sessions` | `profiles/<id>.yaml` | Override `remote_sessions` from `settings.yaml` |
 
-Paths in `auth.key_files`, `auth.agent`, `auth.password.file`, and `auth.passphrase.file` resolve relative to the configuration root directory, including inside `profiles/<id>.yaml`. `~` and `~/` expand to your home directory. Environment variables are not expanded.
+Paths in `auth.key_files`, `auth.agent`, `auth.password.file`, `auth.passphrase.file`, and `tabs.<id>.password.file` resolve relative to the configuration root directory, including inside `profiles/<id>.yaml`. `~` and `~/` expand to your home directory. Environment variables are not expanded. `tabs.<id>.directory` is instead a remote path on the SSH host.
 
 ### Inheritance and resets
 
@@ -224,3 +226,84 @@ Bartizan starts OpenSSH with `-F none` and ignores system and user SSH configura
 | `KexAlgorithms`, `Ciphers`, `MACs`, `PubkeyAcceptedAlgorithms` | Single-line OpenSSH algorithm list | OpenSSH default |
 
 Your installed OpenSSH checks these options when you save a profile in the editor or connect. Setting an option to `null`, or an algorithm list to `""`, keeps the default in the table. Bartizan passes explicit `HostKeyAlgorithms` values to OpenSSH unchanged. Relative lists such as `+ssh-rsa` can reenable host certificates. If OpenSSH selects a certificate, host key verification fails.
+
+## Saved tabs
+
+Profiles can define optional `tabs` and `default_tab` fields in `profiles/<id>.yaml`. Both are YAML-only. The profile editor does not display or edit them, and saving other profile fields leaves them unchanged.
+
+`tabs` is a mapping whose keys follow profile ID syntax: letters, digits, `_`, and `-`, excluding `__proto__`. Each entry requires `type` (`terminal`, `vnc`, `browser`, or `application`) and accepts an optional single-line `name` without control characters, defaulting to the tab key. `default_tab` references one key in `tabs` to open when you connect to the profile with no items open. An unknown `default_tab` key makes the profile file invalid.
+
+```yaml
+name: Production
+host: prod.example.com
+tags:
+  - prod
+default_tab: ops
+
+tabs:
+  ops:
+    type: terminal
+    name: Ops Shell
+    directory: ~/ops
+    command: tail -f /var/log/app.log
+    reconnect: manual
+  desktop:
+    type: vnc
+    name: Console Desktop
+    port: 5901
+    password:
+      file: ./secrets/vnc-password
+    zoom: 125
+  grafana:
+    type: browser
+    name: Grafana
+    url: https://grafana.internal.example
+  metrics:
+    type: application
+    name: Metrics
+    url: https://metrics.internal.example
+  editor:
+    type: application
+    name: VS Code
+    builtin: vscode
+```
+
+If you change a profile's SSH host, user, or port, close its saved tabs and reconnect before launching saved tabs at the new destination.
+
+In the browser server (`bartizan serve`), only `terminal` tabs are offered. When `default_tab` points to a desktop-only tab (`vnc`, `browser`, or `application`), selecting an empty profile opens a normal shell.
+
+### Terminal tabs
+
+| Field | Default | Behavior |
+| --- | --- | --- |
+| `directory` | Remote login directory | Remote path without control characters or `$` environment variable expansion. `~` and `~/` expand to the remote user's home directory, and relative paths resolve from the remote login directory. |
+| `command` | Interactive shell | Non-empty command string without NUL bytes, run with `sh` inside the remote login shell environment. When `directory` is set without `command`, Bartizan changes into `directory` and starts an interactive shell. |
+| `reconnect` | `manual` when `command` is set, `restart` for shells | `manual` leaves an interrupted tab closed after SSH reconnects until you reconnect it or open the saved tab again. `restart` starts the tab again when an interrupted SSH connection reconnects. |
+
+### VNC tabs
+
+Saved `vnc` tabs are available in the desktop app only.
+
+| Field | Default | Behavior |
+| --- | --- | --- |
+| `host` | `localhost` | Hostname, IPv4, or IPv6 address resolved by the SSH host. |
+| `port` | `5900` | Integer from 1 to 65535. |
+| `username` | Prompted if needed | Optional single-line username without control characters. |
+| `password` | `prompt` | Accepts `prompt`, `{ file: <path> }`, or `{ literal: <value> }`. Uses the same configuration-root-relative path rules (`~` and `~/` expanded, no environment variables), single-line UTF-8 check, and 1023-byte limit as `auth.password`. |
+| `scaling` | `zoom` when `zoom` is set, otherwise `fit` | `fit`, `resize`, or `zoom`. |
+| `zoom` | `100` | Integer from 10 to 500 percent. Setting `zoom` without `scaling` selects `zoom` scaling. |
+| `view_only` | `false` | Boolean. |
+| `dot_cursor` | `false` | Boolean. |
+| `quality` | `6` | Integer from 0 to 9. |
+| `compression` | `2` | Integer from 0 to 9. |
+
+Literal VNC passwords sit in plain text in your YAML files. Bartizan excludes VNC credentials from profile and draft snapshots, and sends configured sign-in credentials to the Electron VNC viewer only with the first read of each attempt.
+
+### Browser and application tabs
+
+Saved `browser` and `application` tabs are available in the desktop app only. All `url` values must use `http://` or `https://` and cannot include URL userinfo (`user:pass@`).
+
+- `browser` requires `url` and opens it as an ordinary tab in the connection's browser.
+- `application` requires either `url` or `builtin`, never both.
+  - `url` opens the page in a dedicated single-tab browser with no address bar and no special clipboard read privileges.
+  - `builtin` accepts `vscode` or `t3` to launch the built-in Visual Studio Code or T3 Code remote application.

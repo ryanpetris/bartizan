@@ -21,7 +21,8 @@ export class ApplicationSession {
   static initial(application: ApplicationId, launchId: string = randomUUID()): ApplicationState {
     return { application, launchId, event: { type: 'applications.progress', launchId, phase: applications[application].updates ? 'checking' : 'starting' } };
   }
-  constructor(readonly connection: ConnectionController, readonly browser: BrowserSession, readonly application: ApplicationId) { this.id = browser.info.application!.launchId; }
+  constructor(readonly connection: ConnectionController, readonly browser: BrowserSession, readonly application: ApplicationId) { this.id = this.state.launchId; }
+  private get state() { return this.browser.info.application as ApplicationState; }
   get relaunches() { return !!applications[this.application].relaunches; }
   start() {
     this.relaunching = false; this.arrived = false; this.declined = false;
@@ -38,7 +39,7 @@ export class ApplicationSession {
     });
   }
   receive(message: ApplicationMessage) {
-    const state = this.browser.info.application!;
+    const state = this.state;
     state.event = message;
     if (message.type === 'applications.progress' && !this.closing) {
       const verbs = { checking: 'Checking for updates', downloading: 'Downloading', extracting: 'Unpacking', starting: 'Starting', loading: 'Loading' };
@@ -81,13 +82,13 @@ export class ApplicationSession {
   }
   /** Whether the tab has opened the launch's sign-in page and left it for another page of its server. */
   private signedIn() {
-    const event = this.browser.info.application?.event, tab = this.browser.info.tabs[0], url = tab ? this.committed(tab.id) : '';
+    const event = this.state.event, tab = this.browser.info.tabs[0], url = tab ? this.committed(tab.id) : '';
     return this.arrived && event?.type === 'applications.ready' && !!url && sameOrigin(url, event.view.url) && !page(url, event.view.url);
   }
   private release() { this.connection.applications.delete(this.id); this.connection.setHelperNeeded(this, false); }
   fail(message: string) {
-    const state = this.browser.info.application;
-    if (!state || state.event.type === 'applications.ended') return;
+    const state = this.state;
+    if (state.event.type === 'applications.ended') return;
     state.event = this.declined ? { type: 'applications.ended', launchId: this.id, reason: 'cancelled' }
       : { type: 'applications.ended', launchId: this.id, reason: 'failed', error: { code: 'connection_failed', message } };
     this.process.pid = undefined; this.process.status = 'failed'; this.process.message = message;
@@ -98,7 +99,7 @@ export class ApplicationSession {
   retry(automatic = false) {
     if (this.browser.closed) throw new Error('Application is closed');
     if (!automatic) this.restarts = 0;
-    const event = this.browser.info.application?.event;
+    const event = this.state.event;
     if (this.relaunches && event?.type === 'applications.ready') {
       // A stop already under way launches again, or ends the launch, when it finishes.
       if (this.relaunching || this.closing) return;
@@ -110,7 +111,7 @@ export class ApplicationSession {
     this.id = randomUUID(); this.start();
   }
   async respond(consentId: string, accepted: boolean) {
-    const state = this.browser.info.application!;
+    const state = this.state;
     if (state.event.type !== 'applications.consent' || state.event.consentId !== consentId) throw new Error('Consent request expired');
     if (!accepted) this.declined = true;
     await this.connection.sendHelperMessage({ type: 'applications.respond', launchId: this.id, consentId, accepted });
@@ -123,7 +124,7 @@ export class ApplicationSession {
   browserChanged() {
     if (this.browser.closed) return;
     if (!this.browser.tabs.size) { void this.browser.close(true); return; }
-    const launch = this.browser.info.application!;
+    const launch = this.state;
     if (launch.event.type !== 'applications.ready') return;
     const tab = this.browser.info.tabs[0];
     if (tab && page(this.committed(tab.id), launch.event.view.url)) this.arrived = true;
@@ -136,7 +137,7 @@ export class ApplicationSession {
   close() {
     if (this.closing) return;
     this.closing = true;
-    if (this.browser.info.application?.event.type === 'applications.ended') {
+    if (this.state.event.type === 'applications.ended') {
       this.connection.processes.report({ id: this.id, status: 'stopped' });
       this.release(); return;
     }

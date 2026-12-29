@@ -167,3 +167,26 @@ test('a built-in override survives save and preview, and resetting it restores i
   saveProfile(draft, await prepareProfile(saved, draft, { values: {}, reset: ['port'] }));
   assert.equal(resolveSpec(await loadCatalog(root), 'work', {}).port, 2222);
 });
+
+test('saved tabs survive profile edits without entering the SSH spec', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'bartizan-tabs-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const tabs = {
+    desktop: { type: 'vnc', password: { file: 'desktop.secret' }, view_only: true },
+    monitor: { type: 'terminal', command: 'top', reconnect: 'restart' },
+    editor: { type: 'application', builtin: 'vscode' },
+    dashboard: { type: 'application', url: 'https://example.invalid/' },
+    docs: { type: 'browser', url: 'https://example.invalid/docs' },
+  };
+  const raw = { host: 'example.invalid', tabs, default_tab: 'desktop' };
+  writeProfiles(dir, { demo: stringify(raw) });
+  const catalog = await loadCatalog(dir);
+  const desktop = catalog.profiles[0].tabs!.desktop;
+  assert.ok(desktop.type === 'vnc');
+  assert.deepEqual(desktop.password, { file: join(dir, 'desktop.secret') });
+  const draft = await profileDraft(catalog, 'demo');
+  assert.ok(!('tabs' in resolveDraft(catalog, draft, changes)));
+  const prepared = await prepareProfile(catalog, draft, { ...changes, values: { name: 'Test' } });
+  saveProfile(draft, prepared);
+  assert.deepEqual(parse(readFileSync(prepared.file, 'utf8')), { ...raw, name: 'Test' });
+});

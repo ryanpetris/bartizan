@@ -1,4 +1,4 @@
-import { vncLimits, type API } from '../shared';
+import { vncLimits, type API, type VncCredentials } from '../shared';
 
 type Pipe = Pick<API, 'readVnc' | 'writeVnc' | 'stopVnc'>;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -15,6 +15,7 @@ export class VncChannel {
   binaryType = 'arraybuffer';
   protocol = '';
   readyState: 'open' | 'closed' = 'open';
+  oncredentials?: (credentials: VncCredentials) => void;
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: Uint8Array }) => void) | null = null;
   onclose: ((event: object) => void) | null = null;
@@ -68,11 +69,12 @@ export class VncChannel {
   private async read() {
     try {
       for (;;) {
-        const data = await this.pipe.readVnc(this.connectionId, this.id, this.attempt);
-        if (data === null || this.disposed) break;
+        const chunk = await this.pipe.readVnc(this.connectionId, this.id, this.attempt);
+        if (chunk === null || this.disposed) break;
         if (this.readyState !== 'open') continue;
         try {
-          this.onmessage?.({ data });
+          if ('credentials' in chunk) this.oncredentials?.(chunk.credentials);
+          this.onmessage?.({ data: 'credentials' in chunk ? chunk.data : chunk });
         } catch (error) {
           this.error ??= message(error);
           this.close();

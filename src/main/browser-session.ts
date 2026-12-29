@@ -87,7 +87,7 @@ export class BrowserSession {
       const allowCapture = (contents: Electron.WebContents | null, permission: string) => {
         const tab = contents && this.contents.get(contents.id);
         return Boolean(tab && this.display.visible === this.info.id && this.info.activeTab === tab.info.id
-          && this.window.isFocused() && tab.view.getVisible() && pagePermitted(permission, Boolean(this.info.application)));
+          && this.window.isFocused() && tab.view.getVisible() && pagePermitted(permission, Boolean(this.application)));
       };
       ses.setPermissionRequestHandler((contents, permission, callback) => {
         const allowed = allowCapture(contents, permission);
@@ -160,7 +160,7 @@ export class BrowserSession {
         this.relay.route(port);
         this.session.disableNetworkEmulation();
         // An application's launch loads its own tabs again.
-        if (!this.info.application) for (const tab of this.tabs.values()) tab.reconnected();
+        if (!this.application) for (const tab of this.tabs.values()) tab.reconnected();
       });
     }
     this.network = this.network.catch(error => console.error('Could not update browser connection', error));

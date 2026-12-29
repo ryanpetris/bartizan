@@ -37,7 +37,17 @@ export async function createBackend(options: BackendOptions) {
   const configuration = new Configuration(initial);
   const publicConfig = ({ root, settings, defaults, profiles }: Catalog) => ({
     file: settingsFile(root), settings, defaults: redactSpec(defaults),
-    profiles: profiles.map(profile => ({ ...profile, spec: redactSpec(profile.spec) })),
+    profiles: profiles.map(({ id, tags, spec, tabs, default_tab }) => {
+      const available = Object.entries(tabs ?? {}).filter(([, tab]) =>
+        tab.type === 'terminal' || (tab.type === 'vnc' ? capabilities.vnc : capabilities.embeddedBrowser));
+      return {
+        id, tags, spec: redactSpec(spec),
+        ...(tabs && { tabs: available.map(([id, tab]) => ({
+          id, name: tab.name ?? id, type: tab.type, ...(tab.type === 'application' && tab.builtin && { builtin: tab.builtin }),
+        })) }),
+        ...(default_tab && available.some(([key]) => key === default_tab) && { default_tab }),
+      };
+    }),
   });
   let published = publicConfig(initial);
   const publish = (catalog: Catalog) => {
@@ -136,7 +146,7 @@ export async function createBackend(options: BackendOptions) {
     const current = { token: randomUUID(), draft: profileDraft(configuration.catalog, id) };
     drafts.set(client, current);
     const draft = await current.draft;
-    const { tags = [], ...spec } = draft.profile ?? {};
+    const { tags = [], tabs, default_tab, ...spec } = draft.profile ?? {};
     return { token: current.token, id, file: draft.file, spec: redactSpec(spec), tags };
   });
   handle('profile-preview', async (input: unknown) => {
@@ -169,11 +179,23 @@ export async function createBackend(options: BackendOptions) {
     return result;
   }); });
   handle('details', (id: unknown) => sessions.get(z.string().parse(id)).details());
-  const targetSchema = z.union([z.strictObject({ profileId: z.string() }), z.strictObject({ host: z.string(), user: z.string().optional(), port: portSchema.optional() })]);
+  const targetSchema = z.union([z.strictObject({ profileId: z.string().min(1), tab: z.string().optional() }), z.strictObject({ host: z.string(), user: z.string().optional(), port: portSchema.optional() })]);
   handle('connect', (input: unknown) => serialize(async () => {
     const target = targetSchema.parse(input);
     if (!('profileId' in target)) return sessions.create(target, undefined, { destination: true });
-    return sessions.create({}, target.profileId);
+    const profile = published.profiles.find(p => p.id === target.profileId);
+    const key = target.tab ?? profile?.default_tab;
+    if (key === undefined) return sessions.create({}, target.profileId);
+    if (!profile?.tabs?.some(tab => tab.id === key)) throw new Error('Unknown or unavailable saved tab');
+    const tab = configuration.catalog.profiles.find(p => p.id === target.profileId)!.tabs![key];
+    const id = await sessions.create({}, target.profileId, { initialTerminal: false });
+    const connection = sessions.get(id);
+    if (!target.tab && connection.hasTabs) return id;
+    const launch = () => connection.openSavedTab(key, tab);
+    if (connection.info.status === 'connecting') {
+      connection.pendingTabs.set(key, () => { void serialize(launch).catch(error => reportError('session', String(error), id)); });
+    } else await launch();
+    return id;
   }));
   const disconnect = (id: string) => sessions.entries.get(id)?.disconnect() ?? Promise.resolve();
   handle('disconnect', (id: unknown) => serialize(() => disconnect(z.string().parse(id))));
@@ -217,7 +239,7 @@ export async function createBackend(options: BackendOptions) {
     replay: () => extension?.replay(),
     readVnc(connectionId: unknown, id: unknown, attempt: unknown) {
       if (closed) throw new Error('Backend is closed');
-      return vnc(connectionId, id).read(z.string().uuid().parse(attempt));
+      return vnc(connectionId, id).readViewer(z.string().uuid().parse(attempt));
     },
     writeVnc(connectionId: unknown, id: unknown, attempt: unknown, data: Uint8Array) {
       if (closed) throw new Error('Backend is closed');

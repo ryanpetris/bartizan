@@ -17,8 +17,9 @@ const verbs = { checking: 'Checking for updates', downloading: 'Downloading', ex
 export function ApplicationStatus({ workspace }: { workspace: Workspace }) {
   const [pending, setPending] = useState<string>();
   const application = workspace.application!;
-  const event = application.event;
   const tab = activeTab(workspace);
+  const event = application.event;
+  if (!event) return null;
   const connection = store.state.connections.find(c => c.id === workspace.connectionId);
   const connected = connection?.status === 'connected';
   const answer = (accepted: boolean) => {

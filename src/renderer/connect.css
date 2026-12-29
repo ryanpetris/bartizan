@@ -43,3 +43,15 @@
   .connect .row-actions { right: 3px; }
   .connect .tile { width: 28px; height: 32px; }
 }
+
+.connect .picker-list:has(.profile-toggle) .profile-item { padding-left: 36px; }
+.connect .profile-toggle {
+  position: absolute; inset: 0 auto 0 0; width: 36px; display: grid; place-items: center;
+  background: transparent; border: 0; color: var(--text-muted);
+}
+.connect .profile-toggle:hover { color: var(--text-strong); }
+.connect .saved-row .picker-item { min-height: 36px; padding: 6px 14px 6px 48px; }
+.connect .saved-row .item-label { flex: 1; font-size: 13px; font-weight: 500; }
+.connect .saved-row .icon { flex: none; }
+.connect .saved-row + :is(.profile-row, .destination-row) { margin-top: 4px; border-top: 1px solid var(--border-subtle); }
+:root[data-theme="console"] .connect .picker-item[data-chosen] + .profile-toggle { color: inherit; }

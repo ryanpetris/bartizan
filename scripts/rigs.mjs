@@ -20,6 +20,7 @@ const rigs = {
   navigation: ['sshd', 'openbox', 'xprop', 'chromium'],
   config: ['xdotool'],
   connect: ['sshd'],
+  'saved-tabs': ['sshd'],
   details: ['sshd'],
   errors: ['xdotool'],
   fonts: ['sshd'],

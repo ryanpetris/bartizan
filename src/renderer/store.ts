@@ -5,6 +5,7 @@ import {
   type State,
   type FullscreenMode,
   type Connection,
+  type ConnectTarget,
   type Workspace,
   type TerminalSession,
   type VncSession,
@@ -12,7 +13,7 @@ import {
   type RemoteSession,
   type ApplicationId,
 } from '../shared';
-import type { PublicProfile as Profile } from '../core/config';
+import type { PublicProfile as Profile, TabSummary } from '../core/config';
 import { themes } from '../themes';
 
 import { createWebAPI } from './web-api';
@@ -149,17 +150,6 @@ export function revisit(connectionId: string) {
 /** The connection in view: the one the selection belongs to. */
 export const currentConnection = () => selectionConnection(store.selection);
 
-/** Each connection's shown terminals, most recent first. */
-const recentTerminals = new Map<string, string[]>();
-onRender(() => {
-  const selection = store.selection;
-  const terminal =
-    selection?.kind === 'terminal' ? store.state.terminals.find((t) => t.id === selection.id) : undefined;
-  const recent = terminal && recentTerminals.get(terminal.connectionId);
-  if (!terminal || recent?.[0] === terminal.id) return;
-  recentTerminals.set(terminal.connectionId, [terminal.id, ...(recent ?? []).filter((id) => id !== terminal.id)]);
-});
-
 export function describeError(error: unknown): { message: string; fields: Record<string, string> } {
   if (error && typeof error === 'object' && 'fields' in error)
     return error as { message: string; fields: Record<string, string> };
@@ -218,6 +208,7 @@ export function terminalName(terminal: TerminalSession) {
     terminal.id,
     store.state.terminals.filter((t) => t.connectionId === terminal.connectionId),
   );
+  if (terminal.saved) return terminal.saved.name;
   const title = terminalTitles.get(terminal.id);
   const session = terminal.remoteSession;
   if (title?.trim()) return title;
@@ -266,16 +257,23 @@ export function profileEndpoint(profile: Profile) {
     port = (spec.port === undefined ? defaults.port : spec.port) ?? undefined;
   return host ? endpointParts(host, username, port) : undefined;
 }
-/** Profiles whose name, ID, endpoint, username or tags contain the query, by name; an empty query matches every profile. */
+export const tabType = { terminal: 'Terminal', vnc: 'VNC', browser: 'Browser', application: 'Application' };
+export const savedTabIcon = (tab: TabSummary) => tab.type === 'terminal' ? 'terminal' : tab.type === 'vnc' ? 'display'
+  : tab.type === 'browser' ? 'window' : applicationIcon(tab.builtin ?? 'url');
+
 export function matchProfiles(query: string) {
-  const value = query.trim().toLowerCase();
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const sorted = [...store.state.profiles].sort((a, b) => names.compare(profileName(a), profileName(b)) || names.compare(a.id, b.id));
-  if (!value) return sorted;
-  return sorted.filter((profile) =>
-    [profileName(profile), profile.id, profileEndpoint(profile)?.text ?? '', profileUser(profile) ?? '', ...profile.tags].some((field) =>
-      field.toLowerCase().includes(value),
-    ),
-  );
+  return sorted.flatMap(profile => {
+    const fields = [profileName(profile), profile.id, profileEndpoint(profile)?.text ?? '', profileUser(profile) ?? '', ...profile.tags]
+      .map(value => value.toLowerCase());
+    const remaining = terms.filter(term => !fields.some(field => field.includes(term)));
+    const matches = profile.tabs?.filter(tab => {
+      const text = [tab.name, tab.id, tab.type, tab.builtin].join(' ').toLowerCase();
+      return remaining.every(term => text.includes(term)) && terms.some(term => text.includes(term));
+    }) ?? [];
+    return remaining.length && !matches.length ? [] : [{ profile, matches, context: matches.length > 0 }];
+  });
 }
 /** The document dialogs open in: the modal overlay's once it has opened, or this page's where there is none. */
 export const dialogHost = { document };
@@ -381,8 +379,8 @@ function groupRows({ connection, entries }: Group): Row[] {
     { kind: 'details' as const, id: connection.id, connectionId: connection.id },
   ];
 }
-export function itemRows(connectionId: string): Row[] {
-  return rows().filter(row => row.connectionId === connectionId && (row.kind === 'terminal' || row.kind === 'vnc' || row.kind === 'browser'));
+export function itemRows(connectionId: string, source = rows()): Row[] {
+  return source.filter(row => row.connectionId === connectionId && (row.kind === 'terminal' || row.kind === 'vnc' || row.kind === 'browser'));
 }
 /** The items reachable by the nine numbered shortcuts, keyed by navigation row. */
 export function itemOrdinals(connectionId: string) {
@@ -433,14 +431,9 @@ function whenPresent(ready: (state: State) => boolean, action: () => void, token
   };
   if (!check()) waiting.add(check);
 }
-/** Forgets terminals that no longer exist and runs waiting actions after each applied state. */
+/** Forgets connections that no longer exist and runs waiting actions after each applied state. */
 export function stateApplied() {
   for (const id of lastShown.keys()) if (!store.state.connections.some((c) => c.id === id)) lastShown.delete(id);
-  for (const [connectionId, recent] of recentTerminals) {
-    const kept = recent.filter((id) => store.state.terminals.some((t) => t.id === id));
-    if (kept.length) recentTerminals.set(connectionId, kept);
-    else recentTerminals.delete(connectionId);
-  }
   for (const check of [...waiting]) if (check()) waiting.delete(check);
   if (store.selection?.kind === 'remote' && !exists(store.state, store.selection)) revisit(store.selection.id);
 }
@@ -450,61 +443,38 @@ const selectCreated = (selection: NonNullable<Selection>, token = choice) =>
     () => show(selection),
     token,
   );
-/** Connections waiting for a requested terminal, with the selection count at the latest request. */
-const requestedTerminals = new Map<string, number>();
-/** Requests one terminal at a time per connection and shows it unless another selection is made after the latest request. */
-function requestTerminal(connectionId: string) {
-  const pending = requestedTerminals.has(connectionId);
-  requestedTerminals.set(connectionId, choice);
-  if (pending) return;
-  void run('session', api.newTerminal(connectionId), connectionId).then((id) => {
-    const finish = () => {
-      if (id !== undefined && !exists(store.state, { kind: 'terminal', id }) && store.state.connections.some((c) => c.id === connectionId)) return false;
-      const token = requestedTerminals.get(connectionId);
-      requestedTerminals.delete(connectionId);
-      if (id !== undefined && token === choice && exists(store.state, { kind: 'terminal', id }))
-        select({ kind: 'terminal', id });
-      return true;
-    };
-    if (!finish()) waiting.add(finish);
-  });
+export async function connectTarget(target: ConnectTarget) {
+  const token = ++choice;
+  const before = rows();
+  const id = await api.connect(target);
+  const saved = 'tab' in target ? target.tab : undefined;
+  if (!saved && itemRows(id, before).length) showConnection(id, token);
+  else focusConnection(id, saved, token);
+  return id;
 }
-/**
- * Shows a connection's most recently shown live terminal or another live one. A connected connection without one gets a
- * new terminal. A connecting one shows what `revisit` would until it connects, then gets one unless another selection is
- * made first. Otherwise its most recent terminal, first VNC tab, first browser session with tabs or the connection itself
- * is shown.
- */
-export function focusConnection(id: string) {
-  whenPresent(
-    (state) => state.connections.some((c) => c.id === id),
-    () => {
-      const { terminals } = store.state;
-      const recent = recentTerminals.get(id) ?? [];
-      const rank = (terminal: TerminalSession) => {
-        const index = recent.indexOf(terminal.id);
-        return index < 0 ? recent.length : index;
-      };
-      const own = terminals.filter((t) => t.connectionId === id).sort((a, b) => rank(a) - rank(b));
-      const live = own.find((t) => t.status !== 'closed');
-      const items = groups().find((group) => group.connection.id === id)?.entries;
-      const workspace = items?.find((entry) => entry.workspace?.tabs.length)?.workspace;
-      const vnc = items?.find((entry) => entry.vnc)?.vnc;
-      const status = connectionOf(id)?.status;
-      if (live) select({ kind: 'terminal', id: live.id });
-      else if (status === 'connected') requestTerminal(id);
-      else if (status === 'connecting') {
-        if (selectionConnection(store.selection) !== id) revisit(id);
-        whenPresent(
-          (state) => state.connections.find((c) => c.id === id)?.status !== 'connecting',
-          () => focusConnection(id),
-        );
-      } else if (own[0]) select({ kind: 'terminal', id: own[0].id });
-      else if (vnc) select({ kind: 'vnc', id: vnc.id });
-      else if (workspace) select({ kind: 'browser', id: workspace.id });
-      else select({ kind: 'connection', id });
-    },
-  );
+export function focusConnection(id: string, saved?: string, token = choice) {
+  whenPresent(state => state.connections.some(c => c.id === id), () => {
+    if (selectionConnection(store.selection) !== id) revisit(id);
+    const selected = choice;
+    const focus = () => {
+      if (selected !== choice) return true;
+      for (const { terminal, vnc, workspace } of groups().find(group => group.connection.id === id)?.entries ?? []) {
+        if (terminal && (!saved || terminal.saved?.id === saved)) select({ kind: 'terminal', id: terminal.id });
+        else if (vnc && (!saved || vnc.saved?.id === saved)) select({ kind: 'vnc', id: vnc.id });
+        else {
+          const tab = workspace?.tabs.find(t => !saved || t.saved?.id === saved);
+          if (!workspace || !tab) continue;
+          selectTab(workspace.id, tab.id);
+        }
+        return true;
+      }
+      return false;
+    };
+    if (!focus()) waiting.add(focus);
+  }, token);
+}
+export function openSavedTab(profileId: string, tab: string, connectionId: string) {
+  return run('session', connectTarget({ profileId, tab }), connectionId);
 }
 /**
  * Shows a connection as `revisit` does, keeping a selection that already belongs to it, unless another selection has
@@ -559,7 +529,7 @@ export function openVnc(connectionId: string, destination: VncDestination) {
   return api.newVnc(connectionId, destination).then((id) => selectCreated({ kind: 'vnc', id }, token));
 }
 /** A VNC tab's destination, with an IPv6 address in brackets. */
-export const vncName = ({ host, port }: VncDestination) => `${host.includes(':') ? `[${host}]` : host}:${port}`;
+export const vncName = ({ host, port, saved }: VncDestination & Pick<VncSession, 'saved'>) => saved?.name ?? `${host.includes(':') ? `[${host}]` : host}:${port}`;
 export function openTerminal(connectionId: string) {
   const token = ++choice;
   return run(
@@ -597,12 +567,12 @@ export function reconnectTerminal(terminal: TerminalSession) {
 }
 /**
  * How a terminal stands. A closed one counts as connecting while a reconnect that starts it again is under way: its
- * own, or its connection's when the connection cut it off rather than it ending by itself.
+ * own, or its connection's when an interrupted terminal restarts automatically.
  */
 export function terminalState(terminal: TerminalSession): Pick<TerminalSession, 'status' | 'exitCode' | 'failure'> {
   if (terminal.status !== 'closed') return terminal;
   const { connectionId } = terminal,
-    interrupted = terminal.exitCode === undefined && !terminal.failure;
+    interrupted = !terminal.manual && terminal.exitCode === undefined && !terminal.failure;
   if (restarts.has(terminal.id) || (interrupted && (reconnecting.has(connectionId) || connectionOf(connectionId)?.status === 'connecting')))
     return { status: 'connecting' };
   return terminal;
@@ -648,7 +618,7 @@ export async function resumeRemoteSessions(connectionId: string, keys: string[],
   render();
 }
 
-export const applicationIcon = (application: ApplicationId) => application === 't3' ? 'agent' : 'code';
+export const applicationIcon = (application: ApplicationId | 'url') => application === 'url' ? 'globe' : application === 't3' ? 'agent' : 'code';
 export function openApplication(connectionId: string, application: ApplicationId) {
   const token = ++choice;
   return run('application', api.newApplication(connectionId, application).then(id =>

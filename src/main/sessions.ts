@@ -67,7 +67,10 @@ export class Sessions {
     const target = direct && destination(direct);
     const same = profileId || target ? [...this.entries.values()].filter(connection => profileId ? connection.info.profileId === profileId : connection.destination === target) : [];
     const existing = same.find(connection => connection.info.status !== 'closed');
-    if (existing) return existing.info.id;
+    if (existing) {
+      if (initialTerminal) existing.openInitialTerminal();
+      return existing.info.id;
+    }
     const id = same[0]?.info.id ?? randomUUID();
     let connection = this.entries.get(id);
     const created = !connection;

@@ -9,7 +9,7 @@ import { parseConfiguration, writeNew } from './files';
 export { parseConfiguration, readConfiguration } from './files';
 import { defaultsSchema, profileIdSchema, profileSchema, secretValue, type Catalog, type Profile, type PublicSecret, type PublicSpec, type Secret, type Spec } from './config-schema';
 import { migrateConfiguration } from './migrate';
-export { profileIdSchema, profileSchema, secretSchema, secretValue, specSchema, sshSchema, tagsSchema, portSchema, type Catalog, type Profile, type PublicProfile, type PublicSecret, type PublicSpec, type Secret, type Spec } from './config-schema';
+export { profileIdSchema, profileSchema, secretSchema, secretValue, specSchema, sshSchema, tagsSchema, portSchema, type Catalog, type Profile, type SavedTab, type TabSummary, type PublicProfile, type PublicSecret, type PublicSpec, type Secret, type Spec } from './config-schema';
 
 const configFile = (root: string) => join(root, 'config.yaml');
 const currentVersion = 4;
@@ -46,8 +46,17 @@ export function locate(spec: Spec, root: string): Spec {
   return out;
 }
 export function catalogProfile(root: string, id: string, raw: z.infer<typeof profileSchema>): Profile {
-  const { tags = [], ...spec } = raw;
-  return { id, tags, spec: locate(spec, root) };
+  const { tags = [], tabs, default_tab, ...spec } = structuredClone(raw);
+  const profile: Profile = { id, tags, spec: locate(spec, root) };
+  if (tabs) {
+    for (const tab of Object.values(tabs)) {
+      if (tab.type === 'vnc' && tab.password && tab.password !== 'prompt' && tab.password.file !== undefined)
+        tab.password.file = expandPath(tab.password.file, root);
+    }
+    profile.tabs = tabs;
+  }
+  if (default_tab) profile.default_tab = default_tab;
+  return profile;
 }
 
 function version(root: string) {

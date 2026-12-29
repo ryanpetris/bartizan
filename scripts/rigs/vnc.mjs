@@ -1,7 +1,7 @@
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { withDirectory, sshProfile, launch, waitFor, chooseOption, writeConfig } from './lib/harness.mjs';
@@ -20,7 +20,10 @@ await withDirectory('vnc', async (directory, cleanup) => {
   const host = await startVncHost(directory, cleanup);
   assert.equal(await reachable('127.0.0.1', 5900), false, 'Remote loopback is not desktop loopback');
   assert.equal(await reachable('192.0.2.20', 5901), false, 'The non-loopback target is reachable only inside the SSH host');
-  const config = await writeConfig(directory, { fixture: sshProfile(host.sshd), other: sshProfile(host.sshd) }, { remote_sessions: false });
+  const config = await writeConfig(directory, { fixture: {
+    ...sshProfile(host.sshd), tabs: { desktop: { type: 'vnc', name: 'Saved desktop', password: { file: 'desktop.secret' }, view_only: true, zoom: 125 } },
+  }, other: sshProfile(host.sshd) }, { remote_sessions: false });
+  await writeFile(join(config, 'desktop.secret'), password);
   const app = await launch(directory, config);
   cleanup(app.close);
   const { page, api, state, waitState, application } = app;
@@ -43,10 +46,14 @@ await withDirectory('vnc', async (directory, cleanup) => {
       return send(channel, event);
     };
   });
-  const connection = await api('connect', { profileId: 'fixture' });
-  await waitState(s => s.connections.find(c => c.id === connection)?.status === 'connected');
-  assert.equal((await state()).capabilities.vnc, true);
-  await app.chooseConnection(connection);
+  const search = page.locator('.connect input');
+  await search.fill('vnc');
+  await search.press('Enter');
+  const initial = await waitState(s => s.vncs[0]?.status === 'connected');
+  const connection = initial.connections[0].id;
+  assert.equal(initial.capabilities.vnc, true);
+  assert.equal(initial.terminals.length, 0);
+  assert.ok(!JSON.stringify(initial).includes(password));
   const row = id => page.locator(`.nav-item[data-kind="vnc"][data-id="${id}"]`);
   const canvas = () => page.locator('.vnc-surface:not([hidden]) canvas');
   const pixel = () => canvas().evaluate(node => [...node.getContext('2d').getImageData(20, 20, 1, 1).data].slice(0, 3));
@@ -97,6 +104,26 @@ await withDirectory('vnc', async (directory, cleanup) => {
     await page.locator('.vnc-view').getByRole('button', { name: 'Reconnect', exact: true }).click();
   };
 
+  await painted(red);
+  await expect(row(initial.vncs[0].id)).toContainText('Saved desktop');
+  await expect(page.getByRole('button', { name: 'View Only', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await api('disconnect', connection);
+  await api('reconnect', connection);
+  await waitState(s => s.vncs[0].attempt !== initial.vncs[0].attempt && s.vncs[0].status === 'connected');
+  await painted(red);
+  assert.equal((await state()).terminals.length, 0);
+  await api('disconnect', connection);
+  await writeFile(join(config, 'replacement.secret'), password);
+  await writeFile(join(config, 'desktop.secret'), 'invalid');
+  await writeConfig(directory, { fixture: {
+    ...sshProfile(host.sshd), tabs: { desktop: { type: 'vnc', password: { file: 'replacement.secret' } } },
+  } }, { remote_sessions: false });
+  await api('reloadConfig');
+  await api('connect', { profileId: 'fixture', tab: 'desktop' });
+  await waitState(s => s.vncs[0].status === 'connected');
+  await painted(red);
+  await api('closeVnc', connection, initial.vncs[0].id);
+  await waitState(s => !s.vncs.length);
   await (await openDialog()).getByRole('button', { name: 'Cancel', exact: true }).click();
   assert.equal((await state()).vncs.length, 0);
   const first = await create();

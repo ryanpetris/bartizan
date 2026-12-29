@@ -25,6 +25,7 @@ type Viewer = {
   state: 'connecting' | 'connected' | 'closed';
   credentials?: (keyof Credentials)[];
   submitted?: Credentials;
+  sent?: boolean;
   verification?: { type: string; fingerprint: string };
   reason?: string;
   failure?: string;
@@ -56,7 +57,15 @@ type Controls = {
 const controls = new Map<string, Controls>();
 function controlsOf(id: string) {
   let found = controls.get(id);
-  if (!found) controls.set(id, (found = { scaling: 'fit', zoom: 100, pan: false, viewOnly: false, dotCursor: false, quality: 6, compression: 2, clipboard: '' }));
+  if (!found) {
+    const p = store.state.vncs.find(v => v.id === id)?.preferences;
+    found = {
+      scaling: p?.scaling === 'resize' ? 'remote' : p?.scaling ?? (p?.zoom ? 'zoom' : 'fit'),
+      zoom: p?.zoom ?? 100, pan: false, viewOnly: p?.view_only ?? false, dotCursor: p?.dot_cursor ?? false,
+      quality: p?.quality ?? 6, compression: p?.compression ?? 2, clipboard: '',
+    };
+    controls.set(id, found);
+  }
   return found;
 }
 // noVNC waits at load for a hardware decoder probe, so it loads apart from the page, once the app offers VNC.
@@ -123,6 +132,7 @@ function create(RFBViewer: typeof RFB, vnc: VncSession): Viewer {
   rfb.scaleViewport = true;
   rfb.background = 'var(--bg-main)';
   const viewer: Viewer = { attempt: vnc.attempt, element, channel, rfb, state: 'connecting', latched: new Set() };
+  channel.oncredentials = credentials => { viewer.submitted = credentials; };
   // noVNC sizes its canvas to the remote desktop and scales it with CSS. The toolbar shows that scale, and a zoomed desktop
   // takes its size from the remote one.
   const scaled = new ResizeObserver(render);
@@ -202,8 +212,19 @@ function create(RFBViewer: typeof RFB, vnc: VncSession): Viewer {
     render();
   });
   rfb.addEventListener('credentialsrequired', ({ detail }) => {
-    clearVncCredentials(viewer);
-    viewer.credentials = detail.types;
+    const saved = viewer.submitted;
+    if (saved && !viewer.sent) {
+      viewer.sent = true;
+      viewer.credentials = detail.types.filter(type => saved[type] === undefined);
+      if (!viewer.credentials.length) {
+        viewer.credentials = undefined;
+        rfb.sendCredentials(saved);
+        return;
+      }
+    } else {
+      clearVncCredentials(viewer);
+      viewer.credentials = detail.types;
+    }
     render();
   });
   rfb.addEventListener('securityfailure', ({ detail }) => {
@@ -793,9 +814,9 @@ function PromptDialog({ vnc, viewer }: { vnc: VncSession; viewer: Viewer }) {
             viewer.rfb.approveServer();
           } else {
             viewer.credentials = undefined;
-            clearVncCredentials(viewer);
-            const credentials = Object.fromEntries(inputs().map((input) => [input.name, input.value]));
-            viewer.submitted = credentials;
+            const credentials = viewer.submitted ??= {};
+            for (const input of inputs()) credentials[input.name as keyof Credentials] = input.value;
+            viewer.sent = true;
             viewer.rfb.sendCredentials(credentials);
           }
           render();
@@ -813,7 +834,7 @@ function PromptDialog({ vnc, viewer }: { vnc: VncSession; viewer: Viewer }) {
         {verification && (
           <dl className="facts">
             {[
-              ['Server', vncName(vnc)],
+              ['Server', vncName({ host: vnc.host, port: vnc.port })],
               ['Key Type', verification.type],
               ['Fingerprint', verification.fingerprint],
             ].map(([term, value]) => (
