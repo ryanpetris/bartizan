@@ -1,4 +1,4 @@
-import { endTransfers, Transfers } from './transfers';
+import { endTransfers, receiveTransfer, Transfers } from './transfers';
 import { Files, FilePickers } from './files';
 import { FileQuestions } from './file-dialogs';
 import { RemoteSessions } from './remote-sessions';
@@ -340,6 +340,11 @@ function App() {
           break;
         case 'state':
           applyState(event.state);
+          break;
+        case 'transfer-update':
+        case 'transfer-progress':
+        case 'transfer-clear':
+          receiveTransfer(event);
           break;
         case 'data':
           terminals.write(event.id, event.data);

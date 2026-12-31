@@ -1,4 +1,4 @@
-use crate::{Connection, emit};
+use crate::{Connection, Core, Runtime, config};
 use anyhow::{Result, bail, ensure};
 use russh::{
     MethodKind,
@@ -11,16 +11,13 @@ use russh::{
     },
 };
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
+    sync::{Arc, OnceLock, Weak},
     time::Duration,
 };
-use tokio::{
-    net::TcpStream,
-    sync::{Mutex, Notify, mpsc},
-};
+use tokio::{net::TcpStream, sync::Notify};
 
 #[derive(Deserialize)]
 pub struct Options {
@@ -43,7 +40,8 @@ pub struct Options {
 
 #[derive(Clone)]
 pub struct Client {
-    answers: Arc<Mutex<mpsc::UnboundedReceiver<Option<String>>>>,
+    runtime: Weak<Runtime>,
+    pub connection: String,
     options: Arc<Options>,
     binding: Arc<OnceLock<AgentSessionBinding>>,
     pub closed: Arc<Notify>,
@@ -76,24 +74,46 @@ impl russh::Signer for LockedIdentity<'_> {
 }
 
 impl Client {
-    pub fn new(options: Options, answers: mpsc::UnboundedReceiver<Option<String>>) -> Self {
-        Self {
-            options: Arc::new(options),
-            answers: Arc::new(Mutex::new(answers)),
+    pub fn new(core: &Core, connection: &str, spec: &Value) -> Result<Self> {
+        let auth = &spec["auth"];
+        let agent = match &auth["agent"] {
+            Value::String(path) => Some(path.clone()),
+            Value::Bool(false) => None,
+            _ => std::env::var("SSH_AUTH_SOCK").ok(),
+        };
+        let pins: Vec<_> = spec["trust"]["pinned"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(config::key_material)
+            .collect();
+        let mut options = json!({
+            "host": spec["host"], "user": spec["user"], "port": spec["port"],
+            "method": auth["method"], "keys": auth["key_files"], "agent": agent,
+            "pins": pins, "trust": spec["trust"]["on_unknown"],
+            "has_password": auth["password"].is_object()
+        });
+        if let Some(ssh) = spec["ssh"].as_object() {
+            options.as_object_mut().unwrap().extend(ssh.clone());
+        }
+        Ok(Self {
+            runtime: Arc::downgrade(&core.0),
+            connection: connection.into(),
+            options: Arc::new(serde_json::from_value(options)?),
             binding: Default::default(),
             closed: Default::default(),
-        }
+        })
+    }
+    fn core(&self) -> Result<Core> {
+        self.runtime
+            .upgrade()
+            .map(Core)
+            .ok_or_else(|| anyhow::anyhow!("Backend is closed"))
     }
     async fn ask(&self, prompt: &str, kind: &str) -> Result<String> {
-        let mut answers = self.answers.lock().await;
-        emit(json!({"event":"prompt","prompt":prompt,"kind":kind}));
-        answers
-            .recv()
-            .await
-            .flatten()
-            .ok_or_else(|| anyhow::anyhow!("Authentication cancelled"))
+        self.core()?.ask(self, prompt, kind).await
     }
-
     async fn passphrase(&self, path: &Path) -> Result<String> {
         self.ask(&format!("Passphrase for {}", path.display()), "passphrase")
             .await
@@ -108,8 +128,9 @@ impl Client {
                 .map_err(|_| anyhow::anyhow!("Connection timed out"))??,
             None => socket.await?,
         };
-        emit(
-            json!({"event":"info","endpoints":format!("{} -> {}",stream.local_addr()?,stream.peer_addr()?)}),
+        self.core()?.observe(
+            self,
+            json!({"endpoints":format!("{} -> {}",stream.local_addr()?,stream.peer_addr()?)}),
         );
         let mut config = client::Config::default();
         if !o.pins.is_empty() {
@@ -388,7 +409,7 @@ impl client::Handler for Client {
                     return Ok(true);
                 }
             }
-            bail!("Host key mismatch")
+            bail!("Host key does not match any configured public key")
         }
         match self.options.trust.as_str() {
             "ignore" => Ok(true),
@@ -406,9 +427,26 @@ impl client::Handler for Client {
         n: &russh::Names,
         _: &mut client::Session,
     ) -> Result<()> {
-        emit(
-            json!({"event":"info","kex":n.kex.as_ref(),"hostKey":n.key.to_string(),"cipher":n.client_cipher.as_ref(),"mac":n.client_mac.as_ref(),"compression":format!("{:?}",n.client_compression)}),
+        self.core()?.observe(
+            self,
+            json!({
+                "kex": n.kex.as_ref(), "hostKey": n.key.to_string(),
+                "cipher": n.client_cipher.as_ref(), "mac": n.client_mac.as_ref(),
+                "compression": format!("{:?}", n.client_compression)
+            }),
         );
+        Ok(())
+    }
+    async fn channel_close(
+        &mut self,
+        channel: russh::ChannelId,
+        _: &mut client::Session,
+    ) -> Result<()> {
+        if let Ok(core) = self.core()
+            && core.current(self)
+        {
+            core.terminals().channel_closed(&self.connection, channel);
+        }
         Ok(())
     }
     async fn disconnected(&mut self, _: client::DisconnectReason<Self::Error>) -> Result<()> {

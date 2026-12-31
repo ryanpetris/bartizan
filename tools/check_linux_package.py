@@ -17,7 +17,8 @@ root = Path("/opt/bartizan")
 binary = root / "bartizan"
 if Path("/usr/bin/bartizan").resolve() != binary:
     raise SystemExit("Launcher must use /opt/bartizan")
-required = [root / name for name in ("LICENSE", "VERSION", "resources/app.asar", "chrome-sandbox")]
+required = [root / name for name in ("LICENSE", "VERSION", "resources/app.asar", "chrome-sandbox",
+                                     "resources/app.asar.unpacked/out/renderer/index.html")]
 required += [Path("/usr/share/applications/bartizan.desktop"),
              Path("/usr/share/icons/hicolor/512x512/apps/bartizan.png"),
              Path("/usr/share/doc/bartizan/copyright" if args.debian else "/usr/share/licenses/bartizan/LICENSE")]

@@ -13,7 +13,7 @@ npm ci
 npm start
 ```
 
-`npm ci` installs the lockfile's dependency versions and downloads the development Electron runtime with `install-electron`. `npm run core` builds the Rust SSH client from the Cargo lockfile. `npm start` builds the app and launches it. Pass `--config` to use a separate configuration directory.
+`npm ci` installs the lockfile's dependency versions and downloads the development Electron runtime with `install-electron`. `npm run core` builds `bartizan-core` from the Cargo lockfile and embeds the remote Python helper archive. `npm start` builds the app and launches it. Pass `--config` to use a separate configuration directory.
 
 ```sh
 npm start -- --config ./demo-config
@@ -25,7 +25,7 @@ For development with automatic updates:
 npm run dev
 ```
 
-Vite serves the renderer on loopback with React Fast Refresh and CSS updates, including styles in overlays. Component edits can preserve React state; edits outside refresh boundaries reload the renderer. Preload edits also reload the renderer. Main-process and backend edits restart Electron and disconnect live sessions. Renderer reloads keep the backend running.
+Vite serves the renderer on loopback with React Fast Refresh and CSS updates, including styles in overlays. Component edits can preserve React state; edits outside refresh boundaries reload the renderer. Preload edits also reload the renderer. Edits to the Electron main process, Rust backend (`backend/`), or remote Python helper (`src/main/remote-helper/`) rebuild `bartizan-core` when needed, restart Electron, and disconnect live sessions. Renderer reloads keep Electron and `bartizan-core` running.
 
 Pass application arguments after an extra separator, for example `npm run dev -- -- --config ./demo-config`. `npm start`, `npm run build`, and packaging use the production build.
 
@@ -38,11 +38,12 @@ The app uses one instance per application data directory. For an isolated develo
 ```sh
 npm run typecheck
 npm test
-npx tsx --import ./tests/program-text.mjs --test tests/terminal.test.ts
+cargo test --locked --manifest-path backend/Cargo.toml
+npx tsx --test tests/config.test.ts
 npm run rigs -- smoke
 ```
 
-TypeScript checks the source without emitting files. Unit tests use Node's test runner through `tsx`, which loads helper programs as text; run one file with the command above. The `ssh-backend` and `files` rigs test the SSH client against a local SSH server with SFTP.
+TypeScript checks the source without emitting files. `npm test` builds `bartizan-core`, runs the Rust test suite with `cargo test`, and runs TypeScript unit tests with Node's test runner through `tsx`, which loads helper source files for helper tests; run a single TypeScript file with the `npx tsx` command above. The `ssh-backend` and `files` rigs test `bartizan-core` against a local SSH server with SFTP.
 
 Run all rigs or select them by filename without `.mjs`:
 
@@ -53,7 +54,7 @@ npm run rigs -- --docker integration
 npm run rigs -- --docker vnc
 ```
 
-Rigs run under Xvfb and drive Electron with Playwright. The `web` rig starts both the Node server and Electron `serve` without a display, then drives Chromium against each to exercise the same terminal, SFTP, and configuration backend. It requires `chromium`; `BARTIZAN_CHROMIUM` can select its executable. They use temporary configuration and application data directories. Some start an isolated SSH server; the network rig starts a Docker container. The runner builds the app first unless `--no-build` or `BARTIZAN_EXECUTABLE` is set.
+Rigs run under Xvfb and drive Electron with Playwright. The `web` rig starts `bartizan-core serve` through both `node out/main/server.cjs` and Electron's `serve` entry point without a display, then drives Chromium against each to exercise the terminal, SFTP, and configuration backend. It requires `chromium`; `BARTIZAN_CHROMIUM` can select its executable. They use temporary configuration and application data directories. Some start an isolated SSH server; the network rig starts a Docker container. The runner builds the app first unless `--no-build` or `BARTIZAN_EXECUTABLE` is set.
 
 The `vnc` rig uses real TigerVNC servers and a Tk desktop that records input with its modifier state and remote clipboard observations, changes its pixels, and takes the pointer shape the rig gives it. The rig uses `xclip` to set the remote clipboard. One server accepts remote resizing and the other refuses it. Isolated user, network, and mount namespaces contain the SSH server and both VNC destinations. A private `/tmp` keeps X sockets and locks separate from other runs. A Unix-socket bridge exposes only SSH to Electron, so neither remote loopback nor the non-loopback VNC destination is directly reachable by the desktop. It requires Linux user/network/mount namespaces, `unshare`, `mount`, `ip`, TigerVNC, `xclip`, Python Tk, and Chromium. The rig image includes these tools. It runs with remote session integration disabled and checks that no helper starts. The fixture tests no authentication and VNC password authentication, not every security type supported by noVNC. Its SSH server denies PTYs; terminal behavior is covered by the other rigs. The rig reads the X screen to check that the VNC menu stays drawn in place, frame by frame, as a submenu opens beside it, and does so again in a short window at a high application zoom, where the submenu scrolls. The rig and native Linux package checks read the bundled noVNC notices from the application payload.
 
@@ -75,7 +76,7 @@ This regenerates `docs/images/bartizan.png`, the animated screenshot in the READ
 
 ## Build and Package
 
-`npm run build` uses Vite to bundle the Electron main process and web server into `out/main/`, the preload into `out/preload/`, and the renderer into `out/renderer/`. The renderer includes its styles, font worker, bundled fonts, and font licenses, plus noVNC and its license notices.
+`npm run build` compiles `bartizan-core` and uses Vite to bundle the Electron main process and server launcher (`server.cjs`) into `out/main/`, the preload into `out/preload/`, and the renderer into `out/renderer/`. The renderer includes its styles, font worker, bundled fonts, and font licenses, plus noVNC and its license notices.
 
 ```sh
 make portable
@@ -114,7 +115,7 @@ Electron Builder writes `release/mac-arm64/Bartizan.app` and a `bartizan-<versio
 
 ## Releases
 
-The [release workflow](../.github/workflows/release.yml) validates `vX.Y.Z` tags and passes the version and commit timestamp to each build. Linux portable packages feed Arch and distribution-specific Debian 13, Ubuntu 24.04, and Ubuntu 26.04 package jobs. CI runs type checks, unit tests, and the `ssh-backend` rig. Linux package checks cover archive boundaries, installation, reinstall, removal, system libraries, and starting the bundled `bartizan-core` helper. The Apple Silicon job starts the bundled `bartizan-core` helper and checks the packaged `serve` command. Browser and desktop rigs run locally, outside CI. The repository's package version is `0.0.0`.
+The [release workflow](../.github/workflows/release.yml) validates `vX.Y.Z` tags and passes the version and commit timestamp to each build. Linux portable packages feed Arch and distribution-specific Debian 13, Ubuntu 24.04, and Ubuntu 26.04 package jobs. CI runs type checks, Rust and TypeScript unit tests, and the `ssh-backend` rig. Linux checks cover the packaged `serve` command, archive boundaries, installation, reinstall, removal, system libraries, and starting the bundled `bartizan-core` binary. The Apple Silicon job starts the bundled `bartizan-core` binary and checks the packaged `serve` command. Browser and desktop rigs run locally, outside CI. The repository's package version is `0.0.0`.
 
 The workflow requires every expected package and verifies `SHA256SUMS` before creating and publishing a GitHub release. Publishing requires pushing a release tag; ordinary local builds do not publish.
 
@@ -124,4 +125,4 @@ See [Remote helper](remote-helper.md) for the session stream, message subscripti
 
 ## Python helper
 
-Building and developing Bartizan requires Python 3.9 or later on `PATH` as `python3`. The build packages `src/main/remote-helper/__main__.py` and the `helper/` package into a compressed zipapp embedded in the application bundle. `loader.py` is bundled separately as bootstrap source. Development builds watch the Python modules and rebuild the archive when they change.
+Building and developing Bartizan requires Python 3.9 or later on `PATH` as `python3`. At compile time, [`backend/build.rs`](../backend/build.rs) runs `python3` to package `src/main/remote-helper/__main__.py` and the `helper/` package into a compressed zipapp (`helper.pyz`), which `bartizan-core` embeds alongside `loader.py`. During `npm run dev`, Vite watches the Python helper and Rust backend sources and rebuilds `bartizan-core` when they change.

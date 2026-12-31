@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { configurationDirectory } from '../core/config';
 import { createBackend } from '../backend/app';
+import { serve } from './serve';
 import { dispatch, type Request } from '../transport';
 import { graphicsLog, observeGraphics } from './graphics';
 import { applicationMenu } from './application-menu';
@@ -19,8 +20,7 @@ import { applications, defaultSettings, browserActions, overlayNames, type Appli
 
 const args = process.argv.slice(process.defaultApp ? 2 : 1);
 if (args[0] === 'serve') {
-  const environment = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
-  process.execve!(process.execPath, [process.execPath, join(__dirname, 'server.cjs'), ...args.slice(1)], { ...environment, ELECTRON_RUN_AS_NODE: '1', BARTIZAN_DATA_DIR: process.env.BARTIZAN_DATA_DIR ?? app.getPath('userData') });
+  serve(args.slice(1), app.getPath('userData'));
 } else {
 if (process.env.ELECTRON_DISABLE_SANDBOX || ['no-sandbox', 'disable-seccomp-filter-sandbox', 'disable-namespace-sandbox', 'disable-setuid-sandbox', 'single-process', 'no-zygote'].some(flag => app.commandLine.hasSwitch(flag))) {
   console.error('Bartizan requires Chromium sandboxing');
@@ -100,7 +100,7 @@ async function openWindow() {
     config,
     capabilities: { embeddedBrowser: true, localFiles: true, externalBrowser: externalBrowserAvailable(), vnc: true }, send,
     appearance(value) { settings = value; nativeTheme.themeSource = settings.ui.color_mode; updateTitleBar(); },
-    extend({ sessions, send, handle, serialize, terminalConnection, reportError }) {
+    extend({ connections, handle, serialize, terminalConnection, reportError }) {
   const browsers = new BrowserWindowController();
   // Each question settles with the user's answer. It settles unanswered if withdrawn, if the renderer navigates or
   // exits, or if the window closes.
@@ -132,7 +132,11 @@ async function openWindow() {
     if (!application) throw new Error('Application is closed');
     return application;
   };
-  handle('new-application', (id: unknown, application: unknown) => serialize(() => sessions.get(z.string().parse(id)).openApplication(z.enum(Object.keys(applications) as ApplicationId[]).parse(application))));
+  handle('new-application', (id: unknown, application: unknown) => serialize(async () => {
+    const connection = connections.get(z.string().parse(id));
+    if (!connection) throw new Error('Unknown connection');
+    return connection.openApplication(z.enum(Object.keys(applications) as ApplicationId[]).parse(application));
+  }));
   handle('retry-application', (id: unknown) => applicationOwner(z.string().parse(id)).retry());
   handle('respond-application', (id: unknown, consentId: unknown, accepted: unknown) => applicationOwner(z.string().parse(id)).respond(z.string().parse(consentId), z.boolean().parse(accepted)));
   const menus = new Menus(window, overlays, send);
@@ -140,13 +144,6 @@ async function openWindow() {
   const forgetFocus = () => { for (const entry of browsers.entries.values()) entry.focusing = undefined; };
   window.webContents.on('before-input-event', (_event, input) => { if (input.type === 'keyDown') forgetFocus(); });
   window.webContents.on('before-mouse-event', (_event, input) => { if (input.type === 'mouseDown') forgetFocus(); });
-  sessions.added = connection => {
-    const owned = connection.browsers = new Browsers(connection, browsers, window, (id, action) => send({ type: 'browser-shortcut', id, action }), send);
-    owned.added = () => overlays.raise();
-    owned.openPopup = (id, url, from) => linkMenus.open(id, url, undefined, `session:${from}`);
-    owned.openExternal = (id, url) => linkMenus.external(id, url);
-    owned.pageMenu = (id, tabId, params) => { try { linkMenus.page(id, tabId, params); } catch {} };
-  };
   // A menu's accelerators receive only the keys that a page, or the application's own page, leaves alone.
   const pageShortcut = (name: PageShortcut) => {
     // A dialog or menu open over the page keeps the page's keys from it.
@@ -189,7 +186,7 @@ async function openWindow() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(applicationMenu(process.platform === 'darwin', pageShortcut, () => {
     if (!overlays.holdsModal() && !overlays.visible('popup')) send({ type: 'open-settings' });
   }, toggleFullscreen)));
-  const linkMenus = new LinkMenus(menus, sessions, browsers, serialize, id => send({ type: 'select-browser', id }), (message, id, label) => reportError('link', message, id, label));
+  const linkMenus = new LinkMenus(menus, connections, browsers, serialize, id => send({ type: 'select-browser', id }), (message, id, label) => reportError('link', message, id, label));
   // Text fields of the application and its dialogs have a menu of their own; the address field's names the page it shows.
   // A terminal's input is a text field too, but the terminal has its own handling of the mouse.
   const fieldMenu = (contents: Electron.WebContents) => contents.on('context-menu', (_event, params) => {
@@ -210,7 +207,7 @@ async function openWindow() {
   handle('menu-chosen', (id: unknown, item: unknown) => menus.choose(z.number().int().parse(id), z.number().int().nullable().parse(item)));
   handle('open-link', (id: unknown, url: unknown) => linkMenus.open(terminalConnection(id), linkURL(z.string().parse(url)), undefined, `terminal:${id}`));
   handle('order-items', (id, keys) => {
-    const parsed = z.array(z.string()).safeParse(keys), browsers = typeof id === 'string' ? sessions.entries.get(id)?.browsers : undefined;
+    const parsed = z.array(z.string()).safeParse(keys), browsers = typeof id === 'string' ? connections.get(id) : undefined;
     if (parsed.success && browsers) browsers.order = parsed.data;
   });
   handle('certificate-answer', (id: unknown, allow: unknown) => browsers.answerCertificate(z.string().uuid().parse(id), z.boolean().parse(allow)));
@@ -221,14 +218,14 @@ async function openWindow() {
   // in front yet is taken to be coming there, as where it learns of its activation after the click.
   handle('activated-within', (milliseconds: unknown) => !window.isFocused() || performance.now() - activatedAt <= z.number().nonnegative().parse(milliseconds));
   handle('new-browser', (id: unknown) => serialize(async () => {
-    const connection = sessions.entries.get(z.string().parse(id));
+    const connection = connections.get(z.string().parse(id));
     if (!connection) throw new Error('Connection is not connected');
-    return browsers.open(connection, undefined, 'new');
+    return connection.open(undefined, 'new');
   }));
   handle('new-browser-tab', (id: unknown, session: unknown) => serialize(async () => {
-    const connection = sessions.entries.get(z.string().parse(id));
+    const connection = connections.get(z.string().parse(id));
     if (!connection) throw new Error('Connection is not connected');
-    return browsers.open(connection, undefined, z.string().optional().parse(session), true);
+    return connection.open(undefined, z.string().optional().parse(session), true);
   }));
   handle('rename-browser', (id: unknown, name: unknown) => browsers.rename(z.string().parse(id), z.string().regex(/^[^\x00-\x1f\x7f]*$/, 'Control characters are not allowed').parse(name)));
   handle('browser', async (id: unknown, action: unknown, tab: unknown, url: unknown) => {
@@ -252,11 +249,11 @@ async function openWindow() {
   const findSchema = z.strictObject({ text: z.string(), forward: z.boolean(), next: z.boolean() }).nullable();
   handle('find', (id: unknown, tab: unknown, request: unknown) => browsers.find(z.string().parse(id), z.string().parse(tab), findSchema.parse(request)));
   handle('download', (id: unknown, action: unknown, download: unknown, destination: unknown) => {
-    const connection = sessions.entries.get(z.string().parse(id));
-    const items = connection?.info.downloads;
+    const connection = connections.get(z.string().parse(id));
+    const items = connection?.downloads;
     if (!items) return;
     if (action === 'clear') {
-      connection.info.downloads = items.filter(item => item.state === 'progressing');
+      connection.downloads = items.filter(item => item.state === 'progressing');
       connection.changed();
       return;
     }
@@ -302,7 +299,7 @@ async function openWindow() {
   handle('quit', () => { confirmed = true; window.close(); });
   window.on('close', event => {
     const unanswered = asked && performance.now() - asked >= 2000;
-    if (!quitting && !confirmed && !unanswered && !window.webContents.isCrashed() && [...sessions.entries.values()].some(e => e.info.status !== 'closed')) {
+    if (!quitting && !confirmed && !unanswered && !window.webContents.isCrashed() && [...connections.values()].some(e => e.info.status !== 'closed')) {
       event.preventDefault();
       asked ||= performance.now();
       reveal();
@@ -312,6 +309,14 @@ async function openWindow() {
     clearTimeout(recoveryTimer); closing = backend.close();
   });
   return {
+    create(info, request, changed) {
+      const owned = new Browsers(info, request, changed, browsers, window, (id, action) => send({ type: 'browser-shortcut', id, action }), send);
+      owned.added = () => overlays.raise();
+      owned.openPopup = (id, url, from) => linkMenus.open(id, url, undefined, `session:${from}`);
+      owned.openExternal = (id, url) => linkMenus.external(id, url);
+      owned.pageMenu = (id, tabId, params) => { try { linkMenus.page(id, tabId, params); } catch {} };
+      return owned;
+    },
     state: () => ({ workspaces: [...browsers.entries.values()].map(e => e.info), challenges: browsers.challenges }),
     answer: (id, value) => browsers.answerAuthentication(id, value),
     replay: () => browsers.replay(),
@@ -361,9 +366,9 @@ async function openWindow() {
     }
   });
   // A page that has gone, or been replaced and is still loading, holds no terminal back; once loaded it attaches.
-  window.webContents.on('render-process-gone', () => backend.detach('desktop'));
-  window.webContents.on('did-navigate', () => backend.detach('desktop'));
-  window.webContents.on('did-finish-load', () => { backend.attach('desktop'); for (const event of backend.snapshot()) send(event); fullscreenChanged(); backend.replay(); });
+  window.webContents.on('render-process-gone', () => backend.detach());
+  window.webContents.on('did-navigate', () => backend.detach());
+  window.webContents.on('did-finish-load', () => { void backend.attach().then(fullscreenChanged).catch(console.error); });
   window.webContents.ipc.once('interface-ready', event => {
     if (!trusted(event)) return;
     window.show();

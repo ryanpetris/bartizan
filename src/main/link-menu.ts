@@ -5,7 +5,7 @@ import { delimiter, join } from 'node:path';
 import { acceleratorLabel, browserSessionName, shortcutLabel, systemLink, type PageShortcut } from '../shared';
 import type { BrowserWindowController } from './browser-window';
 import type { Menus, MenuItem } from './menus';
-import type { Sessions } from './sessions';
+import type { Browsers } from './browser';
 
 const mac = process.platform === 'darwin';
 const editShortcut = (key: string) => acceleratorLabel(`CmdOrCtrl+${key}`, mac);
@@ -30,7 +30,7 @@ export function linkURL(input: string) {
 export const webAddress = (url: string) => { try { linkURL(url); return true; } catch { return false; } };
 
 export class LinkMenus {
-  constructor(private menus: Menus, private sessions: Sessions, private browsers: BrowserWindowController,
+  constructor(private menus: Menus, private connections: Map<string, Browsers>, private browsers: BrowserWindowController,
     private serialize: <T>(action: () => Promise<T>) => Promise<T>, private selected: (id: string) => void, private error: (message: string, connectionId: string, label?: string) => void) {}
 
   /**
@@ -54,7 +54,7 @@ export class LinkMenus {
   page(workspaceId: string, tabId: string, params: ContextMenuParams) {
     const entry = this.browsers.entries.get(workspaceId), contents = this.browsers.contents(workspaceId, tabId);
     if (!entry || !contents) return;
-    const connectionId = entry.info.connectionId, label = this.sessions.entries.get(connectionId)?.info.label;
+    const connectionId = entry.info.connectionId, label = this.connections.get(connectionId)?.info.label;
     const run = (action: () => unknown) => () => { void Promise.resolve().then(action).catch(error => this.error(String(error), connectionId, label)); };
     const act = (action: 'back' | 'forward' | 'reload' | 'print' | 'pdf') => run(() => this.browsers.action(workspaceId, action, tabId, undefined, true));
     const web = webAddress;
@@ -128,11 +128,11 @@ export class LinkMenus {
    */
   open(connectionId: string, url: string, session?: string, from?: string) {
     if (session && this.browsers.entries.get(session)?.info.application) { from = `session:${session}`; session = undefined; }
-    const label = this.sessions.entries.get(connectionId)?.info.label;
+    const label = this.connections.get(connectionId)?.info.label;
     void this.serialize(async () => {
-      const connection = this.sessions.entries.get(connectionId);
+      const connection = this.connections.get(connectionId);
       if (!connection) throw new Error('Connection is closed');
-      this.selected(await this.browsers.open(connection, url, session ?? connection.browsers?.nearest(from)?.info.id ?? 'new'));
+      this.selected(await connection.open(url, session ?? connection.nearest(from)?.info.id ?? 'new'));
     }).catch(error => this.error(String(error), connectionId, label));
   }
   /**
@@ -140,7 +140,7 @@ export class LinkMenus {
    * macOS, and elsewhere `xdg-open`, which runs apart from Bartizan and fails when nothing opens it.
    */
   external(connectionId: string, target: string) {
-    const label = this.sessions.entries.get(connectionId)?.info.label;
+    const label = this.connections.get(connectionId)?.info.label;
     let reported = false;
     const failed = () => { if (!reported) this.error(`No application opens ${new URL(target).protocol} links`, connectionId, label); reported = true; };
     if (process.platform === 'darwin') shell.openExternal(target).catch(failed);
@@ -155,10 +155,10 @@ export class LinkMenus {
   }
   /** The items for a link in a terminal, or in a page of ordinary session `currentId` or of an application. */
   private items(connectionId: string, url: string, currentId?: string): MenuItem[] {
-    const connection = this.sessions.entries.get(connectionId);
+    const connection = this.connections.get(connectionId);
     if (!connection) return [];
     const label = connection.info.label;
-    const sessions = connection.browsers?.sessions() ?? [];
+    const sessions = connection.sessions();
     const connected = connection.info.status === 'connected';
     const run = (action: () => Promise<unknown>) => { void action().catch(error => this.error(String(error), connectionId, label)); };
     const current = sessions.find(entry => entry.info.id === currentId);

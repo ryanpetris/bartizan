@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createClient } from '../src/client';
 import { dispatch, type Request } from '../src/transport';
-import { serverOptions, isLoopback } from '../src/web/options';
+import { startCore, state, writeProfiles } from './config-fixture';
 
 test('the client uses the same JSON requests, responses and errors across transports', async () => {
   const received: Request[] = [];
@@ -48,18 +48,6 @@ test('validation errors include field names across the transport', async () => {
   assert.deepEqual(reply.fields, { host: 'Enter a host' });
 });
 
-test('server CLI defaults to loopback, accepts host and port, and validates arguments', () => {
-  assert.deepEqual(serverOptions([]), { host: '127.0.0.1', port: 3000, config: undefined, allowRemote: false, help: undefined });
-  assert.equal(serverOptions(['--host', '::1', '--port', '0']).port, 0);
-  assert.equal(serverOptions(['--host', '0.0.0.0', '--allow-remote']).allowRemote, true);
-  for (const port of ['-1', '65536', 'NaN', '3.5', '']) assert.throws(() => serverOptions(['--port', port]));
-  assert.throws(() => serverOptions(['--unknown']));
-  assert.throws(() => serverOptions(['--config=']), /requires a directory path/);
-  assert.throws(() => serverOptions(['--config=a', '--config=b']), /only be specified once/);
-  for (const host of ['127.0.0.1', '127.22.33.44', '::1']) assert.equal(isLoopback(host), true);
-  for (const host of ['0.0.0.0', '::', '127.attacker.test', '127.0.0.999', '192.0.2.1']) assert.equal(isLoopback(host), false);
-});
-
 test('backend shutdown drains active work and rejects queued work', async () => {
   const { mkdtemp, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
@@ -77,12 +65,11 @@ test('backend shutdown drains active work and rejects queued work', async () => 
     extend({ handle, serialize }) {
       handle('hold', () => serialize(async () => { started(); await held; finished = true; }));
       handle('queued', () => serialize(async () => { queuedRan = true; }));
-      return { sync() {}, state: () => ({ workspaces: [], challenges: [] }), async closeConnection() {}, answer: () => false, replay() {}, close() { assert.equal(finished, true); closed = true; } };
+      return { state: () => ({ workspaces: [], challenges: [] }), answer: () => false, replay() {}, close() { assert.equal(finished, true); closed = true; } };
     },
   });
   try {
     await assert.rejects(backend.request('new-application', ['connection', 'vscode']), /Unsupported operation/);
-    await assert.rejects(backend.request('helper-message', ['connection', { type: 'applications.launch', launchId: 'one', application: 'vscode' }]), /sessions.refresh/);
     const active = backend.request('hold', []);
     await entered;
     const queued = assert.rejects(backend.request('queued', []), /Backend is closed/);
@@ -95,7 +82,7 @@ test('backend shutdown drains active work and rejects queued work', async () => 
   } finally { release(); await backend.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
-test('state reuses redacted profiles until a successful configuration change', async () => {
+test('a failed reload preserves the last redacted profiles', async () => {
   const { mkdir, mkdtemp, rm, writeFile } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
@@ -112,39 +99,40 @@ test('state reuses redacted profiles until a successful configuration change', a
     await writeFile(file, 'auth:\n  password: {literal: sample}\n');
     await backend.request('reload-config', []);
     const { profiles } = backend.state();
-    assert.notEqual(profiles, initial.profiles);
+    assert.deepEqual(initial.profiles, []);
     assert.deepEqual(profiles[0].spec.auth?.password, { literal: true });
     assert.equal(backend.state().profiles, profiles);
     await writeFile(file, 'version: [');
     await assert.rejects(backend.request('reload-config', []));
-    assert.equal(backend.state().profiles, profiles);
+    assert.deepEqual(backend.state().profiles, profiles);
+    assert.match(backend.state().configError!, /test\.yaml/);
   } finally { await backend.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
 test('saved tab summaries omit commands and VNC secrets and respect desktop capabilities', async t => {
-  const { mkdtempSync, rmSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { createBackend } = await import('../src/backend/app');
-  const { writeProfiles } = await import('./config-fixture');
-  const directory = mkdtempSync(join(tmpdir(), 'bartizan-tabs-'));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  writeProfiles(directory, { demo: [
-    'default_tab: desktop',
-    'tabs:',
-    '  desktop: {type: vnc, password: {literal: private-password}}',
-    '  monitor: {type: terminal, command: private-command}',
-  ].join('\n') });
-  for (const vnc of [true, false]) {
-    const backend = await createBackend({ config: directory, send() {},
-      capabilities: { embeddedBrowser: false, localFiles: false, externalBrowser: false, vnc } });
-    try {
-      const draft = await backend.request('profile-draft', ['demo']);
-      assert.doesNotMatch(JSON.stringify([draft, backend.snapshot()]), /private-/);
-      const profile = backend.state().profiles[0];
-      assert.equal(profile.default_tab, vnc ? 'desktop' : undefined);
-      assert.deepEqual(profile.tabs?.map(tab => tab.name), vnc ? ['desktop', 'monitor'] : ['monitor']);
-      await assert.rejects(backend.request('connect', [{ profileId: 'demo', tab: vnc ? 'missing' : 'desktop' }]), /unavailable/);
-    } finally { await backend.close(); }
+  for (const desktop of [true, false]) {
+    const { root, core } = await startCore(t, desktop);
+    writeProfiles(root, { demo: [
+      'host: example.invalid',
+      'default_tab: desktop',
+      'tabs:',
+      '  desktop: {type: vnc, password: {literal: private-password}}',
+      '  monitor: {type: terminal, command: private-command}',
+    ].join('\n') });
+    await core.request('reload-config');
+    const draft = await core.request('profile-draft', ['demo']);
+    assert.doesNotMatch(JSON.stringify([draft, await core.snapshot()]), /private-/);
+    const profile = (await state(core)).profiles[0];
+    assert.equal(profile.default_tab, desktop ? 'desktop' : undefined);
+    assert.deepEqual(profile.tabs?.map(tab => tab.name), desktop ? ['desktop', 'monitor'] : ['monitor']);
+    await assert.rejects(core.request('connect', [{ profileId: 'demo', tab: desktop ? 'missing' : 'desktop' }]), /unavailable/);
+  }
+});
+
+test('web clients cannot access local files or desktop operations', async t => {
+  const { root, core } = await startCore(t, false);
+  await assert.rejects(core.request('file', [null, { action: 'list', path: root }]), /desktop/);
+  for (const method of ['application-start', 'application-stop', 'application-respond', 'transfer-queue', 'transfer-publish', 'browser-tabs']) {
+    await assert.rejects(core.request(method), /Unsupported operation/);
   }
 });

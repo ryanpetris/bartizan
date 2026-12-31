@@ -1,27 +1,55 @@
-use crate::{BASE64, Connection};
-use anyhow::{Result, ensure};
-use base64::Engine;
-use russh_sftp::{
-    client::{SftpSession, error::Error, fs::File},
-    protocol::{FileAttributes, OpenFlags, StatusCode},
-};
+mod operations;
+#[cfg(test)]
+mod tests;
+
+use crate::Core;
+use anyhow::{Context, Result, bail, ensure};
+use futures::future::join_all;
+use parking_lot::Mutex;
+use russh_sftp::client::SftpSession;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    sync::{Mutex, OnceCell},
-};
+use tokio::sync::{Mutex as AsyncMutex, OnceCell};
+
+pub use operations::{Reader, Writer, fs_error, list, mkdir, stat};
+use operations::{chmod, delete, rename};
+
+type Session = Arc<SftpSession>;
+type Slot = Arc<AsyncMutex<Option<OpenFile>>>;
+type Response = (Value, Option<Vec<u8>>);
 
 #[derive(Default)]
 pub struct Files {
-    session: OnceCell<SftpSession>,
-    handles: Mutex<HashMap<String, Arc<Mutex<File>>>>,
+    sessions: Mutex<HashMap<String, Arc<OnceCell<Session>>>>,
+    handles: Mutex<HashMap<String, Handle>>,
+}
+
+struct Handle {
+    owner: String,
+    session: Option<String>,
+    write: bool,
+    closing: bool,
+    slot: Slot,
+}
+
+enum OpenFile {
+    Reader(Reader),
+    Writer(Writer),
+}
+
+impl OpenFile {
+    async fn close(self, commit: bool, mode: Option<u32>) -> Result<()> {
+        match self {
+            Self::Reader(reader) => reader.close().await,
+            Self::Writer(writer) => writer.finish(commit, mode).await,
+        }
+    }
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase")]
-pub enum Request {
+enum Request {
     List {
         path: String,
     },
@@ -44,200 +72,265 @@ pub enum Request {
     Chmod {
         path: String,
         mode: u32,
-        #[serde(default)]
-        optional: bool,
     },
     Open {
         path: String,
-        handle: String,
         write: bool,
+        #[serde(default)]
+        replace: bool,
     },
     Read {
         handle: String,
     },
     Write {
         handle: String,
-        data: String,
     },
     Close {
         handle: String,
+        #[serde(default)]
+        commit: bool,
+        mode: Option<u32>,
     },
 }
 
-fn permissions(mode: u32) -> FileAttributes {
-    FileAttributes {
-        permissions: Some(mode),
-        ..FileAttributes::empty()
+impl Request {
+    fn parse(input: &Value, binary: bool) -> Result<Self> {
+        let request = Self::deserialize(input)?;
+        for key in ["path", "to"] {
+            if let Some(path) = input[key].as_str() {
+                ensure!(
+                    !path.is_empty() && !path.contains('\0'),
+                    "Invalid file path"
+                );
+            }
+        }
+        match &request {
+            Self::Mkdir { mode, .. } | Self::Close { mode, .. } => {
+                ensure!(
+                    mode.is_none_or(|m| m <= 0o777)
+                        && !input.get("mode").is_some_and(Value::is_null),
+                    "Invalid file mode"
+                );
+            }
+            Self::Chmod { mode, .. } => ensure!(*mode <= 0o7777, "Invalid file mode"),
+            _ => {}
+        }
+        ensure!(
+            binary == matches!(request, Self::Write { .. }),
+            "Invalid file data"
+        );
+        Ok(request)
     }
-}
-
-fn entry(name: &str, attrs: FileAttributes) -> Value {
-    let kind = if attrs.is_symlink() {
-        "link"
-    } else if attrs.is_dir() {
-        "directory"
-    } else if attrs.is_regular() {
-        "file"
-    } else {
-        "other"
-    };
-    json!({"name":name,"kind":kind,"size":attrs.size,"modified":attrs.mtime.map(|s| u64::from(s)*1000),"mode":attrs.permissions.map(|p|p&0o7777),"uid":attrs.uid,"gid":attrs.gid})
 }
 
 impl Files {
-    async fn file(&self, handle: &str) -> Result<Arc<Mutex<File>>> {
+    pub async fn session(&self, core: &Core, connection: &str) -> Result<Session> {
+        self.sftp(core, connection, &core.file_session(connection)?)
+            .await
+    }
+
+    async fn sftp(&self, core: &Core, connection: &str, session: &str) -> Result<Session> {
+        let cell = self
+            .sessions
+            .lock()
+            .entry(session.to_owned())
+            .or_default()
+            .clone();
+        let ssh = core.ssh(connection);
+        // An old file request must never start a channel on a reconnected host.
+        if core.file_session(connection).as_deref().ok() != Some(session) {
+            self.sessions.lock().remove(session);
+            bail!("SSH connection closed");
+        }
+        let ssh = ssh?;
+        cell.get_or_try_init(|| async {
+            let channel = ssh.channel_open_session().await?;
+            channel.request_subsystem(true, "sftp").await?;
+            Ok(Arc::new(SftpSession::new(channel.into_stream()).await?))
+        })
+        .await
+        .cloned()
+    }
+
+    pub async fn request(
+        &self,
+        core: &Core,
+        owner: &str,
+        args: &[Value],
+        binary: Option<Vec<u8>>,
+    ) -> Result<Response> {
+        let [id, input] = args else {
+            bail!("Invalid file request")
+        };
+        match id {
+            Value::Null => {
+                ensure!(core.desktop(), "Local files require the desktop app");
+                self.execute(owner, None, input, binary, async { Ok(None) })
+                    .await
+            }
+            Value::String(id) => {
+                let connection = core.connection_for_file(id)?;
+                let remote = async { self.sftp(core, &connection, id).await.map(Some) };
+                self.execute(owner, Some(id), input, binary, remote).await
+            }
+            _ => bail!("Invalid file session"),
+        }
+    }
+
+    fn slot(&self, owner: &str, session: Option<&str>, handle: &str) -> Result<Slot> {
         self.handles
             .lock()
-            .await
             .get(handle)
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("File is closed"))
-    }
-    pub async fn execute(&self, ssh: Connection, request: Request) -> Result<Value> {
-        let session = self
-            .session
-            .get_or_try_init(|| async {
-                let channel = ssh.channel_open_session().await?;
-                channel.request_subsystem(true, "sftp").await?;
-                Ok::<_, anyhow::Error>(SftpSession::new(channel.into_stream()).await?)
+            .filter(|file| {
+                !file.closing && file.owner == owner && file.session.as_deref() == session
             })
-            .await?;
+            .map(|file| file.slot.clone())
+            .context("File is closed")
+    }
+
+    async fn execute(
+        &self,
+        owner: &str,
+        session: Option<&str>,
+        input: &Value,
+        binary: Option<Vec<u8>>,
+        remote: impl Future<Output = Result<Option<Session>>>,
+    ) -> Result<Response> {
+        let request = Request::parse(input, binary.is_some())?;
         match request {
-            Request::List { path } => {
-                let dir = session.canonicalize(path).await?;
-                let mut entries = Vec::new();
-                let mut links = Vec::new();
-                for item in session.read_dir(dir.clone()).await? {
-                    let filename = item.file_name();
-                    let name = filename.as_str();
-                    ensure!(
-                        !name.contains(['/', '\0']) && !name.is_empty(),
-                        "Invalid remote filename"
-                    );
-                    let attrs = item.metadata();
-                    if attrs.is_symlink() {
-                        let index = entries.len();
-                        let path = item.path();
-                        links.push(async move { (index, session.metadata(path).await) });
-                    }
-                    entries.push(entry(name, attrs));
-                }
-                for (index, result) in futures::future::join_all(links).await {
-                    if let Ok(target) = result {
-                        if target.is_dir() {
-                            entries[index]["linkTarget"] = json!("directory");
-                        } else if target.is_regular() {
-                            entries[index]["linkTarget"] = json!("file");
-                        }
-                    }
-                }
-                return Ok(json!({"path":dir,"entries":entries}));
-            }
-            Request::Stat { path } => {
-                return match session.symlink_metadata(&path).await {
-                    Ok(attrs) => Ok(entry(path.rsplit('/').next().unwrap(), attrs)),
-                    Err(Error::Status(s)) if s.status_code == StatusCode::NoSuchFile => {
-                        Ok(Value::Null)
-                    }
-                    Err(e) => Err(e.into()),
-                };
-            }
-            Request::Mkdir { path, mode } => {
-                session.create_dir(&path).await?;
-                if let Some(mode) = mode
-                    && let Err(error) = session.set_metadata(&path, permissions(mode)).await
-                {
-                    if matches!(&error, Error::Status(s) if s.status_code == StatusCode::OpUnsupported)
-                        && session
-                            .symlink_metadata(&path)
-                            .await
-                            .ok()
-                            .and_then(|attrs| attrs.permissions)
-                            .is_some_and(|actual| actual & 0o777 & !mode == 0)
-                    {
-                        return Ok(Value::Null);
-                    }
-                    let _ = session.remove_dir(path).await;
-                    return Err(error.into());
-                }
-            }
-            Request::Rename { path, to, replace } => {
-                if replace {
-                    ensure!(
-                        session.posix_rename(path, to).await?,
-                        "Server does not support atomic replacement"
-                    );
-                } else {
-                    session.rename(path, to).await?;
-                }
-            }
-            Request::Delete { path, directory } => {
-                if directory {
-                    session.remove_dir(path).await?;
-                } else {
-                    session.remove_file(path).await?;
-                }
-            }
-            Request::Chmod {
-                path,
-                mode,
-                optional,
-            } => {
-                let result = session.set_metadata(path, permissions(mode)).await;
-                match result {
-                    Err(Error::Status(s))
-                        if optional && s.status_code == StatusCode::OpUnsupported => {}
-                    other => other?,
-                }
-            }
             Request::Open {
                 path,
-                handle,
                 write,
+                replace,
             } => {
-                let file = if write {
-                    session
-                        .open_with_flags_and_attributes(
-                            path,
-                            OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
-                            permissions(0o600),
-                        )
+                let handle = crate::id();
+                let slot = Slot::default();
+                // Register before the first I/O so detach can drain a pending open.
+                let mut file = slot.clone().lock_owned().await;
+                self.handles.lock().insert(
+                    handle.clone(),
+                    Handle {
+                        owner: owner.to_owned(),
+                        session: session.map(str::to_owned),
+                        write,
+                        closing: false,
+                        slot,
+                    },
+                );
+                let opened = async {
+                    let remote = remote.await?;
+                    if write {
+                        // The transport can drop this request during shutdown.
+                        // Hold the slot until release can see the created file.
+                        tokio::spawn(async move {
+                            *file = Some(OpenFile::Writer(
+                                Writer::open(remote, &path, replace).await?,
+                            ));
+                            Ok(())
+                        })
                         .await?
-                } else {
-                    session.open(path).await?
-                };
-                self.handles
-                    .lock()
-                    .await
-                    .insert(handle, Arc::new(Mutex::new(file)));
+                    } else {
+                        *file = Some(OpenFile::Reader(
+                            Reader::open(remote.as_deref(), &path).await?,
+                        ));
+                        Ok(())
+                    }
+                }
+                .await;
+                if let Err(error) = opened {
+                    self.handles.lock().remove(&handle);
+                    return Err(error);
+                }
+                self.slot(owner, session, &handle)?;
+                return Ok((json!(handle), None));
             }
             Request::Read { handle } => {
-                let mut buf = vec![0; 64 * 1024];
-                let n = self
-                    .file(&handle)
-                    .await?
-                    .lock()
-                    .await
-                    .read(&mut buf)
-                    .await?;
-                return Ok(json!(BASE64.encode(&buf[..n])));
+                let slot = self.slot(owner, session, &handle)?;
+                let mut file = slot.lock().await;
+                let Some(OpenFile::Reader(reader)) = file.as_mut() else {
+                    bail!("File is closed")
+                };
+                let mut data = vec![0; 64 * 1024];
+                let count = reader.read(&mut data).await?;
+                data.truncate(count);
+                return Ok((Value::Null, Some(data)));
             }
-            Request::Write { handle, data } => {
-                self.file(&handle)
-                    .await?
-                    .lock()
-                    .await
-                    .write_all(&BASE64.decode(data)?)
-                    .await?
+            Request::Write { handle } => {
+                let slot = self.slot(owner, session, &handle)?;
+                let mut file = slot.lock().await;
+                let Some(OpenFile::Writer(writer)) = file.as_mut() else {
+                    bail!("File is closed")
+                };
+                writer.write(&binary.unwrap()).await?;
             }
-            Request::Close { handle } => {
-                if let Some(file) = self.handles.lock().await.remove(&handle) {
-                    let file =
-                        Arc::try_unwrap(file).map_err(|_| anyhow::anyhow!("File is busy"))?;
-                    file.into_inner().close().await?;
-                }
+            Request::Close {
+                handle,
+                commit,
+                mode,
+            } => {
+                let slot = self.slot(owner, session, &handle)?;
+                let mut file = slot.lock_owned().await;
+                let result = tokio::spawn(async move {
+                    file.take()
+                        .context("File is closed")?
+                        .close(commit, mode)
+                        .await
+                })
+                .await?;
+                self.handles.lock().remove(&handle);
+                result?;
+            }
+            Request::List { path } => {
+                return Ok((list(remote.await?.as_deref(), &path).await?, None));
+            }
+            Request::Stat { path } => {
+                return Ok((stat(remote.await?.as_deref(), &path).await?, None));
+            }
+            Request::Mkdir { path, mode } => mkdir(remote.await?.as_deref(), &path, mode).await?,
+            Request::Delete { path, directory } => {
+                delete(remote.await?.as_deref(), &path, directory).await?
+            }
+            Request::Chmod { path, mode } => {
+                chmod(remote.await?.as_deref(), &path, mode, false).await?
+            }
+            Request::Rename { path, to, replace } => {
+                rename(remote.await?.as_deref(), &path, &to, replace).await?
             }
         }
-        Ok(Value::Null)
+        Ok((Value::Null, None))
+    }
+
+    pub async fn release(&self, owner: &str) {
+        self.drain(|file| file.owner == owner, false).await;
+    }
+
+    pub async fn disconnect(&self, session: &str) {
+        self.sessions.lock().remove(session);
+        self.drain(|file| file.session.as_deref() == Some(session), true)
+            .await;
+    }
+
+    async fn drain(&self, matches: impl Fn(&Handle) -> bool, disconnect: bool) {
+        let mut pending = Vec::new();
+        self.handles.lock().retain(|id, file| {
+            if matches(file) {
+                if disconnect && !file.write {
+                    return false;
+                }
+                file.closing = true;
+                pending.push((id.clone(), file.slot.clone()));
+            }
+            true
+        });
+        // Keep the slot registered through close. Disconnect also waits for a
+        // concurrent release or commit before the SSH channel goes away.
+        join_all(pending.into_iter().map(|(id, slot)| async move {
+            let mut file = slot.lock().await;
+            if let Some(open) = file.take() {
+                let _ = open.close(false, None).await;
+            }
+            self.handles.lock().remove(&id);
+        }))
+        .await;
     }
 }

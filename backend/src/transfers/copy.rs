@@ -1,0 +1,289 @@
+use super::{Choice, Destination, child};
+use crate::{
+    Core,
+    files::{Reader, Writer, list, mkdir, stat},
+};
+use anyhow::{Context, Result, ensure};
+use russh_sftp::client::SftpSession;
+use serde_json::{Value, json};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
+
+pub(super) struct CopyJob<'a> {
+    core: &'a Core,
+    connection: &'a str,
+    id: &'a str,
+    source: Option<Arc<SftpSession>>,
+    destination: Option<Arc<SftpSession>>,
+    publishing: bool,
+    progress: Instant,
+    pub cancel: CancellationToken,
+    pub choice: Option<Choice>,
+    pub bytes: u64,
+    pub committed: u64,
+    pub skipped: usize,
+}
+
+fn mode(entry: &Value) -> Option<u32> {
+    entry["mode"].as_u64().map(|mode| mode as u32 & 0o777)
+}
+
+impl<'a> CopyJob<'a> {
+    pub fn new(
+        core: &'a Core,
+        connection: &'a str,
+        id: &'a str,
+        cancel: CancellationToken,
+    ) -> Self {
+        Self {
+            core,
+            connection,
+            id,
+            cancel,
+            source: None,
+            destination: None,
+            publishing: false,
+            progress: Instant::now(),
+            bytes: 0,
+            committed: 0,
+            skipped: 0,
+            choice: None,
+        }
+    }
+
+    fn check(&self) -> Result<()> {
+        ensure!(!self.cancel.is_cancelled(), "Cancelled");
+        Ok(())
+    }
+
+    pub async fn transfer(&mut self, path: &str, to: &str, upload: bool) -> Result<bool> {
+        self.check()?;
+        let session = self
+            .core
+            .files()
+            .session(self.core, self.connection)
+            .await?;
+        if upload {
+            self.destination = Some(session);
+        } else {
+            self.source = Some(session);
+        }
+        self.copy(path, to).await
+    }
+
+    pub async fn publish(&mut self, path: &str, target: Destination) -> Result<()> {
+        self.check()?;
+        self.publishing = true;
+        if target.remote {
+            self.destination = Some(
+                self.core
+                    .files()
+                    .session(self.core, self.connection)
+                    .await?,
+            );
+        }
+        let entry = stat(None, path).await?;
+        ensure!(!entry.is_null(), "Source no longer exists");
+        ensure!(
+            entry["kind"] == "file",
+            "Cannot transfer {}",
+            entry["name"].as_str().unwrap()
+        );
+        let existing = stat(self.destination.as_deref(), &target.path).await?;
+        ensure!(
+            existing.is_null() || (target.replace && existing["kind"] == "file"),
+            "Destination already exists"
+        );
+        self.file(path, &target.path, &entry, &existing).await?;
+        self.report();
+        Ok(())
+    }
+
+    async fn copy(&mut self, path: &str, to: &str) -> Result<bool> {
+        let mut stack = vec![(path.to_owned(), to.to_owned())];
+        while let Some((from, mut target)) = stack.pop() {
+            self.check()?;
+            let entry = stat(self.source.as_deref(), &from).await?;
+            ensure!(!entry.is_null(), "Source no longer exists");
+            let directory = entry["kind"] == "directory";
+            ensure!(
+                directory || entry["kind"] == "file",
+                "Cannot transfer {}",
+                entry["name"].as_str().unwrap()
+            );
+            let mut existing = stat(self.destination.as_deref(), &target).await?;
+            if !(existing.is_null() || directory && existing["kind"] == "directory") {
+                let replace = !directory && existing["kind"] == "file";
+                let name = target.rsplit('/').next().unwrap();
+                match self.conflict(name, replace).await? {
+                    Choice::Skip if from == path => return Ok(false),
+                    Choice::Skip => {
+                        self.skipped += 1;
+                        continue;
+                    }
+                    Choice::Keep => {
+                        target = self.unique(&target).await?;
+                        existing = Value::Null;
+                    }
+                    Choice::Replace => {}
+                }
+            }
+            self.check()?;
+            if from == path {
+                let mut queues = self.core.transfers().queues.lock();
+                let queue = queues.get_mut(self.connection).unwrap();
+                let item = &mut queue.history[self.id];
+                item.entry = entry.clone();
+                item.to.clone_from(&target);
+                queue.update(self.core, self.connection, self.id);
+            }
+            if !directory {
+                self.file(&from, &target, &entry, &existing).await?;
+                continue;
+            }
+            if existing.is_null() {
+                // Owner access keeps interrupted copies retryable.
+                let access = 0o700 | (mode(&entry).unwrap_or_default() & 0o077);
+                mkdir(self.destination.as_deref(), &target, Some(access)).await?;
+            }
+            let listing = list(self.source.as_deref(), &from).await?;
+            for item in listing["entries"].as_array().unwrap().iter().rev() {
+                if item["kind"] != "file" && item["kind"] != "directory" {
+                    self.skipped += 1;
+                    continue;
+                }
+                let name = item["name"].as_str().unwrap();
+                stack.push((child(&from, name)?, child(&target, name)?));
+            }
+        }
+        Ok(true)
+    }
+
+    async fn unique(&self, path: &str) -> Result<String> {
+        let split = path
+            .rfind('.')
+            .filter(|&dot| dot > path.rfind('/').unwrap() + 1)
+            .unwrap_or(path.len());
+        let (base, extension) = path.split_at(split);
+        let mut index = 2;
+        loop {
+            self.check()?;
+            let candidate = format!("{base} ({index}){extension}");
+            if stat(self.destination.as_deref(), &candidate)
+                .await?
+                .is_null()
+            {
+                return Ok(candidate);
+            }
+            index += 1;
+        }
+    }
+
+    async fn conflict(&mut self, name: &str, replace: bool) -> Result<Choice> {
+        if let Some(choice) = self.choice
+            && (replace || choice != Choice::Replace)
+        {
+            return Ok(choice);
+        }
+        self.check()?;
+        let (sender, receiver) = oneshot::channel();
+        let started = Instant::now();
+        {
+            let mut queues = self.core.transfers().queues.lock();
+            let queue = queues.get_mut(self.connection).unwrap();
+            queue.active.as_mut().unwrap().answer = Some(sender);
+            let item = &mut queue.history[self.id];
+            item.bytes = self.bytes;
+            item.conflict = Some(json!({"name":name,"replace":replace}));
+            queue.update(self.core, self.connection, self.id);
+        }
+        let answer = tokio::select! {
+            _ = self.cancel.cancelled() => anyhow::bail!("Cancelled"),
+            answer = receiver => answer.context("Cancelled")?,
+        };
+        self.check()?;
+        ensure!(
+            answer.choice != Choice::Replace || replace,
+            "Destination already exists"
+        );
+        if answer.apply {
+            self.choice = Some(answer.choice);
+        }
+        let mut queues = self.core.transfers().queues.lock();
+        let queue = queues.get_mut(self.connection).unwrap();
+        let item = &mut queue.history[self.id];
+        item.started += started.elapsed().as_millis() as u64;
+        item.conflict = None;
+        queue.update(self.core, self.connection, self.id);
+        Ok(answer.choice)
+    }
+
+    async fn file(&mut self, path: &str, to: &str, entry: &Value, existing: &Value) -> Result<()> {
+        self.check()?;
+        let mut reader = Reader::open(self.source.as_deref(), path).await?;
+        let writer = Writer::open(self.destination.clone(), to, !existing.is_null()).await;
+        let mut writer = match writer {
+            Ok(writer) => writer,
+            Err(error) => {
+                reader.close().await?;
+                return Err(error);
+            }
+        };
+        let before = self.bytes;
+        let result = self.write(&mut reader, &mut writer).await;
+        let closed = reader.close().await;
+        let received = self.bytes - before;
+        let ready = result.and(closed).and_then(|_| {
+            ensure!(
+                received >= entry["size"].as_u64().unwrap_or_default(),
+                "Source size changed during transfer"
+            );
+            self.check()
+        });
+        if let Err(error) = ready {
+            writer.finish(false, None).await?;
+            return Err(error);
+        }
+        writer
+            .finish(true, mode(existing).or_else(|| mode(entry)))
+            .await?;
+        self.committed += received;
+        Ok(())
+    }
+
+    async fn write(&mut self, reader: &mut Reader, writer: &mut Writer) -> Result<()> {
+        let mut buffer = vec![0; 64 * 1024];
+        loop {
+            self.check()?;
+            let count = reader.read(&mut buffer).await?;
+            if count == 0 {
+                return Ok(());
+            }
+            self.check()?;
+            writer.write(&buffer[..count]).await?;
+            self.bytes += count as u64;
+            if self.progress.elapsed() >= Duration::from_millis(250) {
+                self.report();
+                self.progress = Instant::now();
+            }
+        }
+    }
+
+    fn report(&self) {
+        if self.publishing {
+            self.core
+                .emit(json!({"type":"publish-progress","id":self.id,"bytes":self.bytes}));
+        } else {
+            let mut queues = self.core.transfers().queues.lock();
+            queues.get_mut(self.connection).unwrap().history[self.id].bytes = self.bytes;
+            self.core.emit(json!({"type":"transfer-progress","connectionId":self.connection,"id":self.id,"bytes":self.bytes}));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

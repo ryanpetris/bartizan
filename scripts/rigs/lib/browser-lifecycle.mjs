@@ -52,14 +52,23 @@ export async function testDisconnectCleanup(app, id, url) {
   console.log('Disconnect keeps browser pages and their state while their requests fail.');
 }
 
-export async function testTransportDiagnostics(app, serverPid) {
-  const { page, state, api, waitState } = app;
+async function connectPeer({ api, state }, serverPid) {
   const children = async pid => (await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8').catch(() => '')).trim().split(/\s+/).filter(Boolean);
   const before = new Set(await children(serverPid));
   const id = await api('connect', { profileId: 'other' });
   await expect.poll(async () => (await state()).connections.find(c => c.id === id)?.status).toBe('connected');
   const peers = (await children(serverPid)).filter(pid => !before.has(pid));
   assert.equal(peers.length, 1);
+  const stopPeer = async pid => {
+    for (const child of await children(pid)) await stopPeer(child);
+    try { process.kill(Number(pid), 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+  };
+  return { id, disconnect: () => stopPeer(peers[0]) };
+}
+
+export async function testTransportDiagnostics(app, serverPid) {
+  const { page, state, api, waitState } = app;
+  const { id, disconnect } = await connectPeer(app, serverPid);
   const { id: terminal, attempt } = (await state()).terminals.find(t => t.connectionId === id);
   await page.evaluate(({ terminal, id }) => {
     window.rigDiagnostics = []; window.rigTerminal = '';
@@ -84,11 +93,7 @@ export async function testTransportDiagnostics(app, serverPid) {
   await page.waitForTimeout(500);
   assert.deepEqual(await page.evaluate(() => window.rigDiagnostics), []);
   assert.doesNotMatch(await page.evaluate(() => window.rigTerminal), /open failed/);
-  const stopPeer = async pid => {
-    for (const child of await children(pid)) await stopPeer(child);
-    try { process.kill(Number(pid), 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
-  };
-  await stopPeer(peers[0]);
+  await disconnect();
   const dropped = await waitState(s => s.connections.some(c => c.id === id && c.status === 'closed' && c.failure), 'failed SSH backend');
   const summary = dropped.connections.find(c => c.id === id).failure;
   assert.equal(dropped.terminals.find(t => t.id === terminal).failure, undefined);
@@ -115,40 +120,22 @@ export async function testTransportDiagnostics(app, serverPid) {
 
 export async function testAuthenticationTransportLoss(app) {
   const { application, state, api } = app;
-  const main = await application.evaluate(() => process.pid);
-  const children = async () => (await readFile(`/proc/${main}/task/${main}/children`, 'utf8')).trim().split(/\s+/);
-  const before = new Set(await children());
   const id = await api('connect', { profileId: 'ask' });
   await expect.poll(async () => (await state()).challenges.some(c => c.connectionId === id)).toBe(true);
-  let backend;
-  for (const pid of (await children()).filter(pid => !before.has(pid))) {
-    const args = (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).split('\0');
-    if (args[0].endsWith('/bartizan-core')) backend = Number(pid);
-  }
-  assert.ok(backend);
-  process.kill(backend, 'SIGKILL');
+  await application.evaluate(() => {
+    const backend = process._getActiveHandles().find(handle => handle.spawnfile?.endsWith('/bartizan-core'));
+    backend.kill('SIGKILL');
+  });
   await expect.poll(async () => {
     const current = await state();
     return current.connections.find(c => c.id === id)?.status === 'closed' && !current.challenges.some(c => c.connectionId === id);
   }, { timeout: 2000 }).toBe(true);
-  await api('removeConnection', id);
   console.log('A backend lost during authentication closes immediately and dismisses its challenge.');
 }
 
-export async function testBrowserStartupDisconnect(app, url) {
+export async function testBrowserStartupDisconnect(app, url, serverPid) {
   const { application, api, waitState } = app;
-  const main = await application.evaluate(() => process.pid);
-  const children = async () => (await readFile(`/proc/${main}/task/${main}/children`, 'utf8')).trim().split(/\s+/);
-  const before = new Set(await children());
-  const id = await api('connect', { profileId: 'other' });
-  await waitState(s => s.connections.find(c => c.id === id)?.status === 'connected');
-  let backend;
-  for (const pid of await children()) {
-    if (before.has(pid)) continue;
-    const args = (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).split('\0');
-    if (args[0].endsWith('/bartizan-core')) backend = Number(pid);
-  }
-  assert.ok(backend);
+  const { id, disconnect } = await connectPeer(app, serverPid);
   await application.evaluate(({ session }) => {
     const original = session.fromPartition;
     session.fromPartition = (...args) => {
@@ -167,7 +154,7 @@ export async function testBrowserStartupDisconnect(app, url) {
   });
   const opening = api('newBrowser', id);
   await expect.poll(() => application.evaluate(() => Boolean(globalThis.rigReleaseProxy))).toBe(true);
-  process.kill(backend, 'SIGKILL');
+  await disconnect();
   await waitState(s => s.connections.find(c => c.id === id)?.status === 'closed');
   await application.evaluate(() => { globalThis.rigReleaseProxy(); delete globalThis.rigReleaseProxy; });
   const workspace = await opening;

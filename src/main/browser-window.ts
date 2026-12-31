@@ -1,7 +1,5 @@
 import { webContents } from 'electron';
 import type { Bounds, PageShortcut, Question } from '../shared';
-import type { ConnectionController } from './connection';
-import type { Browsers } from './browser';
 import type { BrowserSession } from './browser-session';
 import type { BrowserTabController } from './browser-tab';
 
@@ -24,11 +22,6 @@ export class BrowserWindowController {
     const owner = this.entries.get(id);
     if (!owner) throw new Error('Browser is closed');
     return owner;
-  }
-  open(connection: ConnectionController, ...args: Parameters<Browsers['open']>) {
-    if (!connection.browsers) throw new Error('Embedded browsers are unavailable');
-    connection.enableIntegration();
-    return connection.browsers.open(...args);
   }
   action(id: string, ...args: Parameters<BrowserSession['action']>) { return this.owner(id).action(...args); }
   /** Lets a tab's page ask before the user closes it; settles to whether the tab may close. */

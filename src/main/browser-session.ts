@@ -4,8 +4,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
-import { Files } from '../backend/files';
-import { copy, type FileSystem } from '../file-system';
 import { Relay } from '../core/relay';
 import { browserSessionName, pagePermitted, type Workspace, type BrowserChallenge, type Download, type SaveDestination, type PageShortcut } from '../shared';
 import { Certificates } from './certificates';
@@ -25,7 +23,7 @@ const browserCredentials = z.strictObject({ username: credentialField, password:
 
 type Transfer = {
   info: Download; path: string; item?: DownloadItem; tab?: string;
-  controller: AbortController;
+  cancelled?: boolean;
 };
 
 export class BrowserSession {
@@ -57,11 +55,11 @@ export class BrowserSession {
   get added() { return this.owner.added; }
   get pageMenu() { return this.owner.pageMenu; }
   get openPopup() { return this.owner.openPopup; }
-  readonly changed = () => { this.application?.browserChanged(); this.owner.connection.changed(); };
+  readonly changed = () => { this.application?.browserChanged(); this.owner.changed(); };
   constructor(readonly owner: Browsers, readonly info: Workspace) {
     this.session = session.fromPartition(`browser-${info.id}`, { cache: false });
     this.certificates = new Certificates(this.changed, this.muted, (id, pending) => { if (pending) owner.host.certificates.set(id, this); else owner.host.certificates.delete(id); });
-    this.port = owner.connection.port;
+    this.port = owner.port;
   }
   readonly logins = new Map<string, PendingLogin>();
   /** Tabs where the user cancelled a sign-in, certificate warning or save dialog; they show no new prompts until the user acts in them. */
@@ -89,7 +87,7 @@ export class BrowserSession {
   async start() {
     const relay = this.relay;
     const port = await relay.start();
-    relay.route(this.owner.connection.port);
+    relay.route(this.owner.port);
     const ses = this.session;
     try {
       await ses.setProxy({ mode: 'fixed_servers', proxyRules: `socks5://127.0.0.1:${port}`, proxyBypassRules: '<-loopback>' });
@@ -125,7 +123,7 @@ export class BrowserSession {
         item.once('done', (_event, state) => {
           update();
           transfer.item = undefined;
-          if (state === 'completed' && !transfer.controller.signal.aborted) {
+          if (state === 'completed' && !transfer.cancelled) {
             if (info.destination) void this.publish(transfer);
           } else this.finish(transfer, interrupted || state === 'interrupted' ? 'failed' : 'cancelled');
         });
@@ -145,7 +143,7 @@ export class BrowserSession {
     } catch (error) { relay.close(); throw error; }
   }
   sync() {
-    const port = this.owner.connection.info.status === 'connected' ? this.owner.connection.port : undefined;
+    const port = this.owner.info.status === 'connected' ? this.owner.port : undefined;
     if (this.port === port) return;
     this.port = port;
     if (port === undefined) {
@@ -171,9 +169,9 @@ export class BrowserSession {
       id: randomUUID(), workspaceId: this.info.id, source: browserSessionName(this.info),
       name, total, received: 0, state: 'progressing', started: Date.now(),
     };
-    const transfer: Transfer = { info, item, path, tab, controller: new AbortController() };
+    const transfer: Transfer = { info, item, path, tab };
     this.transfers.set(info.id, transfer);
-    (this.owner.connection.info.downloads ??= []).unshift(info);
+    (this.owner.downloads ??= []).unshift(info);
     this.changed();
     return transfer;
   }
@@ -184,33 +182,28 @@ export class BrowserSession {
     info.state = state;
     this.changed();
   }
+  published(id: string, bytes: number) {
+    const transfer = this.transfers.get(id);
+    if (!transfer) return false;
+    transfer.info.received = bytes;
+    this.progress();
+    return true;
+  }
   private async publish(transfer: Transfer) {
-    const { info, path, controller } = transfer;
-    const { remote, path: to, replace } = info.destination!;
+    const { info, path } = transfer;
+    info.publishing = true;
+    info.started = Date.now();
+    info.total = info.received || info.total;
+    info.received = 0;
+    this.changed();
     try {
-      const files = new Files();
-      const endpoint = (remote: boolean): FileSystem => {
-        const target = remote ? this.owner.connection.remoteFiles : files;
-        if (!target) throw new Error('SSH connection closed');
-        return { connectionId: remote ? this.info.connectionId : null, label: '', run: request => target.run(info.id, request) };
-      };
-      info.publishing = true;
-      info.started = Date.now();
-      info.total = info.received || info.total;
-      info.received = 0;
-      this.changed();
-      await copy({
-        source: endpoint(false), destination: endpoint(remote), signal: controller.signal,
-        async conflict(_, allowed) {
-          if (!replace || !allowed) throw new Error('Destination already exists');
-          return 'replace';
-        },
-        progress: bytes => { info.received += bytes; this.progress(); },
-      }, path, to);
+      await this.owner.request('transfer-publish', info.id, path, info.destination);
       this.finish(transfer, 'completed');
     } catch (error) {
-      if (!controller.signal.aborted) info.error = (error as Error).message;
-      this.finish(transfer, controller.signal.aborted ? 'cancelled' : 'failed');
+      const message = (error as Error).message;
+      const cancelled = transfer.cancelled || message === 'Cancelled';
+      if (!cancelled) info.error = message;
+      this.finish(transfer, cancelled ? 'cancelled' : 'failed');
     }
   }
   async save(name: string, data: Buffer) {
@@ -223,12 +216,13 @@ export class BrowserSession {
   download(action: 'cancel' | 'save', downloadId: string, destination?: SaveDestination) {
     const transfer = this.transfers.get(downloadId);
     if (!transfer) return;
-    const { info, item, tab, controller } = transfer;
+    const { info, item, tab } = transfer;
     if (action === 'cancel') {
       if (tab && !info.destination) this.muted.add(tab);
-      controller.abort();
+      transfer.cancelled = true;
       if (item) item.cancel();
-      else if (!info.destination) this.finish(transfer, 'cancelled');
+      else if (info.publishing) void this.owner.request('transfer-cancel', info.id).catch(console.error);
+      else this.finish(transfer, 'cancelled');
     } else if (!info.destination && destination) {
       info.started = Date.now();
       info.name = basename(destination.path);

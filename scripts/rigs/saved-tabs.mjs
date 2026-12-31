@@ -121,6 +121,8 @@ await withDirectory('saved-tabs', async (directory, cleanup) => {
   await api('profileSave', { token: draft.token, values: { port: sshd.port === 2222 ? 2223 : 2222 }, reset: [], connect: false });
   await connect('prod logs');
   await expect(current).toContainText('Logs');
+  await add('Grafana');
+  assert.equal((await state()).workspaces.length, 2);
   await assert.rejects(api('connect', { profileId: 'fixture', tab: 'docs' }), /destination changed/);
   await api('disconnect', id);
   await assert.rejects(api('reconnect', id), /destination changed/);

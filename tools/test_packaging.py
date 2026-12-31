@@ -37,15 +37,16 @@ class PackagingTests(unittest.TestCase):
     def archive(self, path, extra=None, version=b"1.2.3\n", executable=LINUX_X86_64, omit=None):
         prefix = "bartizan-1.2.3-linux-x64/"
         with tarfile.open(path, "w:gz") as archive:
-            files = {"VERSION": version, "bartizan": executable,
-                     **{name: b"payload" for name in ("resources/app.asar", "chrome-sandbox", "LICENSE",
+            files = {"VERSION": version, "bartizan": executable, "resources/bartizan-core": LINUX_X86_64,
+                     **{name: b"payload" for name in ("resources/app.asar", "resources/app.asar.unpacked/out/renderer/index.html",
+                                                    "chrome-sandbox", "LICENSE",
                                                     "bartizan.desktop", "bartizan.png", "AppRun")}}
             for name, data in files.items():
                 if name == omit:
                     continue
                 member = tarfile.TarInfo(prefix + name)
                 member.size = len(data)
-                member.mode = 0o755 if name == "bartizan" else 0o644
+                member.mode = 0o755 if name in ("bartizan", "resources/bartizan-core") else 0o644
                 member.mtime = 12345
                 archive.addfile(member, io.BytesIO(data))
             if extra:
@@ -68,7 +69,8 @@ class PackagingTests(unittest.TestCase):
                 self.archive(path, extra=member)
                 with self.subTest(name=name), self.assertRaises(ValueError):
                     check(path, "1.2.3")
-            for args in ({"version": b"2.0.0"}, {"omit": "resources/app.asar"}):
+            for args in ({"version": b"2.0.0"}, {"omit": "resources/app.asar"}, {"omit": "resources/bartizan-core"},
+                         {"omit": "resources/app.asar.unpacked/out/renderer/index.html"}):
                 self.archive(path, **args)
                 with self.subTest(args=args), self.assertRaises(ValueError):
                     check(path, "1.2.3")

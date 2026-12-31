@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { applications, applicationShowsPage, formatBytes, type Workspace } from '../shared';
 import { api, run, store, select, activeTab, applicationIcon } from './store';
 import { Button, Icon } from './ui';
@@ -15,6 +15,7 @@ function notice(text: string, workspace: Workspace) {
 }
 const verbs = { checking: 'Checking for updates', downloading: 'Downloading', extracting: 'Unpacking', starting: 'Starting', loading: 'Opening' };
 export function ApplicationStatus({ workspace }: { workspace: Workspace }) {
+  const status = useRef<HTMLElement>(null);
   const [pending, setPending] = useState<string>();
   const application = workspace.application!;
   const tab = activeTab(workspace);
@@ -24,6 +25,7 @@ export function ApplicationStatus({ workspace }: { workspace: Workspace }) {
   const connected = connection?.status === 'connected';
   const answer = (accepted: boolean) => {
     if (event.type !== 'applications.consent') return;
+    status.current?.focus({ preventScroll: true });
     setPending(event.consentId);
     void run('application', api.respondApplication(workspace.id, event.consentId, accepted).catch(error => { setPending(undefined); throw error; }), workspace.connectionId);
   };
@@ -35,7 +37,7 @@ export function ApplicationStatus({ workspace }: { workspace: Workspace }) {
   const label = progress ? `${verbs[progress.phase]}${progress.phase === 'checking' || !progress.component ? '' : ` ${progress.component}`}` : `Opening ${workspace.name}`;
   const measure = transfer && (transfer.totalBytes ? `${formatBytes(transfer.receivedBytes)} of ${formatBytes(transfer.totalBytes)}` : formatBytes(transfer.receivedBytes));
   const facts = [connection?.label, progress?.release, progress?.usingCachedRelease && 'cached'].filter(Boolean);
-  return <section className="application-status" tabIndex={-1} data-state={state} aria-labelledby="application-title">
+  return <section ref={status} className="application-status" tabIndex={-1} data-state={state} aria-labelledby="application-title">
     <div className="application-card">
       <header className="dialog-header">
         <span className="dialog-icon session-badge"><Icon name={applicationIcon(application.application)} /></span>

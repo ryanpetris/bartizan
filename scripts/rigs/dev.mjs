@@ -12,9 +12,8 @@ await withDirectory('dev', async (directory, cleanup) => {
   await mkdir(checkout);
   for (const name of ['package.json', 'electron.vite.config.mjs', 'tsconfig.json', 'src', 'assets'])
     await cp(name, join(checkout, name), { recursive: true });
-  await mkdir(join(checkout, 'scripts'));
-  await cp('scripts/python-archive.mjs', join(checkout, 'scripts/python-archive.mjs'));
-  await symlink(resolve('backend'), join(checkout, 'backend'), 'dir');
+  await cp('backend', join(checkout, 'backend'), { recursive: true, filter: path => path !== join('backend', 'target') });
+  await symlink(resolve('backend/target'), join(checkout, 'backend/target'), 'dir');
   await symlink(resolve('node_modules'), join(checkout, 'node_modules'), 'dir');
   const sshd = await startSshd(directory);
   cleanup(sshd.stop);

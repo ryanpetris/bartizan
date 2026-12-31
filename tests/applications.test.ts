@@ -1,16 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { helperMessageReader } from '../src/main/remote-helper';
 import { namedByAddress } from '../src/shared';
-
-test('application helper messages validate consent, endpoints, and progress', () => {
-  const parseHelperMessage = helperMessageReader();
-  assert.equal(parseHelperMessage(JSON.stringify({ type: 'applications.consent', launchId: 'launch-1', consentId: 'notice-1', content: { text: 'Remote notice\nhttps://example.com/terms' } }))?.type, 'applications.consent');
-  const ready = (url: string) => JSON.stringify({ type: 'applications.ready', launchId: 'launch-1', view: { kind: 'browser', url } });
-  assert.equal(parseHelperMessage(ready('http://127.0.0.1:12345/?tkn=secret'))?.type, 'applications.ready');
-  for (const url of ['file:///etc/passwd', 'http://example.com/', 'http://user:password@localhost/', 'javascript:alert(1)']) assert.throws(() => parseHelperMessage(ready(url)));
-  assert.throws(() => parseHelperMessage(JSON.stringify({ type: 'applications.progress', launchId: 'launch-1', phase: 'downloading', transfer: { receivedBytes: -1 } })));
-});
 
 test('a page named after its address is refused so a launch address never names a tab', () => {
   // Chromium names a page with no title of its own after its address, dropping the scheme and a bare host's trailing slash.

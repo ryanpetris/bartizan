@@ -1,41 +1,25 @@
-import { writeProfiles } from './config-fixture';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { loadCatalog, resolveSpec, specSchema } from '../src/core/config';
-import { defaultSettings, parseDestination } from '../src/shared';
-import { sshHost } from '../src/core/ssh';
+import { parseDestination } from '../src/shared';
+import { startCore } from './config-fixture';
 
-test('destinations share hostname and IP validation with profiles', async () => {
+test('destinations share hostname and IP validation with profiles', async t => {
+  const { core } = await startCore(t);
+  const { token } = await core.request('profile-draft');
   for (const host of ['localhost', 'dev_box', 'dev.example.internal', 'host.example.', '192.0.2.1', '::1', '2001:db8::1', '::ffff:192.0.2.1', 'fe80::1%eth0', 'fe80::1%1']) {
     assert.deepEqual(parseDestination(host), { host });
     assert.deepEqual(parseDestination(` user@${host} `), { host, user: 'user' });
-    assert.equal(specSchema.parse({ host }).host, host);
+    await core.request('validate-profile', [{ token, values: { host }, reset: [] }]);
   }
   for (const input of ['', ' ', '@host', 'user@', '-host', '-user@host', 'a b', 'ssh://host', 'host/path', 'host?x', 'host#x', 'bad..host', 'bad.-host', 'host-.local', '[localhost]', '[192.0.2.1]', '[::1', '::1]', '[[::1]]', '999.1.1.1', '127.00.0.1', '1.2.3', '1:2:3', 'fe80::1%', 'fe80::1%bad%scope', 'fe80::1%bad/scope', '\nlocalhost', 'localhost\u0085', 'a'.repeat(64) + '.local']) {
     assert.equal(parseDestination(input), undefined, input);
   }
   assert.deepEqual(parseDestination('user@[fe80::1%eth0]'), { host: 'fe80::1%eth0', user: 'user' });
-  const directory = mkdtempSync(join(tmpdir(), 'bartizan-destinations-'));
-  try {
-    writeProfiles(directory, { example: 'host: "[::1]"' });
-    assert.equal(resolveSpec(await loadCatalog(directory), 'example', {}).host, '::1');
-    const catalog = { defaults: {}, profiles: [], root: '', settings: defaultSettings };
-    assert.equal(resolveSpec({ ...catalog, defaults: { port: 2200 } }, undefined, parseDestination('::1')!).port, 2200);
-    assert.equal(resolveSpec({ ...catalog, defaults: { port: 2200 } }, undefined, parseDestination('[::1]:222')!).port, 222);
-    assert.equal(resolveSpec(catalog, undefined, specSchema.parse({ host: '[::1]' })).user, undefined);
-  } finally { rmSync(directory, { recursive: true, force: true }); }
 });
-
 
 test('international destinations and usernames remain separate', () => {
   const destination = { host: 'bücher.invalid', user: 'team member@realm', port: 222 };
   assert.deepEqual(parseDestination('team member@realm@bücher.invalid:222'), destination);
-  const spec = specSchema.parse(destination);
-  assert.deepEqual(spec, destination);
-  assert.equal(sshHost(spec.host!), 'xn--bcher-kva.invalid');
 });
 
 test('destination ports require brackets for IPv6 and integers from 1 to 65535', () => {

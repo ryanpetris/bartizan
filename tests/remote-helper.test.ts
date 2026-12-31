@@ -1,17 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { setTimeout } from 'node:timers/promises';
 import { mkdtempSync, writeFileSync, rmSync, readdirSync, readFileSync, statSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { connectionFixture } from './connection-fixture';
-import { RemoteHelper, helperLoader } from '../src/main/remote-helper';
-import type { ProcessReport } from '../src/shared';
-import type { HelperMessage } from '../src/helper-messages';
-import program from '../src/main/remote-helper.pyz';
+
+const helperLoader = readFileSync('src/main/remote-helper/loader.py', 'utf8');
+const program = execFileSync('python3', ['backend/archive.py']);
 
 function archiveFixture(main: string, modules: Record<string, string> = {}): Buffer {
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-zipapp-test-'));
@@ -52,7 +50,7 @@ print(json.dumps([value, json.loads(sys.stdin.readline())]))
 
 test('helper starts from a split archive and accepts commands before stdin closes', { timeout: 10000 }, async t => {
   const directory = temporaryRoot(t);
-  const source = Buffer.from(program, 'base64');
+  const source = program;
   const child = spawn('python3', ['-u', '-c', helperLoader, String(source.length)], { env: { ...process.env, TMPDIR: directory } });
   t.after(() => child.kill());
   let diagnostic = '';
@@ -99,7 +97,7 @@ for (const signal of ['SIGTERM', 'SIGHUP', 'SIGINT'] as const) {
   for (const phase of ['receiving', 'running'] as const) {
     test(`loader deletes its archive on ${signal} while ${phase}`, { timeout: 10000 }, async t => {
       const directory = temporaryRoot(t);
-      const source = Buffer.from(program, 'base64');
+      const source = program;
       const child = spawn('python3', ['-u', '-c', helperLoader, String(source.length)], { env: { ...process.env, TMPDIR: directory } });
       t.after(() => child.kill('SIGKILL'));
       const closed = once(child, 'close');
@@ -161,7 +159,7 @@ test('EOF cleanup finishes despite a later termination signal', { timeout: 15000
   writeFileSync(join(cache, 'bin/code-server'), fixture, { mode: 0o700 });
   writeFileSync(join(cache, 'release.json'), JSON.stringify({ name: '1.0.0', version: 'a'.repeat(40) }));
   writeFileSync(join(cache, 'complete'), '');
-  const source = Buffer.from(program, 'base64');
+  const source = program;
   const child = spawn('python3', ['-u', '-c', helperLoader, String(source.length)], { env: {
     ...process.env, TMPDIR: temporary, XDG_CACHE_HOME: join(directory, 'cache'), XDG_DATA_HOME: join(directory, 'data'),
     https_proxy: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1', no_proxy: '', NO_PROXY: '',
@@ -196,99 +194,4 @@ test('EOF cleanup finishes despite a later termination signal', { timeout: 15000
   assert.throws(() => process.kill(applicationPid!, 0), { code: 'ESRCH' });
   applicationPid = undefined;
   assert.deepEqual(readdirSync(temporary), []);
-});
-
-test('helper demand controls recovery while live helpers remain available', { timeout: 15000 }, async t => {
-  const directory = mkdtempSync(join(tmpdir(), 'bartizan-helper-transport-'));
-  const temp = process.env.TMPDIR;
-  process.env.TMPDIR = directory;
-  const reports: ProcessReport[] = [];
-  const messages: HelperMessage[] = [], initialized: boolean[] = [];
-  const { connection } = connectionFixture();
-  connection.info.remoteSessions = { sessions: [], loading: true, errors: [] };
-  let enabled = true, releaseOnFailure = false;
-  const helper = new RemoteHelper({ open({ command }: { command: string }) {
-    const child = spawn('/bin/sh', ['-c', command], { env: { ...process.env, SHELL: '/bin/sh' } });
-    return Object.assign(child, { close: () => child.kill() });
-  } } as unknown as import('../src/main/ssh-connection').SshConnection, message => {
-    connection.receiveHelperMessage(message);
-    messages.push(message);
-    if (message.type === 'helper.error' && releaseOnFailure) helper.setNeeded(false);
-  }, () => {
-    initialized.push(enabled);
-    return [{ type: 'sessions.configure', enabled }];
-  }, report => reports.push(report));
-  t.after(() => { helper.stop(); if (temp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = temp; rmSync(directory, { recursive: true, force: true }); });
-  const waitFor = async (predicate: () => boolean) => {
-    const deadline = Date.now() + 5000;
-    while (!predicate()) { assert.ok(Date.now() < deadline, JSON.stringify(messages)); await setTimeout(10); }
-  };
-  assert.equal(reports.at(-1)!.status, 'starting');
-  enabled = false; helper.reconfigure();
-  await helper.send({ type: 'applications.launch', launchId: 'test', application: 'unknown' });
-  await waitFor(() => messages.some(message => message.type === 'applications.ended'));
-  assert.equal(reports.at(-1)!.status, 'running');
-  assert.ok('pid' in reports.at(-1)!);
-  assert.deepEqual(initialized, [false]);
-  const child = (helper as unknown as { child: ReturnType<typeof spawn> }).child;
-  await waitFor(() => messages.some(message => message.type === 'sessions.snapshot'));
-  // An SSH read can contain the end of one full-size record and the start of another.
-  const completed = { type: 'sessions.snapshot', sources: [], sessions: [], errors: [] };
-  const line = JSON.stringify(completed).padEnd(1024 * 1024);
-  const before = messages.length;
-  child.stdout!.emit('data', line.slice(0, -32));
-  child.stdout!.emit('data', line.slice(-32) + '\n' + JSON.stringify(completed) + '\n');
-  assert.deepEqual(messages.slice(before), [completed, completed]);
-  child.stdout!.emit('data', JSON.stringify({ ...completed, more: true, sources: ['interrupted'] }) + '\n');
-  assert.equal(messages.length, before + 2);
-  child.kill('SIGKILL');
-  await waitFor(() => messages.some(message => message.type === 'helper.error'));
-  assert.equal(reports.at(-1)!.status, 'retrying');
-  assert.ok(!('pid' in reports.at(-1)!));
-  enabled = true; helper.reconfigure();
-  enabled = false; helper.reconfigure();
-  await waitFor(() => initialized.length === 2);
-  await helper.send({ type: 'sessions.refresh' });
-  assert.equal(reports.at(-1)!.status, 'running');
-  assert.ok('pid' in reports.at(-1)!);
-  assert.deepEqual(initialized, [false, false]);
-  assert.equal(reports.filter(record => record.status === 'starting').length, 1, 'Retries retain their failure status until ready');
-  const disconnected = messages.findIndex(message => message.type === 'helper.error');
-  await waitFor(() => messages.slice(disconnected + 1).some(message => message.type === 'sessions.snapshot'));
-  assert.deepEqual(messages.slice(disconnected + 1).find(message => message.type === 'sessions.snapshot'), completed);
-  assert.equal(messages.filter(message => message.type === 'applications.ended').length, 1);
-  helper.setNeeded(false);
-  const idle = (helper as unknown as { child: ReturnType<typeof spawn> }).child;
-  await helper.send({ type: 'sessions.refresh' });
-  assert.equal(reports.at(-1)!.status, 'running');
-  idle.stdout!.emit('data', line + ' \n');
-  await waitFor(() => reports.at(-1)!.status === 'stopped');
-  assert.deepEqual(messages.at(-1), { type: 'helper.error', message: 'Remote helper message is too large' });
-  await setTimeout(1200);
-  assert.equal(initialized.length, 2, 'Idle crashes wait for demand');
-  helper.setNeeded(true);
-  await waitFor(() => initialized.length === 3);
-  const demanded = (helper as unknown as { child: ReturnType<typeof spawn> }).child;
-  demanded.kill('SIGKILL');
-  await waitFor(() => reports.at(-1)!.status === 'retrying');
-  helper.setNeeded(false);
-  await setTimeout(1200);
-  assert.equal(initialized.length, 3, 'Releasing demand cancels backoff');
-  assert.equal(reports.at(-1)!.status, 'stopped');
-  helper.setNeeded(true);
-  await waitFor(() => initialized.length === 4);
-  releaseOnFailure = true;
-  (helper as unknown as { child: ReturnType<typeof spawn> }).child.kill('SIGKILL');
-  await waitFor(() => reports.at(-1)!.status === 'stopped');
-  await setTimeout(1200);
-  assert.equal(initialized.length, 4, 'Failure consumers release demand before retry is decided');
-  helper.setNeeded(true);
-  await waitFor(() => initialized.length === 5);
-  const current = (helper as unknown as { child: ReturnType<typeof spawn> }).child;
-  const closed = once(current, 'close');
-  helper.stop();
-  assert.equal(reports.at(-1)!.status, 'stopping');
-  await closed;
-  assert.equal(reports.at(-1)!.status, 'stopped');
-  assert.equal(new Set(reports.map(report => report.id)).size, 1);
 });

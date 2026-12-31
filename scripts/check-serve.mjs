@@ -24,7 +24,7 @@ try {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   await checkWebAssets(url);
-  for (const path of ['/server.cjs', '/main.cjs', '/preload/preload.cjs', '/assets/../../main/main.cjs', '/package.json']) {
+  for (const path of ['/server.cjs', '/main.cjs', '/preload/preload.cjs', '/assets/../../main/main.cjs', '/package.json', '/bartizan-core', '/app.asar']) {
     assert.equal((await fetch(url + path)).status, 404, path);
   }
   console.log('Packaged serve command and renderer assets passed.');

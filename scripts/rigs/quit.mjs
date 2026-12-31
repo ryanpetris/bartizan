@@ -18,10 +18,10 @@ await withDirectory('quit', async (directory, cleanup) => {
     await app.waitState(s => s.connections.filter(c => c.status === 'connected').length === profiles.length, 'connections');
     for (const { id } of (await app.state()).connections) await app.api('newBrowser', id);
     const children = processes().filter(([, parent, name]) => Number(parent) === app.application.process().pid && name === 'bartizan-core').map(([pid]) => pid);
-    assert.equal(children.length, profiles.length);
+    assert.equal(children.length, 1);
     const closed = async () => {
       await waitFor(() => exited, 'the application to exit');
-      await waitFor(() => !processes().some(([pid]) => children.includes(pid)), 'the SSH clients to exit');
+      await waitFor(() => !processes().some(([pid]) => children.includes(pid)), 'the shared core to exit');
     };
     return { ...app, closed };
   };
@@ -69,7 +69,7 @@ await withDirectory('quit', async (directory, cleanup) => {
   await dialog.getByRole('button', { name: 'Quit', exact: true }).click();
   await app.closed();
   assert.deepEqual(app.errors, []);
-  console.log('Quit closes the application and stops its SSH clients.');
+  console.log('Quit closes the application and stops its shared core.');
 
   // Quitting the application does not ask, nor does closing the window once no connection is live.
   const quitting = await start('first');

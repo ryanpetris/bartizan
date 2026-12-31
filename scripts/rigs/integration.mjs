@@ -173,7 +173,6 @@ await withDirectory('integration', async (directory, cleanup) => {
     await api('disconnect', delayed);
   }
   console.log('Closing and resizing terminals during authentication passed.');
-  await testAuthenticationTransportLoss(app);
   await page.evaluate(() => {
     window.rigSshHistory = [];
     window.rigSshHistoryOff = window.bartizan.onEvent(event => {
@@ -202,7 +201,7 @@ await withDirectory('integration', async (directory, cleanup) => {
   await waitState(s => !s.connections.some(c => c.id === rejected));
   console.log('Authentication failure output remains visible until its terminal closes.');
   await testTransportDiagnostics(app, sshd.pid);
-  await testBrowserStartupDisconnect(app, url('startup-disconnect'));
+  await testBrowserStartupDisconnect(app, url('startup-disconnect'), sshd.pid);
 
   /** Opens a new browser session showing a page. */
   const browse = async (connection, address) => {
@@ -301,4 +300,5 @@ await withDirectory('integration', async (directory, cleanup) => {
   assert.equal(await app.application.evaluate(({ webContents }) => webContents.getAllWebContents().find(w => w.getURL().includes('tab=restart')).executeJavaScript('localStorage.getItem("account")')), null);
   assert.deepEqual(app.errors, []);
   console.log('A restarted application starts without connections, and its browser sessions start empty.');
+  await testAuthenticationTransportLoss(app);
 });

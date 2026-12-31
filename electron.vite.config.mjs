@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { archiveSources, pythonArchive } from './scripts/python-archive.mjs';
+import { execFileSync } from 'node:child_process';
+import { globSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 
@@ -17,17 +17,12 @@ export default defineConfig(({ mode }) => ({
       rolldownOptions: { output: { entryFileNames: '[name].cjs', chunkFileNames: '[name]-[hash].cjs' } },
     },
     plugins: [{
-      name: 'bartizan-program-text',
-      enforce: 'pre',
-      resolveId(id, importer) {
-        if (id.endsWith('.pyz')) return resolve(dirname(importer), id);
-      },
-      load(id) {
-        if (id.endsWith('.pyz')) {
-          const directory = id.slice(0, -4);
-          for (const file of archiveSources(directory)) this.addWatchFile(file);
-          return `export default ${JSON.stringify(pythonArchive(directory).toString('base64'))};`;
-        }
+      name: 'bartizan-core',
+      buildStart() {
+        if (!this.meta.watchMode) return;
+        for (const file of globSync(['backend/src/**/*.rs', 'backend/build.rs', 'backend/archive.py', 'backend/Cargo.{toml,lock}', 'src/main/remote-helper/**/*.py']))
+          this.addWatchFile(resolve(file));
+        execFileSync('npm', ['run', 'core'], { stdio: 'inherit' });
       },
     }],
   },

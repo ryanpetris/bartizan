@@ -4,15 +4,14 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { require } from 'tsx/cjs/api';
 
 const { app, BrowserWindow } = electron;
 
 if (typeof electron === 'string') {
-  const { build } = await import('esbuild');
   const { withDirectory } = await import('./lib/harness.mjs');
   await withDirectory('downloads', async directory => {
-    await build({ entryPoints: ['browser', 'browser-window'].map(name => fileURLToPath(new URL(`../../src/main/${name}.ts`, import.meta.url))), outdir: directory, outExtension: { '.js': '.mjs' }, bundle: true, platform: 'node', format: 'esm', external: ['electron'], logLevel: 'error' });
     const home = name => { mkdirSync(join(directory, name)); return join(directory, name); };
     const child = spawn(electron, [fileURLToPath(import.meta.url)], {
       env: { ...process.env, BARTIZAN_DOWNLOADS_RIG: directory, XDG_CONFIG_HOME: home('config'), XDG_CACHE_HOME: home('cache'), XDG_DATA_HOME: home('data'), LC_ALL: 'C' },
@@ -30,13 +29,13 @@ if (typeof electron === 'string') {
   app.setPath('userData', join(directory, 'state'));
   app.setPath('downloads', join(directory, 'downloads'));
   app.enableSandbox();
-  app.whenReady()
-    .then(() => import(pathToFileURL(join(directory, 'browser.mjs')).href))
-    .then(async ({ Browsers }) => run(Browsers, (await import(pathToFileURL(join(directory, 'browser-window.mjs')).href)).BrowserWindowController))
-    .then(() => app.exit(0), error => { console.error(error); app.exit(1); });
+  app.whenReady().then(run).then(() => app.exit(0), error => { console.error(error); app.exit(1); });
 }
 
-async function run(Browsers, BrowserWindowController) {
+async function run() {
+  const { Browsers } = require('../../src/main/browser.ts', import.meta.url);
+  const { BrowserWindowController } = require('../../src/main/browser-window.ts', import.meta.url);
+  const { Core } = require('../../src/main/core.ts', import.meta.url);
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const until = async (predicate, message) => {
     for (const deadline = Date.now() + 20000; !predicate(); await sleep(50)) if (Date.now() > deadline) throw new Error(`Timed out waiting for ${message}`);
@@ -44,7 +43,7 @@ async function run(Browsers, BrowserWindowController) {
   const pending = () => [...browsers.entries.values()].find(entry => entry.hasDownloadDialog());
   const answer = async save => {
     const entry = pending();
-    const info = connection.info.downloads.find(item => item.workspaceId === entry.info.id && item.state === 'progressing' && !item.destination);
+    const info = browsers.downloads.find(item => item.workspaceId === entry.info.id && item.state === 'progressing' && !item.destination);
     entry.download(save ? 'save' : 'cancel', info.id, save ? { remote: false, path: join(downloads, info.name), replace: false } : undefined);
     await until(() => !pending(), 'the picker to close');
   };
@@ -69,8 +68,20 @@ async function run(Browsers, BrowserWindowController) {
   const window = new BrowserWindow({ width: 900, height: 700, webPreferences: { sandbox: true } });
   await window.loadURL('data:text/html,Host');
   const host = new BrowserWindowController();
-  const connection = { info: { id: 'fixture', profileId: 'fixture', status: 'connected' }, port: 1, changed() {} };
-  const browsers = new Browsers(connection, host, window, () => {}, () => {});
+  const connection = { id: 'fixture', profileId: 'fixture', status: 'connected' };
+  const core = await Core.start(app.getPath('userData'), { embeddedBrowser: true, localFiles: true, externalBrowser: false, vnc: true }, event => {
+    if (event.type === 'publish-progress') browsers.progress(event.id, event.bytes);
+  });
+  const request = async (method, ...args) => {
+    if (method === 'enable-integration' || method === 'browser-tabs') return;
+    return core.request(method, [connection.id, ...args]);
+  };
+  const create = () => {
+    const owner = new Browsers(connection, request, () => {}, host, window, () => {}, () => {});
+    owner.sync(connection, 1);
+    return owner;
+  };
+  let browsers = create();
 
   const counts = { accepted: 0, rejected: 0, cancelled: 0, completed: 0 };
   const total = () => counts.accepted + counts.rejected;
@@ -113,7 +124,7 @@ async function run(Browsers, BrowserWindowController) {
   console.log('A browser session shows one save dialog at a time and keeps its tabs while it is open.');
 
   await answer(false);
-  await until(() => connection.info.downloads[0].state === 'cancelled', 'the cancelled download');
+  await until(() => browsers.downloads[0].state === 'cancelled', 'the cancelled download');
   await burst(a.view);
   await until(() => total() === 30, 'the burst after cancelling');
   assert.equal(counts.accepted, 1);
@@ -128,7 +139,7 @@ async function run(Browsers, BrowserWindowController) {
   await until(() => total() === 50 && pending(), 'the dialog after a click');
   assert.equal(counts.accepted, 3);
   await answer(false);
-  await until(() => connection.info.downloads.filter(item => item.state === 'cancelled').length === 3, 'the cancelled downloads');
+  await until(() => browsers.downloads.filter(item => item.state === 'cancelled').length === 3, 'the cancelled downloads');
   a.entry.session.off('will-download', observe);
   await a.entry.close();
   const late = new Promise(resolve => a.entry.session.once('will-download', event => resolve(event.defaultPrevented)));
@@ -144,8 +155,9 @@ async function run(Browsers, BrowserWindowController) {
   await until(() => d.entry.tabs.size === 0, 'the page to close');
   assert.deepEqual(d.entry.info.tabs, []);
   await answer(true);
-  await until(() => connection.info.downloads[0].state === 'completed', 'the saved download');
+  await until(() => browsers.downloads[0].state === 'completed', 'the saved download');
   assert.ok(browsers.entries.has(d.id));
+  assert.equal(browsers.downloads[0].received, Buffer.byteLength('fixture'));
   const saved = join(downloads, 'fixture.txt');
   assert.equal(readFileSync(saved, 'utf8'), 'fixture');
   rmSync(saved);
@@ -161,6 +173,7 @@ async function run(Browsers, BrowserWindowController) {
   await until(downloadsClean, 'the pending save to remove its files');
   console.log('Removing the connection closes its sessions, and cancels a pending save.');
 
+  browsers = create();
   const unrelated = await tab();
   const e = await tab();
   await inPage(e.view, 'const frame = document.createElement("iframe"); frame.src = "/slow1"; document.body.append(frame)');
@@ -186,13 +199,13 @@ async function run(Browsers, BrowserWindowController) {
   await until(() => counts.last.getReceivedBytes() > 0, 'the transfer before disconnecting');
   assert.equal(counts.last.getState(), 'progressing');
   cancelled = counts.cancelled;
-  connection.info.status = 'closed';
-  browsers.sync();
+  browsers.sync({ ...connection, status: 'closed' });
   await until(() => counts.last.getState() === 'cancelled', 'the transfer to stop on disconnect');
   assert.equal(counts.cancelled, cancelled + 1);
   assert.ok(browsers.entries.has(f.id));
   await f.entry.close();
   await until(downloadsClean, 'the cancelled transfers to remove their files');
   console.log('Disconnecting cancels running downloads and keeps the session.');
+  await core.close();
   server.close();
 }

@@ -40,7 +40,7 @@ await withDirectory('network', async (directory, cleanup) => {
     password: { host, auth: { method: 'password', password: literal } },
     agent: { host, auth: { method: 'agent' }, ssh: { forward_agent: true } },
     interactive: { host, auth: { method: 'keyboard-interactive' } },
-    cancelled: { host, auth: { method: 'password' }, tabs: { task: { type: 'terminal', command: 'echo task' } } },
+    cancelled: { host, auth: { method: 'password' }, tabs: { task: { type: 'terminal', command: 'echo task; read line', reconnect: 'restart' } } },
   }, {}, { port, user: 'node', trust: { on_unknown: 'accept-new' } });
   const app = await launch(directory, config, { env: { SSH_AUTH_SOCK: agentSocket } }); cleanup(app.close);
   const { application, api, waitState, recordOutput, output, errors } = app;
@@ -107,6 +107,20 @@ await withDirectory('network', async (directory, cleanup) => {
   const retried = await status(cancelled, 'connected');
   assert.ok(!retried.terminals.some(t => t.connectionId === cancelled));
   console.log('Keyboard-interactive authentication signs in, and cancelling a password prompt closes the connection.');
+
+  const task = { profileId: 'cancelled', tab: 'task' };
+  await api('connect', task);
+  await waitFor(async () => (await terminalOutput(cancelled)).includes('task'), 'the saved command');
+  await api('disconnect', cancelled);
+  await api('connect', task);
+  const pending = await challenge(cancelled);
+  const draft = await api('profileDraft', task.profileId);
+  await api('profileSave', { token: draft.token, values: { port: port === 2222 ? 2223 : 2222 }, reset: [], connect: false });
+  await api('answer', pending.id, password);
+  await status(cancelled, 'connected');
+  await assert.rejects(api('connect', task), /destination changed/);
+  assert.equal((await app.state()).terminals.find(t => t.connectionId === cancelled).status, 'closed');
+  console.log('A queued saved command cannot restart on the previous destination after a profile edit.');
 
   await api('disconnect', connection);
   await api('removeConnection', connection);

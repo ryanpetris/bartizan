@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { formatBytes, type Connection, type Download } from '../shared';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { formatBytes, type Connection, type Download, type FileTransfer, type TransferEvent } from '../shared';
 import { childPath, parentPath, type FileEntry } from '../file-operations';
 import { copy, type Conflict, type FileSystem } from '../file-system';
 import { askFile } from './file-dialogs';
@@ -9,26 +9,24 @@ import { Select } from './select';
 
 export type Side = { fs: FileSystem; path: string; entries: FileEntry[]; viaLink?: boolean };
 
-type Transfer = {
-  id: number;
-  expired?: boolean;
-  viaLink?: boolean;
-  connectionId: string; source: FileSystem; destination: FileSystem; path: string; to: string; entry: FileEntry;
-  status: 'Queued' | 'Transferring' | 'Completed' | 'Cancelled' | 'Skipped' | 'Failed';
-  bytes: number; started: number; finished?: number; controller: AbortController; error?: string;
+type WebTransfer = Omit<FileTransfer, 'id' | 'conflict'> & {
+  id: number; connectionId: string; source: FileSystem; destination: FileSystem; controller: AbortController;
 };
+type Transfer = WebTransfer | (FileTransfer & { connectionId: string });
 
 let nextTransfer = 0;
-const transfers: Transfer[] = [];
+const transfers = new Map<number | string, Transfer>();
+const questions = new Map<string, AbortController>();
+const completed = new Map<string, number>();
 type Queue = { tail: Promise<void>; completedBytes: number };
 const pending = new Map<string, Queue>();
 const listeners = new Set<Refresh>();
-type Refresh = (fs: FileSystem, path?: string, subtree?: string) => void;
+type Refresh = (fs: Pick<FileSystem, 'connectionId'>, path?: string, subtree?: string) => void;
 export function onRefresh(listener: Refresh) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
-export function refresh(fs: FileSystem, path?: string, subtree?: string) {
+export function refresh(fs: Pick<FileSystem, 'connectionId'>, path?: string, subtree?: string) {
   for (const listener of listeners) listener(fs, path, subtree);
 }
 type Item = Transfer | Download;
@@ -36,28 +34,87 @@ const active = (item: Item) => 'state' in item ? item.state === 'progressing' : 
 const acknowledged = new Map<string, number>();
 
 export function transferring(id: string) {
-  return transfers.some(item => item.connectionId === id && active(item)) || connectionOf(id)?.downloads?.some(active);
+  for (const item of transfers.values()) if (item.connectionId === id && active(item)) return true;
+  return connectionOf(id)?.downloads?.some(active);
 }
 
 export function endTransfers(id: string, removed: boolean) {
   pending.delete(id);
+  completed.delete(id);
   if (removed) acknowledged.delete(id);
-  for (let i = transfers.length - 1; i >= 0; i--) {
-    const item = transfers[i];
+  for (const item of transfers.values()) {
     if (item.connectionId !== id) continue;
     item.expired = true;
     if (active(item)) {
-      item.controller.abort();
+      if ('controller' in item) item.controller.abort();
+      else questions.get(item.id)?.abort();
       item.status = 'Cancelled';
       item.finished = Date.now();
     }
-    if (removed) transfers.splice(i, 1);
+    if (removed) transfers.delete(item.id);
   }
+}
+
+const progressListeners = new Set<() => void>();
+function subscribeProgress(listener: () => void) {
+  progressListeners.add(listener);
+  return () => { progressListeners.delete(listener); };
+}
+function updateProgress() {
+  for (const listener of progressListeners) listener();
+}
+
+async function askConflict(name: string, replace: boolean, signal: AbortSignal) {
+  const answer = await askFile({ title: 'File already exists', detail: name,
+    checkbox: 'Apply to remaining conflicts', actions: [...(replace ? ['Replace'] : []), 'Keep Both', 'Skip'] }, signal);
+  if (!answer) return;
+  const choice: Conflict = answer.action === 'Replace' ? 'replace' : answer.action === 'Keep Both' ? 'keep' : 'skip';
+  return { choice, apply: answer.checked };
+}
+
+async function prompt(connection: string, id: string, { name, replace }: NonNullable<FileTransfer['conflict']>) {
+  const controller = new AbortController();
+  questions.set(id, controller);
+  const answer = await askConflict(name, replace, controller.signal);
+  questions.delete(id);
+  if (!controller.signal.aborted) {
+    await run('files', answer ? api.answerTransfer(connection, id, answer) : api.cancelTransfer(connection, id), connection);
+  }
+}
+
+function clearHistory(connection: string) {
+  for (const item of transfers.values()) {
+    if (item.connectionId === connection && !active(item)) transfers.delete(item.id);
+  }
+}
+
+export function receiveTransfer(event: TransferEvent) {
+  const { connectionId } = event;
+  if (event.type === 'transfer-progress') {
+    const item = transfers.get(event.id);
+    if (item) { item.bytes = event.bytes; updateProgress(); }
+    return;
+  }
+  if (event.type === 'transfer-clear') clearHistory(connectionId);
+  else {
+    completed.set(connectionId, event.completedBytes);
+    for (const item of event.items) {
+      const previous = transfers.get(item.id);
+      transfers.set(item.id, { ...item, connectionId });
+      if (!item.conflict) questions.get(item.id)?.abort();
+      else if (!questions.has(item.id)) void prompt(connectionId, item.id, item.conflict);
+      if (previous?.status === 'Transferring' && item.finished) {
+        refresh({ connectionId: item.upload ? connectionId : null }, item.viaLink ? undefined : parentPath(item.to),
+          item.entry.kind === 'directory' ? item.to : undefined);
+      }
+    }
+  }
+  render();
 }
 
 type Batch = { choice?: Conflict };
 
-async function transfer(item: Transfer, batch: Batch, queue: Queue) {
+async function transfer(item: WebTransfer, batch: Batch, queue: Queue) {
   const { source, destination, controller, path, to } = item;
   if (controller.signal.aborted) return;
   item.status = 'Transferring';
@@ -79,16 +136,14 @@ async function transfer(item: Transfer, batch: Batch, queue: Queue) {
       async conflict(name, replace) {
         if (batch.choice && (batch.choice !== 'replace' || replace)) return batch.choice;
         const start = performance.now();
-        const answer = await askFile({ title: 'File already exists', detail: name,
-          checkbox: 'Apply to remaining conflicts', actions: [...(replace ? ['Replace'] : []), 'Keep Both', 'Skip'] }, controller.signal);
+        const answer = await askConflict(name, replace, controller.signal);
         const waiting = performance.now() - start;
         item.started += waiting;
         if (!answer) { controller.abort(); return 'skip'; }
-        const choice = answer.action === 'Replace' ? 'replace' : answer.action === 'Keep Both' ? 'keep' : 'skip';
-        if (answer.checked) batch.choice = choice;
-        return choice;
+        if (answer.apply) batch.choice = answer.choice;
+        return answer.choice;
       },
-      progress(bytes) { item.bytes += bytes; render(); },
+      progress(bytes) { item.bytes += bytes; updateProgress(); },
     }, path, to);
     item.status = result ? 'Completed' : 'Skipped';
     if (skipped) item.error = skipped + ' skipped';
@@ -104,9 +159,9 @@ async function transfer(item: Transfer, batch: Batch, queue: Queue) {
   }
 }
 
-function enqueue(item: Transfer, batch: Batch = {}) {
+function enqueue(item: WebTransfer, batch: Batch = {}) {
   Object.assign(item, { status: 'Queued', bytes: 0, finished: undefined, error: undefined, controller: new AbortController() });
-  if (!transfers.includes(item)) transfers.push(item);
+  transfers.set(item.id, item);
   const { controller, connectionId } = item;
   const queue = pending.get(connectionId) ?? { tail: Promise.resolve(), completedBytes: 0 };
   const next = queue.tail.then(() => controller.signal.aborted ? undefined : transfer(item, batch, queue));
@@ -116,10 +171,18 @@ function enqueue(item: Transfer, batch: Batch = {}) {
   render();
 }
 export function queue(connectionId: string, source: Side, target: Side) {
+  const upload = !source.fs.connectionId;
+  if (store.state.capabilities.localFiles) {
+    const session = connectionOf(connectionId)?.fileSession;
+    if (session) void run('files', api.queueTransfers(connectionId, {
+      session, source: source.path, target: target.path, entries: source.entries, upload, viaLink: target.viaLink,
+    }), connectionId);
+    return;
+  }
   const batch: Batch = {};
   for (const entry of source.entries) {
     const path = childPath(source.path, entry.name);
-    enqueue({ id: nextTransfer++, connectionId, source: source.fs, destination: target.fs, viaLink: target.viaLink,
+    enqueue({ id: nextTransfer++, connectionId, upload, source: source.fs, destination: target.fs, viaLink: target.viaLink,
       path, to: childPath(target.path, entry.name), entry,
       status: 'Queued', bytes: 0, started: 0, controller: new AbortController() }, batch);
   }
@@ -134,7 +197,7 @@ function Label({ text }: { text: string }) {
 }
 
 function status(item: Item) {
-  if ('status' in item) return item.status === 'Transferring' ? item.source.connectionId ? 'Downloading' : 'Uploading' : item.status;
+  if ('status' in item) return item.status === 'Transferring' ? item.upload ? 'Uploading' : 'Downloading' : item.status;
   if (item.state === 'completed') return 'Completed';
   if (item.state === 'cancelled') return 'Cancelled';
   if (item.state === 'failed') return 'Failed';
@@ -153,7 +216,7 @@ function groupsFor(connection: Connection) {
     if (state === 'Queued' || state === 'Failed' || state === 'Cancelled') groups[state].push(item);
     else groups[active(item) ? 'In progress' : 'Completed'].push(item);
   };
-  for (const item of transfers) if (item.connectionId === connection.id) add(item);
+  for (const item of transfers.values()) if (item.connectionId === connection.id) add(item);
   for (const item of connection.downloads ?? []) add(item);
   return groups;
 }
@@ -166,9 +229,17 @@ function percentage(bytes: number, total?: number) {
   return total == null ? undefined : Math.min(100, Math.floor(bytes / (total || 1) * 100));
 }
 
-function progress(id: string, groups: Record<Section, Item[]>) {
+const idle = () => () => {};
+function useBytes(item?: Item) {
+  const running = item && 'entry' in item && item.status === 'Transferring';
+  return useSyncExternalStore(running ? subscribeProgress : idle, () => item ? received(item) : 0);
+}
+
+type ProgressProps = { id: string; groups: Record<Section, Item[]> };
+function useProgress({ id, groups }: ProgressProps) {
+  useBytes(groups['In progress'].find(item => 'entry' in item));
   const items = groups['In progress'].concat(groups.Queued);
-  let bytes = items.some(item => 'entry' in item) ? pending.get(id)?.completedBytes ?? 0 : 0;
+  let bytes = items.some(item => 'entry' in item) ? completed.get(id) ?? pending.get(id)?.completedBytes ?? 0 : 0;
   let total: number | undefined = bytes;
   let up = 0, down = 0;
   for (const item of items) {
@@ -186,26 +257,31 @@ function progress(id: string, groups: Record<Section, Item[]>) {
 
 function speed(item: Item) {
   if (!active(item) || !received(item)) return 0;
-  const elapsed = ('state' in item ? Date.now() : performance.now()) - item.started;
+  const elapsed = ('controller' in item ? performance.now() : Date.now()) - item.started;
   return elapsed > 0 ? received(item) * 1000 / elapsed : 0;
 }
 
 export function transferIndicator(connection: Connection) {
   const groups = groupsFor(connection);
   const count = groups['In progress'].length + groups.Queued.length;
-  const { percent } = progress(connection.id, groups);
   return {
     count, error: unseen(connection.id, groups.Failed),
-    ring: count > 0 && <svg className="transfer-ring" viewBox="0 0 24 24" role="progressbar" aria-label="Overall progress"
-      aria-valuenow={percent} data-indeterminate={percent == null || undefined}>
-      <circle cx="12" cy="12" r="10" />
-      <circle cx="12" cy="12" r="10" pathLength="100" strokeDasharray={`${percent ?? 30} 100`} />
-    </svg>,
+    ring: count > 0 && <ProgressRing id={connection.id} groups={groups} />,
   };
+}
+
+function ProgressRing(props: ProgressProps) {
+  const { percent } = useProgress(props);
+  return <svg className="transfer-ring" viewBox="0 0 24 24" role="progressbar" aria-label="Overall progress"
+    aria-valuenow={percent} data-indeterminate={percent == null || undefined}>
+    <circle cx="12" cy="12" r="10" />
+    <circle cx="12" cy="12" r="10" pathLength="100" strokeDasharray={`${percent ?? 30} 100`} />
+  </svg>;
 }
 
 function cancel(id: string, item: Item) {
   if ('state' in item) return void run('browser', api.download(id, 'cancel', item.id), id);
+  if (!('controller' in item)) return void run('files', api.cancelTransfer(id, item.id), id);
   item.controller.abort();
   if (item.status === 'Queued') {
     item.status = 'Cancelled';
@@ -214,10 +290,14 @@ function cancel(id: string, item: Item) {
   }
 }
 
+function retry(item: Transfer) {
+  if ('controller' in item) enqueue(item);
+  else void run('files', api.retryTransfer(item.connectionId, item.id), item.connectionId);
+}
+
 function clearFinished(connection: Connection) {
-  for (let i = transfers.length - 1; i >= 0; i--) {
-    if (transfers[i].connectionId === connection.id && !active(transfers[i])) transfers.splice(i, 1);
-  }
+  if (store.state.capabilities.localFiles) void run('files', api.clearTransfers(connection.id), connection.id);
+  else clearHistory(connection.id);
   if (connection.downloads?.some(item => !active(item))) void run('browser', api.download(connection.id, 'clear'), connection.id);
   render();
 }
@@ -234,14 +314,14 @@ const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeS
 function TransferRow({ connection, item }: { connection: Connection; item: Item }) {
   const file = 'entry' in item;
   const name = file ? item.entry.name : item.name;
-  const destination = file ? { path: item.to, remote: !!item.destination.connectionId } : item.destination;
+  const destination = file ? { path: item.to, remote: item.upload } : item.destination;
   const folder = destination && parentPath(destination.path);
   const state = status(item);
   const running = active(item) && state !== 'Queued';
-  const upload = file ? !item.source.connectionId : state === 'Uploading';
+  const upload = file ? item.upload : state === 'Uploading';
   const direction = upload ? 'Upload' : 'Download';
   const total = size(item);
-  const bytes = received(item);
+  const bytes = useBytes(item);
   const partial = running || state === 'Cancelled' || state === 'Failed';
   const rate = speed(item);
   const showPhase = running && (!rate || state === 'Saving' || !file && destination?.remote);
@@ -252,7 +332,7 @@ function TransferRow({ connection, item }: { connection: Connection; item: Item 
   const [local, remote] = !file ? [name, name] : upload ? [item.path, item.to] : [item.to, item.path];
   const left = local.slice(local.lastIndexOf('/') + 1);
   const right = remote.slice(remote.lastIndexOf('/') + 1);
-  const root = file && !store.state.capabilities.localFiles ? (upload ? item.source : item.destination).label : '';
+  const root = 'controller' in item ? (upload ? item.source : item.destination).label : '';
   const arrow = <Icon name={file && !upload ? 'back' : 'forward'} />;
   return <li className="transfer-row" data-state={state}>
     <span className="tile" role="img" aria-label={direction} data-tooltip={direction}>
@@ -287,13 +367,14 @@ function TransferRow({ connection, item }: { connection: Connection; item: Item 
     </div>
     {active(item) ? <IconButton icon="close" label={'Cancel ' + name} onClick={() => cancel(connection.id, item)} /> :
       file && !item.expired && (state === 'Failed' || state === 'Cancelled') ?
-        <IconButton icon="reload" label={'Retry ' + name} onClick={() => enqueue(item)} /> :
+        <IconButton icon="reload" label={'Retry ' + name} onClick={() => retry(item)} /> :
       show ? <IconButton icon="folder" label={'Show ' + name + ' in Folder'} onClick={() =>
         void openFiles(connection.id, destination.remote ? folder : undefined, destination.remote ? undefined : folder)} /> : <span />}
   </li>;
 }
 
-function Summary({ bytes, total, percent, down, up }: ReturnType<typeof progress>) {
+function Summary(props: ProgressProps) {
+  const { bytes, total, percent, down, up } = useProgress(props);
   return <div className="transfer-summary">
     {down > 0 && <span><Icon name="download" /><span className="visually-hidden">Download </span>{formatBytes(down)}/s</span>}
     {up > 0 && <span><Icon name="upload" /><span className="visually-hidden">Upload </span>{formatBytes(up)}/s</span>}
@@ -354,7 +435,7 @@ export function Transfers({ connectionId }: { connectionId: string }) {
               <Icon name={expanded ? 'down' : 'right'} />{section} <span>{items.length}</span>
             </button>
           </h3>
-          {section === 'In progress' && <Summary {...progress(connectionId, groups)} />}
+          {section === 'In progress' && <Summary id={connectionId} groups={groups} />}
         </header>
         {expanded && <ul ref={section === 'Failed' ? failures : undefined}>
           {items.map(item => <TransferRow key={item.id} item={item} connection={connection} />)}

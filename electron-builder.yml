@@ -8,6 +8,8 @@ files:
   - out/renderer/**
   - '!out/**/*.map'
   - package.json
+asarUnpack:
+  - out/renderer/**
 extraResources:
   - from: backend/target/release/bartizan-core
     to: bartizan-core

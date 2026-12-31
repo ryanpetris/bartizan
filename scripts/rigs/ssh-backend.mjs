@@ -6,8 +6,35 @@ import { randomBytes } from 'node:crypto';
 import { appendFile, mkdir, readFile, unlink } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
-import { publicKeyOf, startSshd, withDirectory } from './lib/harness.mjs';
+import { require } from 'tsx/cjs/api';
+import { publicKeyOf, startSshd, waitFor, withDirectory, writeConfig } from './lib/harness.mjs';
+
+const { Core } = require('../../src/main/core.ts', import.meta.url);
+const capabilities = { embeddedBrowser: true, localFiles: true, externalBrowser: true, vnc: true };
+
+async function start(root, profiles) {
+  const config = await writeConfig(root, profiles, { remote_sessions: false });
+  let state;
+  const output = new Map();
+  const core = await Core.start(config, capabilities, event => {
+    if (event.type === 'state') state = event.state;
+    if (event.type === 'data') output.set(event.id, (output.get(event.id) ?? '') + event.data);
+  });
+  const request = core.request.bind(core);
+  const waitState = (check, label) => waitFor(() => check(state), label);
+  const connection = id => state.connections.find(entry => entry.id === id);
+  const challenge = id => state.challenges.find(entry => entry.connectionId === id);
+  async function connect(profileId, answer) {
+    const id = await request('connect', [{ profileId }]);
+    while (connection(id)?.status === 'connecting') {
+      await waitState(() => challenge(id) || connection(id).status !== 'connecting', 'SSH authentication');
+      const prompt = challenge(id);
+      if (prompt) await request('answer', [prompt.id, answer(prompt)]);
+    }
+    return connection(id);
+  }
+  return { core, request, waitState, connect, output };
+}
 
 await withDirectory('backend', async (root, cleanup) => {
   const passphrase = randomBytes(12).toString('hex');
@@ -16,68 +43,85 @@ await withDirectory('backend', async (root, cleanup) => {
   const second = join(root, 'second');
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', second]);
   await appendFile(server.identity + '.pub', await readFile(second + '.pub'));
-  const child = spawn('backend/target/debug/bartizan-core', [], { stdio: ['pipe', 'pipe', 'inherit'] });
-  cleanup(() => child.kill());
-  const events = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-  function send(message) { child.stdin.write(JSON.stringify(message) + '\n'); }
-  async function next(event) {
-    const line = await events.next();
-    assert.ok(!line.done, server.log());
-    const message = JSON.parse(line.value);
-    assert.equal(message.event, event, JSON.stringify(message));
-    return message;
-  }
-  async function file(action, options) {
-    send({ op: 'file', id: 'test', action, ...options });
-    const reply = await next('file');
-    assert.ifError(reply.error);
-    return reply.value;
-  }
-  send({ host: server.host, port: server.port, user: userInfo().username, method: 'key', keys: [server.identity, second], pins: [], trust: 'ask' });
-  await next('info');
-  assert.equal((await next('prompt')).prompt, publicKeyOf(server.hostKey));
-  send({ op: 'answer', value: 'once' });
-  await next('info');
-  assert.equal((await next('prompt')).kind, 'passphrase');
-  send({ op: 'answer', value: passphrase });
-  await next('ready');
-  send({ op: 'open', id: 'command', command: 'printf hello; exit 7' });
-  await next('open');
-  assert.equal(Buffer.from((await next('data')).data, 'base64').toString(), 'hello');
-  send({ op: 'ack', id: 'command' });
-  assert.equal((await next('exit')).code, 7);
-  const tcp = createServer(socket => socket.end('bytes'));
+  const profile = {
+    host: server.host, port: server.port, user: userInfo().username,
+    auth: { method: 'key', key_files: [server.identity, second], agent: false },
+    trust: { on_unknown: 'ask' },
+  };
+  const { core, request, waitState, connect, output } = await start(root, {
+    first: { ...profile, tabs: { run: { type: 'terminal', command: 'printf hello; exit 7' } }, default_tab: 'run' },
+    second: {
+      ...profile, auth: { ...profile.auth, passphrase: { literal: passphrase } },
+      trust: { on_unknown: 'reject', pinned: [publicKeyOf(server.hostKey)] },
+      tabs: { run: { type: 'terminal', command: 'printf ready; read line; printf "received %s" "$line"' } }, default_tab: 'run',
+    },
+  });
+  cleanup(() => core.close());
+  await request('attach');
+  const prompts = [];
+  const first = await connect('first', challenge => {
+    prompts.push(challenge.hostKey?.publicKey ?? challenge.secret);
+    return challenge.hostKey ? 'once' : passphrase;
+  });
+  assert.deepEqual(prompts, [publicKeyOf(server.hostKey), 'passphrase']);
+  assert.equal(first.status, 'connected', first.failure);
+  const terminal = (id, status) => waitState(state => state.terminals.find(tab => tab.connectionId === id && tab.status === status), `terminal ${status}`);
+  const command = await terminal(first.id, 'closed');
+  assert.equal(command.exitCode, 7);
+  assert.match(output.get(command.id), /hello/);
+  await request('acknowledge', [command.id, output.get(command.id).length]);
+
+  const tcp = createServer(socket => socket.once('data', data => socket.end(Buffer.concat([Buffer.from('bytes'), data]))));
   tcp.listen(0, server.host);
   cleanup(() => tcp.close());
   await once(tcp, 'listening');
-  send({ op: 'open', id: 'tcp', tcp: { host: server.host, port: tcp.address().port } });
-  await next('open');
-  assert.equal(Buffer.from((await next('data')).data, 'base64').toString(), 'bytes');
-  send({ op: 'ack', id: 'tcp' });
-  await next('eof');
-  send({ op: 'eof', id: 'tcp' });
-  await next('exit');
+  const id = await request('new-vnc', [first.id, { host: server.host, port: tcp.address().port }]);
+  const vnc = await waitState(state => state.vncs.find(tab => tab.id === id && tab.status === 'connected'), 'VNC channel');
+  const args = [first.id, id, vnc.attempt];
+  const read = request('read-vnc', args);
+
+  // The first connection's pending read leaves the second connection free to start and accept input.
+  const other = await connect('second', challenge => assert.fail(challenge.prompt));
+  assert.equal(other.status, 'connected', other.failure);
+  assert.notEqual(first.id, other.id);
+  const tab = await terminal(other.id, 'connected');
+  await waitFor(() => output.get(tab.id)?.includes('ready'), 'terminal ready for input');
+  const text = 'ordered \u00e9\u6c34';
+  const attempts = await Promise.all([...text, '\r'].map(key => request('input', [tab.id, key, tab.attempt])));
+  assert.ok(attempts.every(id => id === tab.attempt));
+  await terminal(other.id, 'closed');
+  assert.ok(output.get(tab.id).includes('received ' + text), output.get(tab.id));
+  await request('disconnect', [other.id]);
+
+  const bytes = Buffer.from([255]);
+  await request('write-vnc', args, bytes);
+  const received = [];
+  for (let chunk = await read; chunk !== null; chunk = await request('read-vnc', args)) received.push(chunk);
+  assert.deepEqual(Buffer.concat(received), Buffer.concat([Buffer.from('bytes'), bytes]));
+  await waitState(state => state.vncs.find(tab => tab.id === id && tab.status === 'closed'), 'VNC EOF');
+
+  const file = (action, options) => request('file', [first.fileSession, { action, ...options }]);
   const path = join(root, 'sample');
-  const handle = 'transfer';
   const data = randomBytes(120000);
-  await file('open', { path, handle, write: true });
+  const writer = await file('open', { path, write: true });
+  await file('write', { handle: writer, data });
+  await file('close', { handle: writer, commit: true });
   assert.equal((await file('stat', { path })).mode, 0o600);
-  await file('write', { handle, data: data.toString('base64') });
-  await file('close', { handle });
   assert.deepEqual(await readFile(path), data);
   const { entries } = await file('list', { path: root });
   assert.equal(entries.find(entry => entry.name === 'sample').size, data.length);
-  await file('open', { path, handle, write: false });
+  const handle = await file('open', { path, write: false });
   const chunks = [];
   for (;;) {
     const chunk = await file('read', { handle });
-    if (!chunk) break;
-    chunks.push(Buffer.from(chunk, 'base64'));
+    if (!chunk.length) break;
+    chunks.push(chunk);
   }
   await file('close', { handle });
   assert.deepEqual(Buffer.concat(chunks), data);
   await file('delete', { path, directory: false });
   assert.equal(await file('stat', { path }), null);
+  await request('detach');
 });
 
 await withDirectory('identities', async (root, cleanup) => {
@@ -96,23 +140,26 @@ await withDirectory('identities', async (root, cleanup) => {
     return ['ready', 'Passphrase for ' + path];
   }
 
-  async function login(method, keys, agent) {
-    const child = spawn('backend/target/debug/bartizan-core', [], { env: { ...process.env, HOME: root } });
-    const send = message => child.stdin.write(JSON.stringify(message) + '\n');
+  const home = process.env.HOME;
+  process.env.HOME = root;
+  cleanup(() => { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; });
+  async function login(method, keys, agent = false) {
+    const { core, connect } = await start(root, {
+      login: {
+        host: server.host, port: server.port, user: userInfo().username,
+        auth: { method, key_files: keys, agent },
+        trust: { on_unknown: 'reject', pinned: [publicKeyOf(server.hostKey)] },
+      },
+    });
     const prompts = [];
     try {
-      send({ host: server.host, port: server.port, user: userInfo().username, method, keys, agent, pins: [publicKeyOf(server.hostKey)], trust: 'reject' });
-      for await (const line of createInterface({ input: child.stdout })) {
-        const message = JSON.parse(line);
-        if (message.event === 'info') continue;
-        if (message.event === 'prompt') {
-          assert.equal(message.kind, 'passphrase');
-          prompts.push(message.prompt);
-          send({ op: 'answer', value: passphrase });
-        } else return [message.error ?? message.event, ...prompts];
-      }
-      assert.fail(server.log());
-    } finally { child.kill(); }
+      const connection = await connect('login', challenge => {
+        assert.equal(challenge.secret, 'passphrase');
+        prompts.push(challenge.prompt);
+        return passphrase;
+      });
+      return [connection.status === 'connected' ? 'ready' : connection.failure, ...prompts];
+    } finally { await core.close(); }
   }
 
   const rsa = generate('rsa', 'id_rsa', '-m', 'PEM');

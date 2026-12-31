@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { get } from 'node:http';
@@ -147,15 +147,18 @@ async function checkDelayedValidation(page) {
 for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`, async (directory, cleanup) => {
   const executable = runtime === 'node' ? process.execPath : process.env.BARTIZAN_EXECUTABLE ?? electron;
   const prefix = runtime === 'node' ? ['out/main/server.cjs'] : [...(process.env.BARTIZAN_EXECUTABLE ? [] : ['.']), 'serve'];
+  const env = { ...process.env, DISPLAY: '', BARTIZAN_DATA_DIR: join(directory, 'state') };
+  assert.equal(execFileSync(executable, [...prefix, '--help'], { env, encoding: 'utf8' }).trim(),
+    'Usage: bartizan serve [--host ADDRESS] [--port PORT] [--config DIR] [--allow-remote]');
   const sshd = await startSshd(directory, { config: 'Subsystem sftp internal-sftp\n' });
   cleanup(sshd.stop);
   const config = await writeConfig(directory, { fixture: { ...sshProfile(sshd), tags: ['web'] }, untagged: { name: 'Untagged Web', host: longHost } }, { terminal: { webgl: false }, remote_sessions: false });
-  const refused = spawn(executable, [...prefix, '--host', '0.0.0.0', '--port', '0'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const refused = spawn(executable, [...prefix, '--host', '0.0.0.0', '--port', '0'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let warning = ''; refused.stderr.on('data', chunk => warning += chunk);
   assert.equal(await new Promise(resolve => refused.on('exit', resolve)), 1);
   assert.match(warning, /NO AUTHENTICATION/);
   assert.match(warning, /--allow-remote/);
-  const server = spawn(executable, [...prefix, '--port', '0', '--config', config], { env: { ...process.env, DISPLAY: '', BARTIZAN_DATA_DIR: join(directory, 'state') } });
+  const server = spawn(executable, [...prefix, '--port', '0', '--config', config], { env });
   let log = ''; server.stdout.on('data', chunk => log += chunk); server.stderr.on('data', chunk => log += chunk);
   cleanup(async () => { if (server.exitCode === null) { const exited = new Promise(resolve => server.once('exit', resolve)); server.kill('SIGTERM'); await exited; } });
   const url = await waitFor(() => /Bartizan listening on (http:\/\/\S+)/.exec(log)?.[1], 'web server');

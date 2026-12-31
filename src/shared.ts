@@ -4,9 +4,7 @@ import type { RemoteSession, SessionFailure, HelperMessage, HelperRequest, Helpe
 export type { RemoteSession } from './helper-messages';
 import type { Spec, PublicSpec, PublicProfile } from './core/config';
 import type { ConnectionInfo } from './main/connection-info';
-import type { Challenge } from './main/challenges';
-import type { z } from 'zod';
-import type { settingsSchema, settingsFileSchema } from './core/settings';
+import type { ThemeId } from './themes';
 export function shortcutKey({ key, code }: { key: string; code: string }): string {
   return !/^[a-z]$/i.test(key) && /^Key[A-Z]$/.test(code) ? code.slice(3).toLowerCase() : key.toLowerCase();
 }
@@ -125,7 +123,6 @@ export type RemoteProcess = {
   id: string; name: string; status: 'starting' | 'running' | 'retrying' | 'stopping' | 'failed';
   pid?: number; message?: string;
 };
-export type ProcessReport = RemoteProcess | { id: string; status: 'stopped' };
 export type RemoteSessions = { sessions: RemoteSession[]; loading: boolean; errors: SessionFailure[] };
 /** `installed` lists the optional applications found on the host since it connected; it is absent until they have been looked for. */
 export type Connection = { id: string; fileSession?: string; downloads?: Download[]; profileId?: string; label: string; host: string; username?: string; port?: number; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; failure?: string; lost?: boolean; terminal: NonNullable<Spec['terminal']>; processes: RemoteProcess[]; remoteSessions?: RemoteSessions; installed?: ApplicationId[] };
@@ -152,6 +149,17 @@ export type CertificateChallenge = { id: string; url: string; origin: string; er
  */
 export type BrowserTab = { saved?: SavedTabRef; id: string; title: string; url: string; loading: boolean; canBack: boolean; canForward: boolean; error?: string; certificate?: CertificateChallenge; blockedCertificate?: CertificateChallenge; audible: boolean; muted: boolean; zoom: number; devtools: boolean };
 export type SaveDestination = { remote: boolean; path: string; replace: boolean };
+export type FileTransfer = {
+  id: string; upload: boolean; viaLink?: boolean; path: string; to: string;
+  entry: import('./file-operations').FileEntry;
+  status: 'Queued' | 'Transferring' | 'Completed' | 'Cancelled' | 'Skipped' | 'Failed';
+  bytes: number; started: number; finished?: number; error?: string; expired?: boolean;
+  conflict?: { name: string; replace: boolean };
+};
+export type TransferEvent =
+  | { type: 'transfer-update'; connectionId: string; items: FileTransfer[]; completedBytes: number }
+  | { type: 'transfer-progress'; connectionId: string; id: string; bytes: number }
+  | { type: 'transfer-clear'; connectionId: string };
 export type Download = {
   id: string; workspaceId: string; source: string; name: string;
   state: 'progressing' | 'completed' | 'cancelled' | 'failed';
@@ -223,6 +231,8 @@ export function systemLink(input: string): string | undefined {
 export const applicationShowsPage = (application: ApplicationState, tab: BrowserTab | undefined) =>
   application.event.type === 'applications.ready' && application.page === 'open' && !!tab?.url && !tab.error;
 export const browserSessionName = (workspace: Workspace) => workspace.name || 'Browser';
+export type HostKey = { host: string; publicKey: string };
+export type Challenge = { id: string; connectionId: string; prompt: string; secret?: 'password' | 'passphrase'; hostKey?: HostKey; echo?: boolean };
 export type BrowserChallenge = { id: string; workspaceId: string; tabId: string; origin: string; realm: string; scheme: string };
 export type AuthChallenge = Challenge | BrowserChallenge;
 export type AuthAnswer = string | null | { username: string; password: string };
@@ -232,7 +242,7 @@ export type State = {
   capabilities: Capabilities; settings: Settings; configError?: string; profiles: PublicProfile[]; defaults: PublicSpec; file: string; connections: Connection[]; terminals: TerminalSession[]; vncs: VncSession[]; files: FilesTab[]; workspaces: Workspace[]; challenges: AuthChallenge[] };
 export type FullscreenMode = false | 'window' | 'content';
 /** `transport` reports the page losing its link to the backend, with `error`, and regaining it, without. */
-export type Event = { type: 'fullscreen'; mode: FullscreenMode } | { type: 'helper'; connectionId: string; message: HelperMessage } | { type: 'transport'; error?: string } | { type: 'select-browser'; id: string } | { type: 'state'; state: State } | { type: 'data'; id: string; data: string } | { type: 'errors'; log: ErrorLog; initial?: boolean } | { type: 'browser-shortcut'; id: string; action: PageKeyAction } | { type: 'open-settings' }
+export type Event = TransferEvent | { type: 'fullscreen'; mode: FullscreenMode } | { type: 'helper'; connectionId: string; message: HelperMessage } | { type: 'transport'; error?: string } | { type: 'select-browser'; id: string } | { type: 'state'; state: State } | { type: 'data'; id: string; data: string } | { type: 'errors'; log: ErrorLog; initial?: boolean } | { type: 'browser-shortcut'; id: string; action: PageKeyAction } | { type: 'open-settings' }
   /**
    * A menu to show at a point of the application page, drawn for the main process or the web client; it closes once
    * connection `connectionId` connects or disconnects. Choosing an item, or closing the menu, is reported with
@@ -309,8 +319,12 @@ export type ErrorEntry = { id: number; source: string; kind: 'current' | 'event'
 export type ErrorLog = { current: ErrorEntry[]; history: ErrorEntry[] };
 export type ErrorReport = { source: string; message: string; connectionId?: string; terminalId?: string; label?: string };
 export type Appearance = 'dark' | 'light' | 'system';
-export type Settings = z.infer<typeof settingsSchema>;
-export type SettingsPatch = z.infer<typeof settingsFileSchema>;
+export type Settings = {
+  ui: { theme: ThemeId; color_mode: Appearance; font: string; focus_outlines: 'auto' | 'always' };
+  terminal: { color_mode: 'match' | 'light' | 'dark'; font: string; font_size: number; ligatures: boolean; webgl: boolean; scrollback: number };
+  remote_sessions: boolean;
+};
+export type SettingsPatch = { ui?: Partial<Settings['ui']>; terminal?: Partial<Settings['terminal']>; remote_sessions?: boolean };
 export const defaultSettings: Settings = {
   ui: { theme: 'rail', color_mode: 'system', font: 'Inter', focus_outlines: 'auto' },
   terminal: { color_mode: 'dark', font: 'JetBrains Mono', font_size: 13, ligatures: true, webgl: true, scrollback: 5000 },
@@ -373,6 +387,14 @@ export interface API {
   resumeRemoteSessions(connectionId: string, keys: string[], takeover: boolean): Promise<string[]>;
   killRemoteSession(connectionId: string, key: string): Promise<void>;
   file(session: string | null, request: import('./file-operations').FileRequest): Promise<import('./file-operations').FileResult>;
+  queueTransfers(connectionId: string, selection: {
+    session: string; source: string; target: string; upload: boolean; viaLink?: boolean;
+    entries: import('./file-operations').FileEntry[];
+  }): Promise<void>;
+  answerTransfer(connectionId: string, id: string, answer: { choice: import('./file-system').Conflict; apply: boolean }): Promise<void>;
+  cancelTransfer(connectionId: string, id: string): Promise<void>;
+  retryTransfer(connectionId: string, id: string): Promise<void>;
+  clearTransfers(connectionId: string): Promise<void>;
   newFiles(connectionId: string, directory?: string, localDirectory?: string): Promise<string>;
   closeFiles(connectionId: string, id: string): Promise<void>;
   newTerminal(connectionId: string): Promise<string>;
