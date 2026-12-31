@@ -171,6 +171,7 @@ impl Client {
         let mut result = ssh.authenticate_none(user).await?;
         let mut tried = Vec::new();
         let mut partial = false;
+        let mut prompted = false;
         while let AuthResult::Failure {
             remaining_methods,
             partial_success,
@@ -179,7 +180,10 @@ impl Client {
             if partial_success && !matches!(tried.last(), Some(MethodKind::PublicKey)) {
                 tried.retain(|kind| *kind != MethodKind::PublicKey);
             }
-            partial |= partial_success;
+            if partial_success {
+                prompted = false;
+                partial = true;
+            }
             let available = |kind: MethodKind, method: &str| {
                 (auto || partial || o.method == method)
                     && remaining_methods.contains(&kind)
@@ -203,10 +207,19 @@ impl Client {
             {
                 tried.push(MethodKind::Password);
                 let password = self.ask("Password", "password").await?;
+                prompted = true;
                 result = ssh.authenticate_password(user, password).await?;
             } else if available(MethodKind::KeyboardInteractive, "keyboard-interactive") {
                 tried.push(MethodKind::KeyboardInteractive);
-                result = self.interactive(ssh).await?;
+                result = self.interactive(ssh, &mut prompted).await?;
+            } else if prompted {
+                // Try each offered method before asking again. Never repeat automatic key attempts.
+                tried.retain(|kind| *kind == MethodKind::PublicKey);
+                prompted = false;
+                result = AuthResult::Failure {
+                    remaining_methods,
+                    partial_success,
+                };
             } else {
                 bail!("Authentication failed")
             }
@@ -358,7 +371,11 @@ impl Client {
         }
         Ok(last)
     }
-    async fn interactive(&self, ssh: &mut client::Handle<Client>) -> Result<AuthResult> {
+    async fn interactive(
+        &self,
+        ssh: &mut client::Handle<Client>,
+        prompted: &mut bool,
+    ) -> Result<AuthResult> {
         let user = &self.options.user;
         let mut response = ssh
             .authenticate_keyboard_interactive_start(user, None)
@@ -382,6 +399,7 @@ impl Client {
                 } => {
                     let mut replies = Vec::new();
                     for p in prompts {
+                        *prompted = true;
                         let prompt = format!("{name}\n{instructions}\n{}", p.prompt);
                         replies.push(
                             self.ask(prompt.trim(), if p.echo { "text" } else { "secret" })

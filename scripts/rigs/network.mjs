@@ -36,6 +36,8 @@ await withDirectory('network', async (directory, cleanup) => {
   const host = '127.0.0.1';
   const config = await writeConfig(directory, {
     unchecked: { host, trust: { on_unknown: 'ignore' }, auth: automatic },
+    fallback: { host, auth: { ...automatic, password: { literal: 'outdated' } } },
+    retry: { host, auth: { method: 'password', password: { literal: 'outdated' } } },
     strict: { host, trust: { on_unknown: 'reject' }, auth: automatic },
     password: { host, auth: { method: 'password', password: literal } },
     agent: { host, auth: { method: 'agent' }, ssh: { forward_agent: true } },
@@ -63,6 +65,27 @@ await withDirectory('network', async (directory, cleanup) => {
   await rejected(await connect('strict'), 'Unknown host key');
   console.log('Automatic password authentication signs in without prompts, and an unchecked host key is not trusted later.');
 
+  const fallback = await connect('fallback');
+  const interactivePrompt = await challenge(fallback);
+  assert.equal(interactivePrompt.secret, undefined);
+  await api('answer', interactivePrompt.id, 'incorrect');
+  const passwordPrompt = await challenge(fallback);
+  assert.equal(passwordPrompt.secret, 'password');
+  await api('answer', passwordPrompt.id, password);
+  await status(fallback, 'connected');
+  await api('disconnect', fallback);
+  console.log('Automatic authentication tries the other offered method before repeating a prompt.');
+
+  const retry = await connect('retry');
+  const first = await challenge(retry);
+  await api('answer', first.id, 'incorrect');
+  const second = await challenge(retry);
+  assert.notEqual(first.id, second.id);
+  await api('answer', second.id, password);
+  await status(retry, 'connected');
+  await api('disconnect', retry);
+  console.log('A rejected configured password and a mistyped password each prompt for a correction.');
+
   const connection = await connect('password');
   await status(connection, 'connected');
   console.log('Password authentication signs in.');
@@ -88,6 +111,7 @@ await withDirectory('network', async (directory, cleanup) => {
   console.log('Agent authentication signs in and forwards the agent to every terminal.');
 
   const interactive = await connect('interactive');
+  await api('answer', (await challenge(interactive)).id, 'incorrect');
   await api('answer', (await challenge(interactive)).id, password);
   const signedIn = await status(interactive, 'connected');
   await api('closeTerminal', signedIn.terminals.find(t => t.connectionId === interactive).id);
