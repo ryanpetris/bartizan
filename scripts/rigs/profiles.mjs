@@ -13,14 +13,13 @@ await withDirectory('profiles', async (directory, cleanup) => {
     alpha: {
       name: 'Alpha', host: 'bücher.example.invalid', user: '', tags: [' database '],
       auth: { method: 'auto', agent: ' /tmp/agent socket ', password: { literal: 'saved-secret' }, passphrase: { file: 'keys/passphrase ' } },
-      ssh: { Ciphers: 'aes256-ctr' },
     },
     beta: { name: 'Beta', host: '127.0.0.1', tags: ['web'] },
     incomplete: { name: 'Template', user: 'template-user' },
     ...Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`item-${i}`, { host: `node-${i}.example.invalid` }])),
   }, {}, {
     port: sshd.port, auth: { method: 'key', key_files: [sshd.identity] }, trust: { pinned: [publicKeyOf(sshd.hostKey)] },
-    ssh: { HostKeyAlgorithms: '+ssh-rsa', ServerAliveInterval: 10 },
+    ssh: { keepalive_interval: 10 },
   });
   const folder = join(config, 'profiles');
   const file = id => join(folder, id + '.yaml');
@@ -252,7 +251,7 @@ await withDirectory('profiles', async (directory, cleanup) => {
   await expect(form.locator(':is([data-path="port"], [data-path^="ssh."]) .number-step')).toHaveCount(0);
   await section('SSH Options');
   // A number without a value of its own shows the default's, or the built-in one.
-  for (const [name, value] of [['ConnectTimeout', '15'], ['ServerAliveInterval', '10'], ['ServerAliveCountMax', '3']])
+  for (const [name, value] of [['tcp_timeout', '15'], ['keepalive_interval', '10'], ['keepalive_max', '3']])
     await expect(form.locator(`[name="ssh.${name}"]`)).toHaveAttribute('placeholder', value);
   await section('Terminal');
   const webgl = form.getByRole('button', { name: 'WebGL Rendering', exact: true });
@@ -271,10 +270,6 @@ await withDirectory('profiles', async (directory, cleanup) => {
   await form.locator('[data-path="auth.passphrase"]').getByRole('button', { name: 'Browse…' }).click();
   await expect.poll(() => application.evaluate(() => globalThis.rigBrowsed)).toBe(1);
   await expect(form.locator('[name="auth.passphrase.value"]')).toHaveValue('keys/passphrase ');
-  await section('Algorithms');
-  await expect(form.locator('[name="ssh.Ciphers"]')).toHaveValue('aes256-ctr');
-  await expect(form.locator('[name="ssh.HostKeyAlgorithms"]')).toHaveAttribute('placeholder', '+ssh-rsa');
-  await expect(form.locator('[name="ssh.MACs"]')).toHaveAttribute('placeholder', 'OpenSSH Default');
   await section('Connection');
   await form.locator('[name="name"]').fill('Alpha edited');
   await reset('Username', 'user');
@@ -284,7 +279,6 @@ await withDirectory('profiles', async (directory, cleanup) => {
   assert.deepEqual(await readProfile('alpha'), {
     name: 'Alpha edited', host: 'bücher.example.invalid', tags: ['database'], port: 2222,
     auth: { method: 'auto', agent: ' /tmp/agent socket ', password: { literal: 'saved-secret' }, passphrase: { file: 'keys/passphrase ' } },
-    ssh: { Ciphers: 'aes256-ctr' },
   });
   console.log('Editing shows profile overrides and inherited placeholders. Enter saves the profile.');
 
@@ -327,8 +321,6 @@ await withDirectory('profiles', async (directory, cleanup) => {
   await tagField.fill('edge');
   await section('Authentication');
   await form.locator('[name="auth.password.value"]').fill('replaced-secret');
-  await section('Algorithms');
-  await reset('Ciphers', 'ssh.Ciphers');
   await button('Save').click();
   await expect(form).toBeHidden();
   const alpha = await readProfile('alpha');
@@ -442,26 +434,25 @@ await withDirectory('profiles', async (directory, cleanup) => {
   await form.locator('[name="host"]').fill('127.0.0.1');
   // Enter saves and connects. An error shows its section and takes focus there, and Enter then tries again.
   await section('SSH Options');
-  await form.locator('[name="ssh.ConnectTimeout"]').fill('bad-time');
+  await form.locator('[name="ssh.tcp_timeout"]').fill('bad-time');
   await section('Connection');
   await form.locator('[name="host"]').press('Enter');
   await expect(form.getByRole('tab', { name: /^SSH Options/ })).toHaveAttribute('aria-selected', 'true');
-  await expect(form.locator('[name="ssh.ConnectTimeout"]')).toBeFocused();
-  await expect(fieldError('ssh.ConnectTimeout')).toHaveText('OpenSSH rejected ConnectTimeout');
-  await form.locator('[name="ssh.ConnectTimeout"]').fill('5m');
-  await form.locator('[name="ssh.ServerAliveCountMax"]').fill('1001');
-  await form.locator('[name="ssh.LogLevel"]').fill('DEBUG1');
-  await form.locator('[name="ssh.ConnectTimeout"]').press('Enter');
+  await expect(form.locator('[name="ssh.tcp_timeout"]')).toBeFocused();
+  await expect(fieldError('ssh.tcp_timeout')).toBeVisible();
+  await form.locator('[name="ssh.tcp_timeout"]').fill('300');
+  await form.locator('[name="ssh.keepalive_max"]').fill('1001');
+  await form.locator('[name="ssh.tcp_timeout"]').press('Enter');
   await expect(form).toBeHidden();
   await waitState(s => s.connections.some(c => c.profileId === 'gamma-server' && c.status === 'connected'), 'gamma connected');
-  assert.deepEqual(await readProfile('gamma-server'), { name: 'Gamma Server', host: '127.0.0.1', ssh: { ConnectTimeout: '5m', ServerAliveCountMax: 1001, LogLevel: 'DEBUG1' } });
+  assert.deepEqual(await readProfile('gamma-server'), { name: 'Gamma Server', host: '127.0.0.1', ssh: { tcp_timeout: 300, keepalive_max: 1001 } });
   await newProfile();
   await form.locator('#field-profile-id').fill('broken');
   await form.locator('[name="host"]').fill('127.0.0.1');
-  await section('Algorithms');
-  await form.locator('[name="ssh.Ciphers"]').fill('not-a-supported-cipher');
+  await section('SSH Options');
+  await form.locator('[name="ssh.keepalive_interval"]').fill('0');
   await button('Save and Connect').click();
-  await expect(fieldError('ssh.Ciphers')).toHaveText('OpenSSH rejected Ciphers');
+  await expect(fieldError('ssh.keepalive_interval')).toBeVisible();
   await assert.rejects(readProfile('broken'), { code: 'ENOENT' });
   await button('Cancel').click();
   assert.equal((await state()).connections.length, 2);
@@ -519,49 +510,6 @@ await withDirectory('profiles', async (directory, cleanup) => {
   assert.deepEqual(await readdir(folder), saved);
   console.log('A connection request finishing after Cancel leaves the next form open, a number field steps within its range, an incomplete number blocks Connect until cleared, and unsaved connections use the defaults without writing the file.');
 
-  // The command preview copies the command it shows, and offers nothing to copy while it shows an error. In a short
-  // window only the section in view scrolls, with the sections, the preview and the actions in view.
-  const windowSize = await application.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; const size = window.getSize(); window.setSize(800, 500); return size; });
-  await newProfile();
-  await form.locator('[name="host"]').fill('example.invalid');
-  await button('Preview Command').click();
-  const command = form.locator('.command');
-  await expect(command).toContainText('example.invalid');
-  const layout = await form.evaluate(dialog => {
-    const overflow = selector => { const node = dialog.querySelector(selector); return node.scrollHeight - node.clientHeight; };
-    const inside = selector => { const box = dialog.querySelector(selector).getBoundingClientRect(), outer = dialog.getBoundingClientRect(); return box.top >= outer.top && box.bottom <= outer.bottom; };
-    return { dialog: overflow('.form-shell') + dialog.scrollHeight - dialog.clientHeight, nav: overflow('.section-nav'), panels: overflow('.section-panels') > 0, visible: ['.section-nav', '.command-preview', '.dialog-actions'].every(inside) };
-  });
-  assert.deepEqual(layout, { dialog: 0, nav: 0, panels: true, visible: true });
-  await expect(button('Save and Connect')).toBeInViewport();
-  await expect(command).toHaveJSProperty('tabIndex', 0);
-  await profileId.press('Tab');
-  await expect(command).toBeFocused();
-  await dialogs.keyboard.press('PageDown');
-  await expect.poll(() => command.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-  await dialogs.keyboard.press('Tab');
-  await expect(button('Copy Command')).toBeFocused();
-  const clipboard = () => application.evaluate(({ clipboard }) => clipboard.readText());
-  await button('Copy Command').click();
-  await expect.poll(clipboard).toBe(await command.textContent());
-  // Copy commits the pending tag on blur without changing the preview inputs or losing the click.
-  await tagField.fill('pending');
-  await expect(tagField).toBeFocused();
-  await expect(chips).toHaveCount(0);
-  await expect(button('Copy Command')).toBeEnabled();
-  await application.evaluate(({ clipboard }) => clipboard.writeText('Before copying with a pending tag'));
-  await button('Copy Command').click();
-  await expect(chips).toHaveText(['pending']);
-  await expect(tagField).toHaveValue('');
-  await expect.poll(clipboard).toBe(await command.textContent());
-  await port.fill('0');
-  await expect(command).toHaveClass(/error/);
-  await expect(button('Copy Command')).toBeHidden();
-  await profileId.press('Tab');
-  await expect(button('Preview Command')).toBeFocused();
-  await button('Cancel').click();
-  await application.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), windowSize);
-  console.log('In a short window only the section in view scrolls. Copy writes a valid preview to the desktop clipboard even when the click commits a pending tag.');
 
   await rm(folder, { recursive: true });
   await api('reloadConfig');

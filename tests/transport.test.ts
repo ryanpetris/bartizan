@@ -72,7 +72,7 @@ test('backend shutdown drains active work and rejects queued work', async () => 
   const held = new Promise<void>(resolve => { release = resolve; });
   let finished = false, closed = false, queuedRan = false;
   const backend = await createBackend({
-    config: directory, helper: join(directory, 'askpass.cjs'),
+    config: directory,
     capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false }, send: () => {},
     extend({ handle, serialize }) {
       handle('hold', () => serialize(async () => { started(); await held; finished = true; }));
@@ -103,7 +103,7 @@ test('state reuses redacted profiles until a successful configuration change', a
   const directory = await mkdtemp(join(tmpdir(), 'bartizan-state-'));
   const file = join(directory, 'profiles/test.yaml');
   const backend = await createBackend({
-    config: directory, helper: '', send() {},
+    config: directory, send() {},
     capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false },
   });
   try {
@@ -136,7 +136,7 @@ test('saved tab summaries omit commands and VNC secrets and respect desktop capa
     '  monitor: {type: terminal, command: private-command}',
   ].join('\n') });
   for (const vnc of [true, false]) {
-    const backend = await createBackend({ config: directory, helper: '', send() {},
+    const backend = await createBackend({ config: directory, send() {},
       capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc } });
     try {
       const draft = await backend.request('profile-draft', ['demo']);

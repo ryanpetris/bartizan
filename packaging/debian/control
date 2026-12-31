@@ -12,6 +12,6 @@ Homepage: https://github.com/ryanpetris/bartizan
 
 Package: bartizan
 Architecture: amd64
-Depends: ${misc:Depends}, ${shlibs:Depends}, openssh-client
+Depends: ${misc:Depends}, ${shlibs:Depends}
 Description: SSH terminals and remote browsing
  SSH terminal sessions with remote browser and application sessions.

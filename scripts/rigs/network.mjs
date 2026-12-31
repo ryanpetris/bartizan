@@ -38,7 +38,7 @@ await withDirectory('network', async (directory, cleanup) => {
     unchecked: { host, trust: { on_unknown: 'ignore' }, auth: automatic },
     strict: { host, trust: { on_unknown: 'reject' }, auth: automatic },
     password: { host, auth: { method: 'password', password: literal } },
-    agent: { host, auth: { method: 'agent' }, ssh: { ForwardAgent: true } },
+    agent: { host, auth: { method: 'agent' }, ssh: { forward_agent: true } },
     interactive: { host, auth: { method: 'keyboard-interactive' } },
     cancelled: { host, auth: { method: 'password' }, tabs: { task: { type: 'terminal', command: 'echo task' } } },
   }, {}, { port, user: 'node', trust: { on_unknown: 'accept-new' } });
@@ -51,7 +51,7 @@ await withDirectory('network', async (directory, cleanup) => {
   const terminalOutput = async id => output((await app.state()).terminals.find(terminal => terminal.connectionId === id).id);
   const rejected = async (id, ...messages) => {
     const state = await status(id, 'closed');
-    assert.equal(state.connections.find(connection => connection.id === id).exitCode, 255);
+    assert.equal(state.connections.find(connection => connection.id === id).exitCode, 1);
     await waitFor(async () => { const text = await terminalOutput(id); return messages.every(message => text.includes(message)); }, messages.join(' and '));
   };
 
@@ -60,7 +60,7 @@ await withDirectory('network', async (directory, cleanup) => {
   assert.ok(!uncheckedState.challenges.some(item => item.connectionId === unchecked));
   assert.equal(uncheckedState.profiles.find(p => p.id === 'unchecked').spec.trust.pinned, undefined);
   await api('disconnect', unchecked);
-  await rejected(await connect('strict'), 'Host key verification failed');
+  await rejected(await connect('strict'), 'Unknown host key');
   console.log('Automatic password authentication signs in without prompts, and an unchecked host key is not trusted later.');
 
   const connection = await connect('password');

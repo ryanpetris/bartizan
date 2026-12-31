@@ -8,7 +8,7 @@ Bartizan runs on Linux x86-64 and macOS on Apple Silicon. Download a package fro
 
 Open the `.dmg` and drag Bartizan into Applications. Open Bartizan once, then go to **System Settings → Privacy & Security → Open Anyway** and confirm the launch. The app uses an ad-hoc signature and is not notarized; no Apple Developer ID is required to build it. See [Apple's instructions](https://support.apple.com/guide/mac-help/mh40616/mac) for approving the app.
 
-Bartizan uses the system OpenSSH client. Closing the main window quits the app, with confirmation when connections are active. **Command-Q** quits directly.
+Bartizan bundles its own SSH client. Closing the main window quits the app, with confirmation when connections are active. **Command-Q** quits directly.
 
 ## Linux
 
@@ -19,9 +19,9 @@ Bartizan uses the system OpenSSH client. Closing the main window quits the app, 
 | Arch `.pkg.tar.zst` | Install with `sudo pacman -U ./bartizan-*.pkg.tar.zst`. |
 | `.tar.gz` | Extract the archive and run `AppRun` from the extracted directory. |
 
-OpenSSH must be installed. Chromium's sandbox needs working user namespaces, or the setuid `chrome-sandbox` helper that the Debian and Arch packages install. Bartizan refuses to start with the sandbox turned off.
+Chromium's sandbox needs working user namespaces, or the setuid `chrome-sandbox` helper that the Debian and Arch packages install. Bartizan refuses to start with the sandbox turned off.
 
-Debian packages support Debian 13, Ubuntu 24.04 and Ubuntu 26.04. Their filenames include `trixie`, `noble`, or `resolute` respectively. Native packages install OpenSSH and the required system libraries through the package manager.
+Debian packages support Debian 13, Ubuntu 24.04 and Ubuntu 26.04. Their filenames include `trixie`, `noble`, or `resolute` respectively. Native packages install the required system libraries through the package manager.
 
 ## First Connection
 

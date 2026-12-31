@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { withDirectory, sshProfile, launch, waitFor, chooseOption, writeConfig } from './lib/harness.mjs';
-import { password, startVncHost, vncProcesses } from './lib/vnc-server.mjs';
+import { password, startVncHost } from './lib/vnc-server.mjs';
 
 const red = [204, 34, 51], green = [34, 187, 68], blue = [34, 68, 204], clipboardLimit = 128 * 1024;
 const reachable = (host, port) => new Promise(resolve => {
@@ -150,7 +150,6 @@ await withDirectory('vnc', async (directory, cleanup) => {
   const second = await create({ host: '192.0.2.20', port: 5901 });
   await painted(red);
   await expect(row(second)).toContainText('192.0.2.20:5901');
-  await expect.poll(() => vncProcesses(application).length).toBe(2);
   const beforeFirst = (await host.inputs(0)).length;
   const windowSize = await application.evaluate(({ BrowserWindow }) => {
     const window = BrowserWindow.getAllWindows()[0];
@@ -657,7 +656,6 @@ await withDirectory('vnc', async (directory, cleanup) => {
   }, fullSize);
   console.log('A narrow, zoomed toolbar keeps every control in reach, and a submenu taller than the room scrolls beside a menu that stays in place.');
 
-  const processes = vncProcesses(application).length;
   await tool('VNC Menu').click();
   await app.menu.choose('Quality');
   await app.menu.choose('9', 1);
@@ -690,7 +688,6 @@ await withDirectory('vnc', async (directory, cleanup) => {
   await expect(page.locator('.vnc-view:not([hidden]) .vnc-status [role="status"]')).toHaveText('Closed');
   await expect(page.locator('.vnc-view:not([hidden]) .vnc-error')).toHaveCount(0);
   await expect(toolbar).toHaveCount(0);
-  await expect.poll(() => vncProcesses(application).length).toBe(processes - 1);
   await reconnect(first);
   await credentials(password);
   await waitState(s => s.vncs.some(v => v.id === first && v.attempt !== disconnected && v.status === 'connected'));
@@ -717,7 +714,6 @@ await withDirectory('vnc', async (directory, cleanup) => {
   const cancelled = await create();
   await credentials(null);
   await closed(cancelled);
-  await expect.poll(() => vncProcesses(application).length).toBe(2);
   await api('closeVnc', connection, cancelled);
   console.log('All themes select, reorder and fit VNC tabs; cancelling authentication releases its channel.');
 
@@ -738,15 +734,15 @@ await withDirectory('vnc', async (directory, cleanup) => {
   await api('setFullscreen', 'content');
   await expect(page.locator('html')).toHaveAttribute('data-fullscreen', 'content');
   await host.command('drop-ssh');
-  await waitState(s => s.connections.find(c => c.id === connection)?.status === 'closed', 'SSH master loss');
+  await waitState(s => s.connections.find(c => c.id === connection)?.status === 'closed', 'SSH connection loss');
   await closed(first);
   await expect(page.locator('html')).toHaveAttribute('data-fullscreen', '');
   await expect(page.locator('.connection-reconnect')).toBeVisible();
   const dropHistory = await application.evaluate(() => globalThis.vncHistory);
-  const masterClosed = dropHistory.findIndex(s => s.connections.some(c => c.id === connection && c.status === 'closed'));
+  const connectionClosed = dropHistory.findIndex(s => s.connections.some(c => c.id === connection && c.status === 'closed'));
   const channelClosed = dropHistory.findIndex(s => s.vncs.some(v => v.id === first && v.attempt === beforeDrop && v.status === 'closed'));
-  assert.ok(masterClosed >= 0 && channelClosed >= 0, 'Both SSH and VNC closures reach the renderer');
-  console.log(`SSH loss publishes ${masterClosed <= channelClosed ? 'master then VNC' : 'VNC then master'} closure.`);
+  assert.ok(connectionClosed >= 0 && channelClosed >= 0, 'Both SSH and VNC closures reach the renderer');
+  console.log(`SSH loss publishes ${connectionClosed <= channelClosed ? 'SSH then VNC' : 'VNC then SSH'} closure.`);
   await api('reconnect', connection);
   await credentials(password);
   await painted(red);
@@ -754,7 +750,7 @@ await withDirectory('vnc', async (directory, cleanup) => {
   assert.equal((await session(second)).status, 'closed', 'Server-closed VNC does not resume with SSH');
   await reconnect(second);
   await painted(red);
-  console.log('Server EOF and SSH master loss reconnect at the same ID and destination; only interrupted VNC tabs resume with SSH.');
+  console.log('Server EOF and SSH connection loss reconnect at the same ID and destination; only interrupted VNC tabs resume with SSH.');
 
   const other = await api('connect', { profileId: 'other' });
   await waitState(s => s.connections.find(c => c.id === other)?.status === 'connected');
@@ -762,12 +758,9 @@ await withDirectory('vnc', async (directory, cleanup) => {
   await api('disconnect', other);
   await api('removeConnection', other);
   await app.chooseConnection(connection);
-  const running = vncProcesses(application);
-  assert.equal(running.length, 2);
   await page.reload();
   await page.waitForFunction(() => window.bartizan);
   await waitState(s => s.vncs.length === 2 && s.vncs.every(v => v.status === 'closed'), 'renderer reload cleanup');
-  await expect.poll(() => vncProcesses(application)).toEqual([]);
   await app.chooseConnection(connection);
   await reconnect(first);
   await credentials(password);
@@ -775,7 +768,6 @@ await withDirectory('vnc', async (directory, cleanup) => {
   await row(first).hover();
   await row(first).locator('..').getByRole('button', { name: 'Close localhost:5900', exact: true }).click();
   await waitState(s => !s.vncs.some(v => v.id === first));
-  await expect.poll(() => vncProcesses(application)).toEqual([]);
   await api('closeVnc', connection, second);
   await waitState(s => s.vncs.length === 0);
   const history = await application.evaluate(() => globalThis.vncHistory);
@@ -789,7 +781,7 @@ await withDirectory('vnc', async (directory, cleanup) => {
     assert.equal(source.includes('192.0.2.20'), false);
   }
   assert.deepEqual(app.errors, []);
-  console.log('Renderer reload and tab close release SSH channels; manual reconnect asks for credentials again, and the helper never starts.');
+  console.log('Renderer reload closes VNC sessions; manual reconnect asks for credentials again, and the helper never starts.');
 
   const blockViewer = block => application.evaluate(({ BrowserWindow }, block) => {
     const requests = BrowserWindow.getAllWindows()[0].webContents.session.webRequest;
@@ -804,13 +796,11 @@ await withDirectory('vnc', async (directory, cleanup) => {
   const view = page.locator('.vnc-view:not([hidden])');
   await expect(view.getByRole('status')).toHaveText('Closed');
   await expect(view.locator('.vnc-error')).toHaveText('VNC viewer failed to load');
-  await expect.poll(() => vncProcesses(application)).toEqual([]);
   const unloadedAttempt = (await session(unloaded)).attempt;
   await reconnect(unloaded);
   await waitState(s => s.vncs.some(v => v.id === unloaded && v.attempt !== unloadedAttempt && v.status === 'closed'), 'a closed reconnect attempt');
   await expect(view.locator('.vnc-error')).toHaveText('VNC viewer failed to load');
   await expect(view.getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible();
-  await expect.poll(() => vncProcesses(application)).toEqual([]);
   await row(unloaded).hover();
   await row(unloaded).locator('..').getByRole('button', { name: 'Close localhost:5900', exact: true }).click();
   await waitState(s => s.vncs.length === 0);
@@ -823,7 +813,6 @@ await withDirectory('vnc', async (directory, cleanup) => {
   await painted(red);
   await api('closeVnc', connection, reloaded);
   await waitState(s => s.vncs.length === 0);
-  await expect.poll(() => vncProcesses(application)).toEqual([]);
   assert.deepEqual(app.errors, []);
   console.log('A viewer that fails to load closes each attempt and its channel, offers reconnect and close, and loads again after a reload.');
 

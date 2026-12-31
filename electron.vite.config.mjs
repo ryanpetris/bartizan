@@ -11,11 +11,10 @@ export default defineConfig(({ mode }) => ({
       lib: {
         entry: {
           main: resolve('src/main/main.ts'), server: resolve('src/web/entry.ts'),
-          askpass: resolve('src/main/askpass-helper.ts'), 'host-key': resolve('src/main/host-key-helper.ts'),
         },
         formats: ['cjs'],
       },
-      rolldownOptions: { output: { entryFileNames: '[name].cjs', chunkFileNames: 'chunks/[name]-[hash].cjs' } },
+      rolldownOptions: { output: { entryFileNames: '[name].cjs', chunkFileNames: '[name]-[hash].cjs' } },
     },
     plugins: [{
       name: 'bartizan-program-text',

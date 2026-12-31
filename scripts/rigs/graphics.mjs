@@ -256,7 +256,7 @@ await withDirectory('graphics', async (directory, cleanup) => {
   console.log('Graphics errors persist through backend updates and history clearing, resolve per terminal, and collapse to one global failure.');
 
 
-  // A renderer crash must not end the SSH master or its remote shells. The Playwright page stays crashed after the
+  // A renderer crash must not end the SSH connection or its remote shells. The Playwright page stays crashed after the
   // window reloads, so the rig reaches the new renderer through the main process.
   const inWindow = script => application.evaluate(({ BrowserWindow }, script) => BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(script), script);
   await application.evaluate(({ BrowserWindow }) => {

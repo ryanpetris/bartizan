@@ -90,7 +90,7 @@ test('startup converts v2 files in place and preserves effective settings, paths
   }, stringify({
     host: 'example.invalid', username: 'deploy', port: 2222, label: 'Shared',
     auth: { agent: 'SSH_AUTH_SOCK', identity_files: ['keys/work'], password: { source: 'literal', value: 'private' }, passphrase: { source: 'file', path: 'secret' } },
-    host_keys: { policy: 'strict', public_keys: pinned }, ssh: { Compression: true },
+    host_keys: { policy: 'strict', public_keys: pinned }, ssh: { compression: true },
     terminal: { font: 'Terminal', font_size: 16, scrollback: 0, webgl: false }, remote_sessions: false,
   }));
   chmodSync(profile, 0o640);
@@ -107,7 +107,7 @@ test('startup converts v2 files in place and preserves effective settings, paths
   assert.deepEqual(parseConfiguration(join(root, 'defaults.yaml')), {
     user: 'deploy', port: 2222,
     auth: { agent: true, key_files: ['keys/work'], password: { literal: 'private' }, passphrase: { file: 'secret' } },
-    trust: { on_unknown: 'reject', pinned }, ssh: { Compression: true },
+    trust: { on_unknown: 'reject', pinned }, ssh: { compression: true },
   });
   assert.deepEqual(catalog.settings, {
     ui: { theme: 'tabs', font: '', color_mode: 'light', focus_outlines: 'always' },

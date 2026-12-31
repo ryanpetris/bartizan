@@ -35,8 +35,7 @@ jobs:
         run: |
           npm ci
           make check
-          node scripts/check-pty.cjs
-          ELECTRON_RUN_AS_NODE=1 npx --no-install electron scripts/check-pty.cjs
+          node scripts/rigs/ssh-backend.mjs
   linux:
     needs: validate
     runs-on: ubuntu-24.04
@@ -190,12 +189,9 @@ jobs:
       - name: Build package and check native runtime
         run: |
           npm ci
-          node scripts/check-pty.cjs
-          ELECTRON_RUN_AS_NODE=1 npx --no-install electron scripts/check-pty.cjs
           make mac
           executable=release/mac-arm64/Bartizan.app/Contents/MacOS/Bartizan
-          root=release/mac-arm64/Bartizan.app/Contents/Resources/app.asar
-          ELECTRON_RUN_AS_NODE=1 "$executable" scripts/check-pty.cjs "$root" "$BARTIZAN_VERSION"
+          release/mac-arm64/Bartizan.app/Contents/Resources/bartizan-ssh </dev/null
           node scripts/check-serve.mjs "$executable"
       - name: Record checksums
         working-directory: release

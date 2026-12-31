@@ -118,7 +118,7 @@ export async function testProfileLaunch(app, config, url) {
     };
     assert.equal(await noIdentityFiles(), 'None');
     await chooseOption(dialogs.locator('[name="auth.method"]'), 'auto');
-    assert.equal(await noIdentityFiles(), 'OpenSSH Default');
+    assert.equal(await noIdentityFiles(), 'None');
     assert.equal((await state()).connections.length, 0);
     await dialogs.getByRole('button', { name: 'Cancel', exact: true }).click();
 

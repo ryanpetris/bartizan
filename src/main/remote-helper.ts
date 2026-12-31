@@ -1,13 +1,13 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { SshChannel } from './ssh-channel';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import program from './remote-helper.pyz';
 import helperLoader from './remote-helper/loader.py?raw';
 export { helperLoader };
 import type { ProcessReport } from '../shared';
-import type { Spec } from '../core/config';
+import type { SshConnection } from './ssh-connection';
 import type { HelperMessage, HelperRequest } from '../helper-messages';
-import { channelArgs, loginCommand, quoteShell, sessionError } from './remote-sessions';
+import { loginCommand, quoteShell, sessionError } from './remote-sessions';
 
 
 const source = Buffer.from(program, 'base64');
@@ -59,9 +59,9 @@ export function helperMessageReader() {
   };
 }
 
-/** One streaming channel per SSH master. Reconnection never replays commands. */
+/** One streaming channel per SSH connection. Reconnection never replays commands. */
 export class RemoteHelper {
-  private child?: ChildProcessWithoutNullStreams;
+  private child?: SshChannel;
   private retry?: ReturnType<typeof setTimeout>;
   private watchdog?: ReturnType<typeof setTimeout>;
   private stopped = false;
@@ -73,7 +73,7 @@ export class RemoteHelper {
   private ready?: Promise<void>;
   private resolveReady?: () => void;
   private rejectReady?: (error: Error) => void;
-  constructor(private socket: string, private spec: Spec, private receive: (message: HelperMessage) => void, private initialize: () => HelperRequest[], private report: (record: ProcessReport) => void) {
+  constructor(private transport: SshConnection, private receive: (message: HelperMessage) => void, private initialize: () => HelperRequest[], private report: (record: ProcessReport) => void) {
     this.report({ id: this.id, name: 'Bartizan Helper', status: 'starting' });
     this.start();
   }
@@ -90,11 +90,11 @@ export class RemoteHelper {
   async send(message: HelperRequest): Promise<void> {
     const child = this.child;
     await this.ready;
-    if (!child || child !== this.child || child.killed || !child.stdin.writable) return Promise.reject(new Error('Remote helper is disconnected'));
+    if (!child || child !== this.child || !child.stdin.writable) return Promise.reject(new Error('Remote helper is disconnected'));
     return new Promise((resolve, reject) => child.stdin.write(JSON.stringify(message) + '\n', error => error ? reject(error) : resolve()));
   }
   reconfigure() {
-    if (!this.initialized || !this.child || this.child.killed) return;
+    if (!this.initialized || !this.child) return;
     for (const request of this.initialize()) this.child.stdin.write(JSON.stringify(request) + '\n');
   }
   private start() {
@@ -104,11 +104,11 @@ export class RemoteHelper {
     void this.ready.catch(() => {});
     const marker = `bartizan-${randomUUID()}`;
     const command = loginCommand(`printf '%s\\n' ${quoteShell(marker)}; exec /usr/bin/env python3 -u -c ${quoteShell(helperLoader)} ${source.length}`);
-    const child = this.child = spawn('ssh', [...channelArgs(this.socket, this.spec), '-T', '--', this.spec.host!, command], { stdio: 'pipe', env: { ...process.env, LC_ALL: 'C' } });
+    const child = this.child = this.transport.open({ command });
     let buffer = '', diagnostic = '', framed = false, failure = '';
     const readMessage = helperMessageReader();
     const active = () => !this.stopped && this.child === child;
-    const fail = (message: string) => { failure = message; child.kill(); };
+    const fail = (message: string) => { failure = message; child.close(); };
     const arm = (ms: number) => {
       clearTimeout(this.watchdog);
       this.watchdog = setTimeout(() => { if (active()) fail('Remote helper timed out'); }, ms);
@@ -142,8 +142,8 @@ export class RemoteHelper {
       }
       if (Buffer.byteLength(buffer) > maxRecordBytes) fail('Remote helper message is too large');
     });
-    child.on('error', error => { failure = error.message; });
-    child.on('close', () => {
+    child.on('close', (_, error) => {
+      failure ||= error;
       if (!active()) return;
       this.rejectReady?.(new Error(failure || 'Remote helper disconnected'));
       this.initialized = false; this.pid = undefined;
@@ -168,7 +168,7 @@ export class RemoteHelper {
     if (child) {
       this.report({ id: this.id, name: 'Bartizan Helper', status: 'stopping', pid: this.pid });
       child.stdin.end();
-      const deadline = setTimeout(() => child.kill(), 25000);
+      const deadline = setTimeout(() => child.close(), 25000);
       deadline.unref();
       child.once('close', () => { clearTimeout(deadline); this.report({ id: this.id, status: 'stopped' }); });
     } else this.report({ id: this.id, status: 'stopped' });

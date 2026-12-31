@@ -1,28 +1,27 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { mkdir, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { launch, sshProfile, startSshd, waitFor, withDirectory, writeConfig } from './lib/harness.mjs';
 
 await withDirectory('quit', async (directory, cleanup) => {
   const sshd = await startSshd(directory);
   cleanup(sshd.stop);
   const config = await writeConfig(directory, { first: sshProfile(sshd), second: sshProfile(sshd) });
-  const temporary = join(directory, 'tmp');
-  await mkdir(temporary);
-  /** Launches the application with the given profiles connected; `closed()` waits for it to exit and checks it left no temporary directories. */
+  const processes = () => execFileSync('ps', ['-eo', 'pid=,ppid=,comm='], { encoding: 'utf8' })
+    .trim().split('\n').map(line => line.trim().split(/\s+/));
   const start = async (...profiles) => {
-    const app = await launch(directory, config, { env: { TMPDIR: temporary } });
+    const app = await launch(directory, config);
     let exited = false;
     app.application.once('close', () => { exited = true; });
     cleanup(() => exited || app.close());
     for (const profileId of profiles) await app.api('connect', { profileId });
     await app.waitState(s => s.connections.filter(c => c.status === 'connected').length === profiles.length, 'connections');
     for (const { id } of (await app.state()).connections) await app.api('newBrowser', id);
-    assert.ok((await readdir(temporary)).some(name => name.startsWith('bartizan-auth-')));
+    const children = processes().filter(([, parent, name]) => Number(parent) === app.application.process().pid && name === 'bartizan-ssh').map(([pid]) => pid);
+    assert.equal(children.length, profiles.length);
     const closed = async () => {
       await waitFor(() => exited, 'the application to exit');
-      assert.deepEqual((await readdir(temporary)).filter(name => /^bartizan-(auth|ssh)-/.test(name)), []);
+      await waitFor(() => !processes().some(([pid]) => children.includes(pid)), 'the SSH clients to exit');
     };
     return { ...app, closed };
   };
@@ -70,7 +69,7 @@ await withDirectory('quit', async (directory, cleanup) => {
   await dialog.getByRole('button', { name: 'Quit', exact: true }).click();
   await app.closed();
   assert.deepEqual(app.errors, []);
-  console.log('Quit closes the application and removes its temporary directories.');
+  console.log('Quit closes the application and stops its SSH clients.');
 
   // Quitting the application does not ask, nor does closing the window once no connection is live.
   const quitting = await start('first');

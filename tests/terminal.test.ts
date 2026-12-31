@@ -1,10 +1,10 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import type { IPty } from 'node-pty';
+import type { SshChannel } from '../src/main/ssh-channel';
 import { connectionFixture } from './connection-fixture';
 import { TerminalController, flowLimits, maxPtyDimension } from '../src/main/terminal';
 import { Sessions } from '../src/main/sessions';
-import type { Askpass } from '../src/main/askpass';
+import type { Challenges } from '../src/main/challenges';
 
 function fixture(t: TestContext) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
@@ -12,7 +12,7 @@ function fixture(t: TestContext) {
   const { connection } = connectionFixture();
   const terminal = new TerminalController(connection, () => {});
   terminal.cols = 80; terminal.rows = 24;
-  terminal.process = { resize: (cols: number, rows: number) => sizes.push([cols, rows]), kill: () => {} } as unknown as IPty;
+  terminal.process = { resize: (cols: number, rows: number) => sizes.push([cols, rows]), close: () => {}, stdout: {}, stderr: { pause() {}, resume() {} }, stdin: {} } as unknown as SshChannel;
   return { terminal, sizes };
 }
 
@@ -38,7 +38,7 @@ test('repainting fits the native window size at both row extremes', t => {
 test('terminal input reaches only its named PTY attempt', t => {
   const { terminal } = fixture(t);
   const writes: string[] = [];
-  Object.assign(terminal.process!, { write: (data: string) => writes.push(data) });
+  Object.assign(terminal.process!.stdin, { write: (data: string) => writes.push(data) });
   terminal.info.attempt = 'old';
   assert.equal(terminal.input('first'), 'old');
   terminal.info.attempt = 'current';
@@ -98,10 +98,10 @@ test('reconnect errors append red terminal output without clearing history', () 
 test('output pauses while every client is behind and resumes once one catches up', t => {
   const { terminal } = fixture(t);
   const { configuration } = connectionFixture();
-  const sessions = new Sessions({} as Askpass, '', () => {}, () => {}, () => {}, configuration);
+  const sessions = new Sessions({} as Challenges, () => {}, () => {}, () => {}, configuration);
   sessions.terminals.set(terminal.info.id, terminal);
   const calls: string[] = [];
-  Object.assign(terminal.process!, { pause: () => calls.push('pause'), resume: () => calls.push('resume') });
+  Object.assign(terminal.process!.stdout, { pause: () => calls.push('pause'), resume: () => calls.push('resume') });
   const { id } = terminal.info, { pause, resume } = flowLimits;
   sessions.sent(id, pause * 4);
   assert.deepEqual(calls, [], 'Output with no client attached is not held back');
@@ -132,23 +132,23 @@ test('output pauses while every client is behind and resumes once one catches up
   assert.deepEqual(calls.slice(-2), ['pause', 'resume'], 'A terminal with no clients left runs freely');
 });
 
-test('a paused terminal reads on once its child has exited, keeping its last output', t => {
-  const { terminal } = fixture(t);
-  const calls: string[] = [];
-  let exited = false;
-  t.mock.method(process, 'kill', (pid: number, signal: number) => {
-    assert.deepEqual([pid, signal], [4242, 0]);
-    if (exited) throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
-    return true;
-  });
-  Object.assign(terminal.process!, { pid: 4242, pause: () => calls.push('pause'), resume: () => calls.push('resume') });
-  terminal.unprocessed.set('a', flowLimits.pause + 1);
+for (const interrupted of [false, true]) test('terminal drains paused output on ' + (interrupted ? 'transport loss' : 'exit'), async () => {
+  const { SshChannel } = await import('../src/main/ssh-channel');
+  const channel = new SshChannel(() => {});
+  const { connection } = connectionFixture();
+  const output: string[] = [];
+  const terminal = new TerminalController(connection, (_, text) => output.push(text));
+  terminal.start({ connected: true, open: () => channel } as unknown as import('../src/main/ssh-connection').SshConnection);
+  channel.receive({ event: 'open' });
+  terminal.unprocessed.set('client', flowLimits.pause + 1);
   terminal.pace();
-  t.mock.timers.tick(200);
-  assert.deepEqual(calls, ['pause']);
-  exited = true;
-  t.mock.timers.tick(50);
-  assert.deepEqual(calls, ['pause', 'resume']);
-  t.mock.timers.tick(200);
-  assert.deepEqual(calls, ['pause', 'resume']);
+  for (let i = 0; i < 30; ++i) channel.stdout.write('x'.repeat(4096));
+  channel.stderr.write('diagnostic');
+  assert.equal(output.length, 0);
+  if (interrupted) terminal.stop(true);
+  else channel.finish(0);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(output.join('').replace('diagnostic', ''), 'x'.repeat(30 * 4096));
+  assert.ok(output.includes('diagnostic'));
+  assert.equal(terminal.info.exitCode, interrupted ? undefined : 0);
 });

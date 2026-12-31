@@ -37,28 +37,8 @@ function ChallengeDialog({ challenge }: { challenge: Challenge }) {
   const passphrase = 'prompt' in challenge && challenge.secret === 'passphrase';
   const password = 'prompt' in challenge && challenge.secret === 'password';
   const responseLabel = passphrase ? 'Passphrase' : password ? 'Password' : 'Response';
-  const title = website
-    ? 'Website Sign-In'
-    : challenge.notification
-      ? 'Authentication'
-      : trust
-        ? 'Trust Host?'
-        : challenge.confirm
-          ? 'Confirm'
-          : passphrase
-            ? 'Key Passphrase'
-            : password
-              ? 'Password'
-              : 'Authentication';
-  const icon: IconName = website
-    ? 'globe'
-    : challenge.notification
-      ? 'key'
-      : trust || challenge.confirm
-        ? 'shield'
-        : passphrase
-          ? 'key'
-          : 'lock';
+  const title = website ? 'Website Sign-In' : trust ? 'Trust Host?' : passphrase ? 'Key Passphrase' : password ? 'Password' : 'Authentication';
+  const icon: IconName = website ? 'globe' : trust ? 'shield' : passphrase ? 'key' : 'lock';
   const color = workspace && sessionColor(workspace);
   async function answer(value: AuthAnswer) {
     if (pending.current) return;
@@ -83,7 +63,7 @@ function ChallengeDialog({ challenge }: { challenge: Challenge }) {
       node,
       username.current ??
         input.current ??
-        (website || (!website && challenge.confirm && !trust)
+        (website
           ? primary.current!
           : node.querySelector<HTMLButtonElement>('button')!),
       () => {
@@ -111,11 +91,10 @@ function ChallengeDialog({ challenge }: { challenge: Challenge }) {
         className="dialog-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!website && challenge.notification) return;
           void answer(
             website
               ? { username: username.current!.value, password: input.current!.value }
-              : trust || challenge.confirm
+              : trust
                 ? 'yes'
                 : input.current!.value,
           );
@@ -172,10 +151,10 @@ function ChallengeDialog({ challenge }: { challenge: Challenge }) {
             ) : (
               <pre className="prompt">{challenge.prompt.trim()}</pre>
             )}
-            {!trust && !challenge.notification && !challenge.confirm && (
+            {!trust && (
               <div className="stack-field">
                 <label htmlFor="auth-response">{responseLabel}</label>
-                <SecretInput inputRef={input} id="auth-response" label={responseLabel} disabled={busy} />
+                {challenge.echo ? <input ref={input} id="auth-response" disabled={busy} /> : <SecretInput inputRef={input} id="auth-response" label={responseLabel} disabled={busy} />}
               </div>
             )}
           </>
@@ -188,11 +167,9 @@ function ChallengeDialog({ challenge }: { challenge: Challenge }) {
           <Button disabled={busy} onClick={() => void answer(null)}>
             Cancel
           </Button>
-          {(website || !challenge.notification) && (
             <button ref={primary} type="submit" className="button primary" disabled={busy}>
-              {website ? 'Sign In' : trust ? (connection?.profileId ? 'Trust and Save' : 'Trust Once') : challenge.confirm ? 'Accept' : 'Continue'}
+              {website ? 'Sign In' : trust ? (connection?.profileId ? 'Trust and Save' : 'Trust Once') : 'Continue'}
             </button>
-          )}
         </footer>
       </form>
     </dialog>

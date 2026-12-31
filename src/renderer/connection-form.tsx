@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { settings, setting, type SectionId, type Method, type ProfileField } from '../profile-fields';
 import type { Spec } from '../core/config';
 import { builtins, profileIdPattern, type ProfileDraft, type ProfileChanges } from '../shared';
 import { Icon, IconButton, Button, NumberField, wholeNumber, useUnsavedNotice } from './ui';
-import { api, store, render, run, describeError, report, profileName, focusConnection, connectTarget } from './store';
+import { api, store, render, describeError, report, profileName, focusConnection, connectTarget } from './store';
 import { openModal } from './dialogs';
 import { openMenu } from './menu';
 import { ClosedDialog, Field, FormDialog, Sections } from './form-dialog';
@@ -15,7 +15,6 @@ import {
   get,
   set,
   format,
-  formatCommand,
 } from './spec-format';
 
 type FieldValue = {
@@ -296,7 +295,6 @@ function Control({
   inherited,
   inheritLabel,
   baseline,
-  method,
   error,
 }: {
   path: string;
@@ -305,7 +303,6 @@ function Control({
   inherited: unknown;
   inheritLabel: string;
   baseline: unknown;
-  method: Method;
   error?: string;
 }) {
   const [, label, , def] = setting(path),
@@ -315,7 +312,7 @@ function Control({
   const focusDetail = () =>
     requestAnimationFrame(() => host.current?.querySelector<HTMLInputElement>('input:not([hidden])')?.focus());
   const builtin = get(builtins, path);
-  const builtinLabel = builtin === undefined ? 'Built-in' : `Built-in (${format(path, builtin, method)})`;
+  const builtinLabel = builtin === undefined ? 'Built-in' : `Built-in (${format(path, builtin)})`;
   const select = (options: [string, string][], extra?: (mode: string) => void) => (
     <Select
       {...validity}
@@ -453,7 +450,7 @@ function Control({
     <div ref={host} className="stack">
       {select(
         [
-          ['none', format(path, [], method)],
+          ['none', format(path, [])],
           ['custom', 'Custom'],
         ],
         (mode) => {
@@ -478,7 +475,6 @@ type FormError = { path?: string; message: string; blur?: boolean };
 function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: unknown }) {
   const editing = draft.id !== undefined;
   const dialog = useRef<HTMLDialogElement>(null),
-    command = useRef<HTMLPreElement>(null),
     mounted = useRef(true),
     pending = useRef(false),
     focusError = useRef(false);
@@ -493,8 +489,6 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
     [section, setSection] = useState<SectionId>('connection');
   const [errors, setErrors] = useState<FormError[]>([]),
     [busy, setBusy] = useState<string>();
-  const [previewOpen, setPreviewOpen] = useState(false),
-    [preview, setPreview] = useState<{ text: string; error: boolean; inputs?: unknown[] }>({ text: '', error: false });
   const [unsavedNotice, hold] = useUnsavedNotice(),
     unsaved = useRef(false);
   const inherited = (path: string) => get(store.state.defaults, path) ?? get(store.state.settings, path);
@@ -503,7 +497,7 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
   const relevant = (path: string) => path === 'id' || (setting(path)[3].methods?.includes(method) ?? true);
   const inheritLabel = (path: string) => {
     const value = inherited(path);
-    return value === undefined ? 'Inherit' : `Inherit (${format(path, value, method)})`;
+    return value === undefined ? 'Inherit' : `Inherit (${format(path, value)})`;
   };
   const update = (path: string, patch: Partial<FieldValue>) => {
     setValues((previous) => ({ ...previous, [path]: { ...previous[path], ...patch } }));
@@ -580,10 +574,6 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
       ...previous.filter((error) => error.path !== path),
       ...(message ? [{ path, message, blur: true }] : []),
     ]);
-  /**
-   * Checks a changed field as focus leaves it, as the form and then the command preview would on submit. The preview's
-   * answer counts only while the field still has the value it checked.
-   */
   function validate(path: string) {
     if (!touched.has(path)) return;
     const value = values[path];
@@ -596,7 +586,7 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
     const settle = (message?: string) => {
       if (latestValues.current[path] === value) setFieldError(path, message);
     };
-    void api.profilePreview({ token: draft.token, ...collect().changes }).then(
+    void api.validateProfile({ token: draft.token, ...collect().changes }).then(
       () => settle(),
       (error) => settle(fieldIssues(describeError(error).fields).find((issue) => issue.path === path)?.message),
     );
@@ -612,44 +602,6 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
       mounted.current = false;
     };
   }, []);
-  // A preview is current, and so can be copied, only while the form has the inputs it was made from.
-  // State events include a fresh defaults object even when only another session has changed.
-  const previewInputs = [values, JSON.stringify(tagValues), touched, JSON.stringify(store.state.defaults)];
-  const previewCurrent = previewInputs.every((input, index) => input === preview.inputs?.[index]);
-  useEffect(() => {
-    if (!previewOpen) return;
-    const inputs = previewInputs;
-    let active = true;
-    const timer = setTimeout(() => {
-      const { changes, errors } = collect();
-      if (errors.length) {
-        setPreview({ text: errors.map((e) => e.message).join('\n'), error: true, inputs });
-        return;
-      }
-      void api.profilePreview({ token: draft.token, ...changes }).then(
-        (args) => {
-          if (active) setPreview({ text: formatCommand(args), error: false, inputs });
-        },
-        (error) => {
-          if (active) setPreview({ text: describeError(error).message, error: true, inputs });
-        },
-      );
-    }, 250);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [previewOpen, ...previewInputs]);
-  // WebKit needs an explicit Tab stop to let the keyboard scroll a long preview.
-  useLayoutEffect(() => {
-    if (!previewOpen) return;
-    const node = command.current!;
-    const sync = () => { node.tabIndex = node.scrollHeight > node.clientHeight ? 0 : -1; };
-    sync();
-    const observer = new node.ownerDocument.defaultView!.ResizeObserver(sync);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [previewOpen, preview.text]);
   function closeThen(next: () => void) {
     if (!mounted.current || !dialog.current?.open) return;
     dialog.current.addEventListener('close', next, { once: true });
@@ -774,7 +726,6 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
                 inherited={inherited(path)}
                 inheritLabel={inheritLabel(path)}
                 baseline={get(draft.spec, path)}
-                method={method}
                 error={error}
               />
             </Field>
@@ -832,14 +783,6 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
       }}
       actions={
         <>
-          <Button
-            className="ghost"
-            aria-expanded={previewOpen}
-            aria-controls="command-preview"
-            onClick={() => setPreviewOpen(!previewOpen)}
-          >
-            Preview Command
-          </Button>
           {unsavedNotice}
           <p className="form-error" role="alert" hidden={!general}>
             {general}
@@ -893,19 +836,6 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
       >
         {panel}
       </Sections>
-      <section className="command-preview" id="command-preview" hidden={!previewOpen}>
-        <pre ref={command} className={`command mono${preview.error ? ' error' : ''}`} role="region" aria-label="Command">
-          {preview.text}
-        </pre>
-        <IconButton
-          icon="clipboard"
-          label="Copy Command"
-          className="command-copy"
-          hidden={preview.error || !preview.text}
-          disabled={!previewCurrent}
-          onClick={() => void run('clipboard', api.copy(preview.text))}
-        />
-      </section>
       <div className="form-notice" hidden={!reconnectNotice}>
         <p role="status">Changes will apply when you reconnect.</p>
       </div>

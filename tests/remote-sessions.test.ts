@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { quoteShell, channelArgs, sessionError, loginCommand } from '../src/main/remote-sessions';
+import { quoteShell, sessionError, loginCommand } from '../src/main/remote-sessions';
 import { helperMessageReader } from '../src/main/remote-helper';
 import { HelperMessages, type HelperMessage, type RemoteSession } from '../src/helper-messages';
 import { connectionFixture } from './connection-fixture';
@@ -81,10 +81,9 @@ test('snapshots remove only confirmed sources and keep errors separate from inco
   assert.deepEqual(entry.info.remoteSessions!.sessions, []);
 });
 
-test('login commands preserve literal arguments and channels require the existing SSH master', () => {
+test('login commands preserve literal arguments', () => {
   const name = "session'; printf injected; # $(false)";
   assert.equal(execFileSync('sh', ['-c', loginCommand(`printf %s ${quoteShell(name)}`)], { encoding: 'utf8', env: { ...process.env, SHELL: '/bin/sh' }, stdio: ['ignore', 'pipe', 'ignore'] }), name);
-  assert.ok(channelArgs('/socket', { host: 'host' }).includes('ProxyCommand=/bin/false'));
   assert.equal(sessionError('banner\nmore banner\n\x1b[31mfailed\x1b[0m\r\n'), 'banner\nmore banner\nfailed');
   assert.equal(sessionError('x'.repeat(5000)).length, 1024);
 });
@@ -102,7 +101,7 @@ test('fresh records and retained failed sources coexist across large inventories
   assert.ok(entry.remoteSessions.has('newer'));
 });
 
-test('shutdown stops helpers even without a state-change callback or a running SSH master', async () => {
+test('shutdown stops helpers even without a state-change callback or a running SSH connection', async () => {
   const { connection: entry } = connectionFixture();
   let stopped = 0;
   entry.helper = { stop: () => { stopped++; } } as unknown as RemoteHelper;

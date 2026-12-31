@@ -1,6 +1,6 @@
 import type { Spec } from './core/config';
 
-export type SectionId = 'connection' | 'authentication' | 'host-keys' | 'terminal' | 'ssh' | 'algorithms';
+export type SectionId = 'connection' | 'authentication' | 'host-keys' | 'terminal' | 'ssh';
 export type Method = NonNullable<NonNullable<Spec['auth']>['method']>;
 type Definition = {
   kind?: 'choice' | 'list' | 'secret' | 'agent' | 'font';
@@ -20,7 +20,6 @@ type Definition = {
   required?: string;
 };
 
-const algorithm = { mono: true, empty: 'OpenSSH Default' };
 type Field = readonly [path: string, label: string, section: SectionId, editor: Definition];
 
 /** Editable profile fields in display order. */
@@ -42,19 +41,11 @@ export const settings = [
   ['terminal.ligatures', 'Ligatures', 'terminal', { kind: 'choice', boolean: true }],
   ['terminal.webgl', 'WebGL Rendering', 'terminal', { kind: 'choice', boolean: true }],
   ['terminal.scrollback', 'Scrollback', 'terminal', { number: [0, 100000], unit: 'lines' }],
-  ['ssh.ConnectTimeout', 'Connection Timeout', 'ssh', { numeric: true }],
-  ['ssh.ServerAliveInterval', 'Server Keepalive Interval', 'ssh', { numeric: true }],
-  ['ssh.ServerAliveCountMax', 'Max Unanswered Keepalives', 'ssh', { numeric: true }],
-  ['ssh.ForwardAgent', 'Forward SSH Agent', 'ssh', { kind: 'choice', boolean: true }],
-  ['ssh.Compression', 'Compression', 'ssh', { kind: 'choice', boolean: true }],
-  ['ssh.TCPKeepAlive', 'TCP Keepalive', 'ssh', { kind: 'choice', boolean: true }],
-  ['ssh.AddressFamily', 'Address Family', 'ssh', { kind: 'choice', choices: ['any', 'inet', 'inet6'] }],
-  ['ssh.LogLevel', 'Log Level', 'ssh', { mono: true }],
-  ['ssh.KexAlgorithms', 'Key Exchange Algorithms', 'algorithms', algorithm],
-  ['ssh.Ciphers', 'Ciphers', 'algorithms', algorithm],
-  ['ssh.MACs', 'MAC Algorithms', 'algorithms', algorithm],
-  ['ssh.HostKeyAlgorithms', 'Host Key Algorithms', 'algorithms', algorithm],
-  ['ssh.PubkeyAcceptedAlgorithms', 'Accepted Public Key Algorithms', 'algorithms', algorithm],
+  ['ssh.tcp_timeout', 'TCP Timeout (seconds)', 'ssh', { numeric: true }],
+  ['ssh.keepalive_interval', 'Keepalive Interval (seconds)', 'ssh', { numeric: true }],
+  ['ssh.keepalive_max', 'Max Unanswered Keepalives', 'ssh', { numeric: true }],
+  ['ssh.forward_agent', 'Forward SSH Agent', 'ssh', { kind: 'choice', boolean: true }],
+  ['ssh.compression', 'Compression', 'ssh', { kind: 'choice', boolean: true }],
 ] as const satisfies readonly Field[];
 export type ProfileField = typeof settings[number][0];
 export const setting = (path: string): Field => settings.find(([key]) => key === path)!;

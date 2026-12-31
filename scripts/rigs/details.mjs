@@ -12,7 +12,6 @@ await withDirectory('details', async (directory, cleanup) => {
   const id = await api('connect', { profileId: 'test' });
   await waitState(s => s.connections[0]?.status === 'connected');
   await app.chooseConnection(id);
-  // The SSH section needs a client with `-O conninfo`.
   const security = !!(await api('details', id)).kex;
   const tab = page.locator('.nav-item[data-kind="details"]');
   const details = page.locator('.connection-details');

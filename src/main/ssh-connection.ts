@@ -1,119 +1,106 @@
-import { spawn, execFile, type ChildProcess, type ExecFileException } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir, userInfo } from 'node:os';
-import { dirname, join } from 'node:path';
-import { stripVTControlCharacters } from 'node:util';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { userInfo } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { keyMaterial } from '../core/host-keys';
 import { hostKeyMismatch } from '../shared';
-import { keyMaterial, plainKeyTypes } from '../core/host-keys';
+import { sshBinary } from '../core/ssh';
 import type { Spec } from '../core/config';
-import { masterArgs, usesHostKeyHelper } from '../core/ssh';
-import { unusedPort } from '../core/relay';
-import { connectionInfo, type ConnectionInfo } from './connection-info';
-import type { Askpass } from './askpass';
+import type { ConnectionInfo } from './connection-info';
+import type { Challenges } from './challenges';
+import { SshChannel, type ChannelOptions } from './ssh-channel';
 
-function transportFailure(stderr: string, code: number, established: boolean) {
-  const lines = stripVTControlCharacters(stderr).trim().split(/\r?\n/).filter(line => line && !/^channel \d+: open failed:/.test(line)).slice(-4);
-  // Connection state and pre-authentication logs omit addresses, paths, and server banners.
-  const reason = /\b(?:Connection (?:refused|reset|closed|timed out)|Broken pipe|Host key verification failed|Permission denied|Could not resolve hostname|Network is unreachable|No route to host|Address already in use)\b/i;
-  const preAuthReason = established ? undefined : lines.map(line =>
-    (line === hostKeyMismatch ? hostKeyMismatch : undefined)
-    ?? line.match(/^Unable to negotiate with .+?: (no matching (?:host key type|key exchange method|cipher) found)\. Their offer: /)?.[1]
-    ?? (line.startsWith('Unable to negotiate with ') ? 'SSH negotiation failed' : undefined)
-    ?? line.match(/^Received disconnect from .+ port \d+:\d+: (Too many authentication failures)\.?$/)?.[1]
-    ?? line.match(/^(Bad owner or permissions) on /)?.[1]
-    ?? line.match(/^Load key ".+": (bad permissions)$/)?.[1]
-    ?? line.match(/^(?:ssh: connect to host .+ port \d+|kex_exchange_identification: read): (Operation timed out)$/)?.[1]
-  ).filter(Boolean).at(-1);
-  const summary = preAuthReason ?? lines.map(line => line.match(reason)?.[0]).filter(Boolean).at(-1) ?? `SSH connection exited with code ${code}`;
-  return { summary, diagnostic: established && lines.length ? lines.join('\n') : summary };
-}
-
-/** One SSH transport attempt. A connection controller may replace it on reconnect. */
 export class SshConnection {
   port = 0;
-  socket = '';
   connected = false;
   exitCode?: number;
-  private child?: ChildProcess;
+  private child?: ChildProcessWithoutNullStreams;
   private stopping = false;
-  private probe?: ReturnType<typeof setInterval>;
-  private cleanup = () => {};
   private finish!: () => void;
   readonly ended = new Promise<void>(resolve => { this.finish = resolve; });
   private observed: Partial<ConnectionInfo> = {};
-  private pending?: Promise<ConnectionInfo>;
-  constructor(readonly spec: Spec, private id: string, private profileId: string | undefined, private askpass: Askpass, private askpassHelper: string,
-    private ready: () => void, private closed: (code?: number, failure?: ReturnType<typeof transportFailure>) => void, private diagnostic: (text: string) => void) {}
-  async start() {
-    try {
-      const temporary = mkdtempSync(join(tmpdir(), 'bartizan-ssh-'));
-      this.socket = join(temporary, 'mux');
-      this.cleanup = () => { clearInterval(this.probe); this.askpass.unregister(this.id); rmSync(temporary, { recursive: true, force: true }); };
-      const pins = this.spec.trust?.pinned?.map(keyMaterial) ?? [];
-      const helper = usesHostKeyHelper(this.spec) ? join(temporary, 'host-key') : undefined;
-      if (helper) writeFileSync(helper, '#!/bin/sh\nexport ELECTRON_RUN_AS_NODE=1\nexec "$BARTIZAN_EXEC" "$BARTIZAN_HOST_KEY_JS" "$@"\n', { mode: 0o700 });
-      this.port = await unusedPort();
-      const pinData = helper ? JSON.stringify({ pins, types: await plainKeyTypes() }) : undefined;
-      const environment = this.askpass.register(this.id, this.spec, process.execPath, this.askpassHelper, this.profileId);
-      const child = this.child = spawn('ssh', [...masterArgs(this.spec, this.port, this.socket, helper)], {
-        env: { ...process.env, ...environment, BARTIZAN_HOST_KEY_JS: join(dirname(this.askpassHelper), 'host-key.cjs'), BARTIZAN_HOST_KEY_PINS: pinData, LC_ALL: 'C' }, stdio: ['ignore', 'ignore', 'pipe'],
-      });
-      let stderr = '', exited: number | undefined;
-      let established = false;
-      // Refused browser connections are routine, so they stay out of the failure message.
-      const diagnostic = (text: string) => {
-        if (!established) this.diagnostic(text);
-        stderr = (stderr + text).replace(/^channel \d+: open failed:.*\n/gm, '');
-        if (stderr.length <= 4096) return;
-        const cut = stderr.indexOf('\n', stderr.length - 4096);
-        stderr = cut < 0 ? stderr.slice(-4096) : stderr.slice(cut + 1);
-      };
-      const exit = (code: number) => {
-        if (exited !== undefined) return;
-        exited = code;
-        this.connected = false; this.child = undefined;
-        // An askpass helper can hold stderr open until its challenge is withdrawn.
-        this.cleanup();
-      };
-      child.stderr?.setEncoding('utf8'); child.stderr?.on('data', diagnostic);
-      child.once('error', error => { diagnostic(`${error.message}\r\n`); exit(255); });
-      child.once('exit', code => exit(code ?? 255));
-      child.once('close', () => {
-        this.exitCode = this.stopping ? undefined : exited ?? 255;
-        this.closed(this.exitCode, this.exitCode === undefined ? undefined : transportFailure(stderr, this.exitCode, established));
-        this.finish();
-      });
-      let probing = false;
-      this.probe = setInterval(() => {
-        if (probing || exited !== undefined || this.stopping || !existsSync(this.socket)) return;
-        probing = true;
-        this.check(error => {
-          probing = false;
-          if (error || exited !== undefined || this.stopping) return;
-          established = this.connected = true; stderr = ''; clearInterval(this.probe); this.ready();
-        });
-      }, 100);
-    } catch (error) { this.cleanup(); this.finish(); throw error; }
+  private channels = new Map<string, SshChannel>();
+  private files = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+  private started?: number;
+  constructor(readonly spec: Spec, private id: string, private profileId: string | undefined, private challenges: Challenges,
+    private ready: () => void, private closed: (code?: number, failure?: { summary: string; diagnostic: string }) => void, private diagnostic: (text: string) => void) {}
+  private send = (message: object) => { this.child?.stdin.write(JSON.stringify(message) + '\n'); };
+  open(options: ChannelOptions) {
+    if (!this.connected) throw new Error('SSH connection closed');
+    const channel = new SshChannel(this.send);
+    this.channels.set(channel.id, channel);
+    channel.once('close', () => this.channels.delete(channel.id));
+    this.send({ op: 'open', id: channel.id, ...options });
+    return channel;
   }
+  file(request: object) {
+    if (!this.connected) throw new Error('SSH connection closed');
+    return new Promise<unknown>((resolve, reject) => {
+      const id = randomUUID();
+      this.files.set(id, { resolve, reject });
+      this.send({ ...request, op: 'file', id });
+    });
+  }
+  start(proxy: boolean) {
+    const { host, port, user, auth, trust, ssh } = this.spec;
+    const child = this.child = spawn(sshBinary);
+    let failure = 'SSH connection closed';
+    child.stdin.on('error', () => child.kill());
+    child.stderr.resume();
+    child.once('error', () => { failure = 'Could not launch SSH backend'; });
+    this.send({ host, has_password: !!auth?.password && auth.password !== 'prompt', port: port ?? 22, user: user || userInfo().username, method: auth?.method ?? 'auto', keys: auth?.key_files ?? [],
+      agent: typeof auth?.agent === 'string' ? auth.agent : auth?.agent === false ? undefined : process.env.SSH_AUTH_SOCK,
+      pins: trust?.pinned?.map(keyMaterial) ?? [], trust: trust?.on_unknown ?? 'ask', ...ssh });
+    createInterface({ input: child.stdout }).on('line', line => {
+      if (this.stopping) return;
+      const message = JSON.parse(line);
+      const { event, id, error, ...fields } = message;
+      switch (event) {
+        case 'info': Object.assign(this.observed, fields); break;
+        case 'prompt':
+          void this.challenges.ask(this.id, this.spec, this.profileId, message).then(value => this.send({ op: 'answer', value }));
+          break;
+        case 'error': failure = error === 'Host key mismatch' ? hostKeyMismatch : error; break;
+        case 'ready':
+          if (proxy) { this.send({ op: 'proxy' }); break; }
+          this.establish();
+          break;
+        case 'proxy':
+          if (error) { failure = error; child.kill(); break; }
+          this.port = fields.port;
+          this.establish();
+          break;
+        case 'file': {
+          const pending = this.files.get(id);
+          this.files.delete(id);
+          if (error) pending?.reject(new Error(error));
+          else pending?.resolve(fields.value);
+          break;
+        }
+        default: this.channels.get(id)?.receive(message);
+      }
+    });
+    child.once('close', code => {
+      this.child = undefined;
+      if (!this.connected && !this.stopping) this.diagnostic(failure + '\r\n');
+      this.connected = false;
+      this.challenges.unregister(this.id);
+      this.exitCode = this.stopping ? undefined : code ?? 1;
+      this.closed(this.exitCode, this.stopping ? undefined : { summary: failure, diagnostic: failure });
+      for (const channel of this.channels.values()) channel.finish(1, failure);
+      for (const request of this.files.values()) request.reject(new Error(failure));
+      this.files.clear();
+      this.finish();
+    });
+  }
+  private establish() { this.connected = true; this.started = Date.now(); this.ready(); }
   async stop() {
-    this.stopping = true; this.connected = false; this.exitCode = undefined; clearInterval(this.probe);
-    const child = this.child;
-    if (!child) return this.ended;
-    child.kill();
-    const deadline = setTimeout(() => child.kill('SIGKILL'), 1000);
-    try { await this.ended; } finally { clearTimeout(deadline); }
+    this.stopping = true;
+    this.child?.kill();
+    await this.ended;
   }
-  check(callback: (error: ExecFileException | null) => void) {
-    return execFile('ssh', ['-F', 'none', '-S', this.socket, '-O', 'check', '--', this.spec.host!], { timeout: 1000, env: { ...process.env, LC_ALL: 'C' } }, callback);
-  }
-  details(): Promise<ConnectionInfo> {
-    if (this.pending) return this.pending;
-    const read = async (): Promise<ConnectionInfo> => {
-      const metrics = this.connected ? await connectionInfo(this.socket, this.spec.host!) : {};
-      const { duration, received, sent, ...negotiated } = metrics;
-      Object.assign(this.observed, negotiated);
-      return { ...this.observed, ...(this.connected ? metrics : {}), status: this.connected ? 'connected' : this.exitCode === undefined && !this.stopping ? 'connecting' : 'closed', exitCode: this.exitCode, username: this.spec.user || userInfo().username };
-    };
-    return this.pending = read().finally(() => { this.pending = undefined; });
+  async details(): Promise<ConnectionInfo> {
+    return { ...this.observed, status: this.connected ? 'connected' : this.child ? 'connecting' : 'closed', username: this.spec.user || userInfo().username,
+      exitCode: this.exitCode, duration: this.connected && this.started ? Math.floor((Date.now() - this.started) / 1000) + 's' : undefined };
   }
 }

@@ -4,7 +4,7 @@ import { terminalFields } from './settings';
 import { validHostKey } from './host-keys';
 
 const text = z.string().refine(s => !/[\x00-\x1f\x7f]/.test(s), 'Control characters are not allowed');
-export const secretValue = z.string().refine(s => Buffer.byteLength(s, 'utf8') <= 1023, 'Credential must be at most 1023 UTF-8 bytes').refine(s => !/[\0\r\n]/.test(s), 'Credential must be a single line');
+export const secretValue = z.string().refine(s => !/[\0\r\n]/.test(s), 'Credential must be a single line');
 const name = text.min(1);
 export const pathValue = name.refine(s => !s.includes('${') && !s.startsWith('$'), 'Use a literal path');
 export const secretSchema = z.union([
@@ -12,17 +12,11 @@ export const secretSchema = z.union([
   z.object({ literal: secretValue, file: z.never().optional() }),
   z.object({ file: pathValue, literal: z.never().optional() }),
 ]);
-const algorithms = z.string().regex(/^[^\0\r\n]*$/, 'Expected a single line');
-const yesNo = z.boolean();
-const duration = z.union([z.int().nonnegative(), name]);
 export const sshSchema = z.object({
-  ConnectTimeout: duration.nullish(), ServerAliveInterval: duration.nullish(),
-  ServerAliveCountMax: z.int().nonnegative().nullish(),
-  ForwardAgent: yesNo.nullish(), Compression: yesNo.nullish(),
-  TCPKeepAlive: yesNo.nullish(), AddressFamily: z.enum(['any', 'inet', 'inet6']).nullish(),
-  LogLevel: name.nullish(),
-  KexAlgorithms: algorithms.nullish(), Ciphers: algorithms.nullish(), MACs: algorithms.nullish(),
-  HostKeyAlgorithms: algorithms.nullish(), PubkeyAcceptedAlgorithms: algorithms.nullish(),
+  tcp_timeout: z.int().positive().nullish(),
+  keepalive_interval: z.int().positive().nullish(),
+  keepalive_max: z.int().nonnegative().nullish(),
+  forward_agent: z.boolean().nullish(), compression: z.boolean().nullish(),
 });
 export const portSchema = z.int().min(1).max(65535);
 export const userSchema = text.regex(usernamePattern, 'Invalid username');

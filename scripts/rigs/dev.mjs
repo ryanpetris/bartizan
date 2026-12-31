@@ -14,6 +14,7 @@ await withDirectory('dev', async (directory, cleanup) => {
     await cp(name, join(checkout, name), { recursive: true });
   await mkdir(join(checkout, 'scripts'));
   await cp('scripts/python-archive.mjs', join(checkout, 'scripts/python-archive.mjs'));
+  await symlink(resolve('backend'), join(checkout, 'backend'), 'dir');
   await symlink(resolve('node_modules'), join(checkout, 'node_modules'), 'dir');
   const sshd = await startSshd(directory);
   cleanup(sshd.stop);

@@ -1,9 +1,9 @@
 import { parse, stringify } from 'yaml';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { withDirectory, publicKeyOf, startSshd, launch, waitFor, sshProfile, writeConfig } from './lib/harness.mjs';
@@ -57,7 +57,6 @@ await withDirectory('integration', async (directory, cleanup) => {
   cleanup(() => { http.closeAllConnections(); http.close(); });
   const httpPort = http.address().port;
   const url = tag => `http://localhost:${httpPort}/?tab=${tag}`;
-  // The identity path exercises OpenSSH token escaping.
   const sshd = await startSshd(directory, { passphrase: 'rig-passphrase', name: '100%identity' });
   cleanup(sshd.stop);
   const profile = sshProfile(sshd);
@@ -153,21 +152,7 @@ await withDirectory('integration', async (directory, cleanup) => {
   assert.equal(await api('connect', { profileId: 'rig' }), first);
   const details = await api('details', first);
   assert.equal(details.username, userInfo().username);
-  const draft = await api('profileDraft', 'rig');
-  const preview = await api('profilePreview', { token: draft.token, values: {}, reset: [] });
-  const main = await application.evaluate(() => process.pid);
-  let master;
-  for (const pid of (await readFile(`/proc/${main}/task/${main}/children`, 'utf8')).trim().split(/\s+/)) {
-    const args = (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).split('\0').slice(1, -1);
-    if (args.includes('-M')) master = args;
-  }
-  assert.ok(master);
-  // Details show negotiated values when the local client reports connection information.
-  const conninfo = spawnSync('ssh', ['-F', 'none', '-S', master[master.indexOf('-S') + 1], '-O', 'conninfo', '--', '127.0.0.1']).status === 0;
-  if (conninfo) { assert.ok(details.cipher); assert.ok(details.received); }
-  const displayed = preview.map((arg, index) => arg === '<control socket>' || arg === '127.0.0.1:<allocated port>' || arg.startsWith('KnownHostsCommand=') ? master[index] : arg);
-  assert.deepEqual(displayed, master);
-  console.log('One profile transport, concurrent duplicate connects, independent multiplexed shells and the effective command preview passed.');
+  assert.ok(details.cipher && details.kex && details.hostKey);
 
   for (const closeInitial of [true, false]) {
     const delayed = await api('connect', { profileId: 'ask' });
@@ -210,7 +195,7 @@ await withDirectory('integration', async (directory, cleanup) => {
   const rejectedState = await waitState(s => s.challenges.some(c => c.connectionId === rejected));
   await api('answer', rejectedState.challenges.find(c => c.connectionId === rejected).id, 'no');
   await waitState(s => s.connections.find(c => c.id === rejected)?.status === 'closed');
-  await page.waitForFunction(() => window.rigOutput.includes('Host key verification failed'));
+  await page.waitForFunction(() => window.rigOutput.includes('Host key rejected'));
   await api('closeTerminal', rejectedState.terminals.find(t => t.connectionId === rejected).id);
   await waitState(s => !s.terminals.some(t => t.connectionId === rejected));
   await api('removeConnection', rejected);
@@ -298,19 +283,6 @@ await withDirectory('integration', async (directory, cleanup) => {
   await testTerminalRendering(app, final1, final2);
   await testBrowserInteractions(app, httpPort, final1);
 
-  let socket;
-  for (const pid of (await readFile(`/proc/${main}/task/${main}/children`, 'utf8')).trim().split(/\s+/)) {
-    const args = (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).split('\0');
-    if (args.includes('-M') && args.includes('-S')) socket = args[args.indexOf('-S') + 1];
-  }
-  assert.ok(socket?.includes('/bartizan-ssh-'));
-  const incoming = () => (sshd.log().match(/Connection from /g) ?? []).length;
-  const before = incoming();
-  await rm(socket);
-  const unavailable = await api('newTerminal', next);
-  await waitState(s => s.terminals.find(t => t.id === unavailable)?.status === 'closed');
-  assert.equal(incoming(), before);
-  console.log('Missing control socket fails without a new SSH transport.');
   assert.deepEqual(errors, []);
 
   await app.close();

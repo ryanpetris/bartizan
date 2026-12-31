@@ -1,7 +1,6 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import * as pty from 'node-pty';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { writeFile, readFile, mkdir, chmod, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { userInfo } from 'node:os';
@@ -47,9 +46,9 @@ await withDirectory('sessions', async (directory, cleanup) => {
   for (const name of ['scratch', 'busy']) tmux('new-session', '-d', '-s', name, 'sleep 600');
   execFileSync('screen', ['-dmS', 'screen-work', 'sleep', '600'], { env: { ...process.env, SCREENDIR: screenRoot } });
   cleanup(() => { try { execFileSync('screen', ['-S', 'screen-work', '-X', 'quit'], { env: { ...process.env, SCREENDIR: screenRoot } }); } catch {} });
-  const otherClient = pty.spawn('/usr/bin/tmux', ['-S', socket, 'attach-session', '-t', 'busy'], { name: 'xterm-256color', cols: 80, rows: 24, env: { ...process.env, TERM: 'xterm-256color' } });
+  const otherClient = spawn('script', ['-qec', 'tmux -S "$RIG_SOCKET" attach-session -t busy', '/dev/null'], { env: { ...process.env, TERM: 'xterm-256color', RIG_SOCKET: socket } });
   let detached = false;
-  otherClient.onData(() => {}); otherClient.onExit(() => { detached = true; });
+  otherClient.stdout.resume(); otherClient.once('exit', () => { detached = true; });
   cleanup(() => { if (!detached) otherClient.kill(); });
   await expect.poll(() => tmux('display-message', '-p', '-t', 'busy', '#{session_attached}').trim()).toBe('1');
   await waitState(s => s.connections[0].remoteSessions?.sessions.length === 5, 'five socket-discovered sessions');

@@ -4,7 +4,7 @@ import type { RemoteSession, SessionFailure, HelperMessage, HelperRequest, Helpe
 export type { RemoteSession } from './helper-messages';
 import type { Spec, PublicSpec, PublicProfile } from './core/config';
 import type { ConnectionInfo } from './main/connection-info';
-import type { Challenge } from './main/askpass';
+import type { Challenge } from './main/challenges';
 import type { z } from 'zod';
 import type { settingsSchema, settingsFileSchema } from './core/settings';
 export function shortcutKey({ key, code }: { key: string; code: string }): string {
@@ -73,7 +73,6 @@ export const zoomLevels = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 
 /** The zoom level one step in or out from a page's current zoom. */
 export const stepZoom = (zoom: number, direction: 'in' | 'out') =>
   direction === 'in' ? zoomLevels.find(level => level > zoom + 0.5) ?? zoom : [...zoomLevels].reverse().find(level => level < zoom - 0.5) ?? zoom;
-// OpenSSH receives the username separately through -l.
 export const usernamePattern = /^(?!-)[^\x00-\x1f\x7f-\x9f]*$/;
 /** Letters, digits, `_` and `-`, except the reserved `__proto__`. */
 export const profileIdPattern = /^(?!__proto__$)[A-Za-z0-9_-]+$/;
@@ -323,7 +322,7 @@ export function connectionDefaults({ terminal: { color_mode, ...terminal }, remo
   return { terminal, remote_sessions };
 }
 
-export const builtins: Spec = { port: 22, auth: { method: 'auto', key_files: [], agent: true, password: 'prompt', passphrase: 'prompt' }, trust: { on_unknown: 'ask' }, ...connectionDefaults(defaultSettings), ssh: { ConnectTimeout: 15, ServerAliveInterval: 30, ServerAliveCountMax: 3, ForwardAgent: false } };
+export const builtins: Spec = { port: 22, auth: { method: 'auto', key_files: [], agent: true, password: 'prompt', passphrase: 'prompt' }, trust: { on_unknown: 'ask' }, ...connectionDefaults(defaultSettings), ssh: { tcp_timeout: 15, keepalive_interval: 30, keepalive_max: 3, forward_agent: false } };
 export type ProfileDraft = { token: string; id?: string; file: string; spec: PublicSpec; tags: string[] };
 export type ProfileChanges = { token: string; values: Spec; reset: ProfileField[]; tags?: string[] };
 export type ProfileSaveResult = { profileId: string; connectionId?: string; connectionError?: string };
@@ -341,7 +340,7 @@ export interface API {
   clearErrors(): Promise<void>;
   answerCertificate(id: string, allow: boolean): Promise<boolean>;
   profileDraft(profileId?: string): Promise<ProfileDraft>;
-  profilePreview(input: ProfileChanges): Promise<string[]>;
+  validateProfile(input: ProfileChanges): Promise<void>;
   profileConnect(input: ProfileChanges): Promise<string>;
   profileSave(input: ProfileChanges & { id?: string; connect: boolean }): Promise<ProfileSaveResult>;
   reloadConfig(): Promise<void>;

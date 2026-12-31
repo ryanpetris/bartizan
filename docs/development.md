@@ -4,7 +4,7 @@
 
 ## Run From Source
 
-Use Linux or macOS with Node.js 24 or newer, npm, and OpenSSH. Building the native `node-pty` dependency also needs Python, make, and a C++ compiler. On macOS, install Xcode Command Line Tools with `xcode-select --install`. On Linux, Electron needs the desktop libraries listed in [the rig image](../packaging/rig.Dockerfile) and a working Chromium sandbox.
+Use Linux or macOS with Node.js 24 or newer, npm, stable Rust with Cargo, CMake, Python, make, and a C/C++ compiler. On macOS, install Xcode Command Line Tools with `xcode-select --install`. On Linux, Electron needs the desktop libraries listed in [the rig image](../packaging/rig.Dockerfile) and a working Chromium sandbox.
 
 From a checkout:
 
@@ -13,7 +13,7 @@ npm ci
 npm start
 ```
 
-`npm ci` installs the lockfile's dependency versions and downloads the development Electron runtime with `install-electron`. The `node-pty` installer uses its prebuilt binary on macOS and compiles it on Linux. On macOS, the project postinstall step makes its prebuilt spawn helpers executable. Its Node-API binary runs in both Node and Electron. `npm start` builds the app and launches it. Pass `--config` to use a separate configuration directory.
+`npm ci` installs the lockfile's dependency versions and downloads the development Electron runtime with `install-electron`. `npm run ssh` builds the Rust SSH client from the Cargo lockfile. `npm start` builds the app and launches it. Pass `--config` to use a separate configuration directory.
 
 ```sh
 npm start -- --config ./demo-config
@@ -36,11 +36,11 @@ The app uses one instance per application data directory. For an isolated develo
 ```sh
 npm run typecheck
 npm test
-npx tsx --import ./tests/program-text.mjs --test tests/sessions-resize.test.ts
+npx tsx --import ./tests/program-text.mjs --test tests/terminal.test.ts
 npm run rigs -- smoke
 ```
 
-TypeScript checks the source without emitting files. Unit tests use Node's test runner through `tsx`, which loads helper programs as text; run one file with the command above. The smoke rig launches the real Electron app, opens the connection form, and checks the SSH command preview.
+TypeScript checks the source without emitting files. Unit tests use Node's test runner through `tsx`, which loads helper programs as text; run one file with the command above. The `ssh-backend` rig tests the SSH client against a local SSH server with SFTP.
 
 Run all rigs or select them by filename without `.mjs`:
 
@@ -73,13 +73,13 @@ This regenerates `docs/images/bartizan.png`, the animated screenshot in the READ
 
 ## Build and Package
 
-`npm run build` uses Vite to bundle the Electron main process, web server, and SSH helpers into `out/main/`, the preload into `out/preload/`, and the renderer into `out/renderer/`. The renderer includes its styles, font worker, bundled fonts, and font licenses, plus noVNC and its license notices.
+`npm run build` uses Vite to bundle the Electron main process and web server into `out/main/`, the preload into `out/preload/`, and the renderer into `out/renderer/`. The renderer includes its styles, font worker, bundled fonts, and font licenses, plus noVNC and its license notices.
 
 ```sh
 make portable
 ```
 
-Portable packaging requires Linux x86-64 and Docker. Dependencies and the application are built inside the pinned Debian 12 image in `packaging/build.Dockerfile`. Electron Builder writes an AppImage and tar archive to `release/`, automatically unpacking native modules from ASAR.
+Portable packaging requires Linux x86-64 and Docker. Dependencies and the application are built inside the pinned Debian 12 image in `packaging/build.Dockerfile`. Electron Builder writes an AppImage and tar archive to `release/`. Packages include the release build of `bartizan-ssh` alongside the application archive.
 
 Native packages consume the same validated tar archive. Run these commands on the target distribution with its packaging tools installed:
 
@@ -112,7 +112,7 @@ Electron Builder writes `release/mac-arm64/Bartizan.app` and a `bartizan-<versio
 
 ## Releases
 
-The [release workflow](../.github/workflows/release.yml) validates `vX.Y.Z` tags and passes the version and commit timestamp to each build. Linux portable packages feed Arch and distribution-specific Debian 13, Ubuntu 24.04 and Ubuntu 26.04 package jobs. CI runs type checks and unit tests. Package checks cover archive boundaries, installation, reinstall, and removal, system libraries and native PTY operations. Browser and desktop rigs run locally, outside CI. The Apple Silicon job checks PTY operations under Node and packaged Electron, plus the packaged `serve` command. The repository's package version is `0.0.0`.
+The [release workflow](../.github/workflows/release.yml) validates `vX.Y.Z` tags and passes the version and commit timestamp to each build. Linux portable packages feed Arch and distribution-specific Debian 13, Ubuntu 24.04, and Ubuntu 26.04 package jobs. CI runs type checks, unit tests, and the `ssh-backend` rig. Linux package checks cover archive boundaries, installation, reinstall, removal, system libraries, and starting the bundled `bartizan-ssh` helper. The Apple Silicon job starts the bundled `bartizan-ssh` helper and checks the packaged `serve` command. Browser and desktop rigs run locally, outside CI. The repository's package version is `0.0.0`.
 
 The workflow requires every expected package and verifies `SHA256SUMS` before creating and publishing a GitHub release. Publishing requires pushing a release tag; ordinary local builds do not publish.
 

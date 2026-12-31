@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { loadCatalog, settingsFile, resolveSpec, redactSpec, portSchema, type Catalog } from '../core/config';
-import { masterArgs } from '../core/ssh';
-import { Askpass } from '../main/askpass';
+import { Challenges } from '../main/challenges';
 import { Sessions } from '../main/sessions';
 import { maxPtyDimension } from '../main/terminal';
 import { Configuration } from '../core/configuration';
@@ -20,7 +19,6 @@ export type BackendExtension = {
 };
 export type BackendOptions = {
   config: string;
-  helper: string;
   capabilities: Capabilities;
   send(event: Event): void;
   appearance?(settings: Settings): void;
@@ -67,20 +65,20 @@ export async function createBackend(options: BackendOptions) {
       terminals: connections.flatMap(connection => [...connection.terminals.values()].map(terminal => terminal.info)),
       vncs: connections.flatMap(connection => [...connection.vncs.values()].map(vnc => vnc.info)),
       workspaces: desktop?.workspaces ?? [],
-      challenges: [...askpass.challenges, ...(desktop?.challenges ?? [])],
+      challenges: [...challenges.challenges, ...(desktop?.challenges ?? [])],
     };
   };
   const changed = () => {
     if (closed) return;
     send({ type: 'state', state: state() });
   };
-  const askpass = new Askpass(changed, changed, (message, id) => reportError('credentials', message, id),
+  const challenges = new Challenges(changed, changed, (message, id) => reportError('credentials', message, id),
     (id, spec, publicKey) => serialize(async () => {
       publish(await saveHostKey(configuration.catalog, id, spec, publicKey));
       changed();
     }));
 
-  const sessions = new Sessions(askpass, options.helper, changed,
+  const sessions = new Sessions(challenges, changed,
     (id, data) => { sessions.sent(id, data.length); send({ type: 'data', id, data }); },
     (message, connectionId, label) => errors.setCurrent(`ssh:${connectionId}`, message === undefined ? undefined : { source: 'ssh', message, connectionId, label }), configuration);
   sessions.messages.listen(event => send({ type: 'helper', ...event }));
@@ -149,12 +147,11 @@ export async function createBackend(options: BackendOptions) {
     const { tags = [], tabs, default_tab, ...spec } = draft.profile ?? {};
     return { token: current.token, id, file: draft.file, spec: redactSpec(spec), tags };
   });
-  handle('profile-preview', async (input: unknown) => {
+  handle('validate-profile', async (input: unknown) => {
     const owner = client;
     const changes = await profileChangesSchema.parseAsync(input);
     const draft = await getDraft(changes.token, owner);
-    const spec = resolveDraft(configuration.catalog, draft, changes);
-    return masterArgs(spec, '<allocated port>', '<control socket>');
+    resolveDraft(configuration.catalog, draft, changes);
   });
   handle('profile-connect', (input: unknown) => { const owner = client; return serialize(async () => {
     const changes = await profileChangesSchema.parseAsync(input);
@@ -217,7 +214,7 @@ export async function createBackend(options: BackendOptions) {
   handle('answer', (id: unknown, value: unknown) => {
     const challengeId = z.string().parse(id);
     if (extension?.answer(challengeId, value)) return;
-    const connectionId = askpass.answer(challengeId, value);
+    const connectionId = challenges.answer(challengeId, value);
     if (value === null && connectionId) void serialize(() => disconnect(connectionId)).catch(error => { if (!closed) reportError('ssh', String(error), connectionId); });
   });
   handle('capabilities', () => capabilities);
@@ -231,7 +228,6 @@ export async function createBackend(options: BackendOptions) {
   const ptyDimension = (value: number) => Number.isInteger(value) && value >= 1 && value <= maxPtyDimension;
   handle('resize', (id, cols, rows, repaint) => { if (typeof id !== 'string' || !ptyDimension(cols) || !ptyDimension(rows)) throw new Error('Invalid terminal size'); sessions.terminals.get(id)?.resize(cols, rows, repaint === true); });
   const extension = options.extend?.({ sessions, send, handle, serialize, terminalConnection, reportError });
-  await askpass.start();
   options.appearance?.(initial.settings);
   return {
     state,
@@ -258,7 +254,7 @@ export async function createBackend(options: BackendOptions) {
     /** Stops counting a client's terminal output and pacing terminals to it. */
     detach(owner: string) { sessions.detach(owner); },
     release(owner: string) { drafts.delete(owner); },
-    async close() { closed = true; await connecting; extension?.close(); await sessions.close(); askpass.close(); },
+    async close() { closed = true; await connecting; extension?.close(); await sessions.close(); challenges.close(); },
   };
 }
 export type Backend = Awaited<ReturnType<typeof createBackend>>;

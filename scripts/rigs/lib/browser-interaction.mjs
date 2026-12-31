@@ -233,16 +233,8 @@ export async function testBrowserInteractions(app, httpPort, first) {
   await application.evaluate(({ webContents }) => webContents.getAllWebContents().find(w => w.getURL().startsWith('http://localhost:')).focus());
   const challenged = await api('connect', { profileId: 'ask' });
   await prompt.waitFor({ state: 'visible' });
-  const draft = await api('profileDraft', 'ask');
-  const preview = await api('profilePreview', { token: draft.token, values: {}, reset: [] });
   const details = await page.evaluate(id => window.bartizan.details(id), challenged);
   assert.equal(details.status, 'connecting');
-  assert.equal(preview[preview.indexOf('-D') + 1], '127.0.0.1:<allocated port>');
-  for (const command of [preview]) {
-    assert.ok(command.includes('ExitOnForwardFailure=yes'));
-    assert.ok(command.includes('UserKnownHostsFile=none'));
-    assert.ok(!JSON.stringify(command).includes('rig-passphrase'));
-  }
   const pendingChallenge = (await state()).challenges[0].id;
   // Keep the old modal alive until the reloaded document starts mounting its own.
   const previousModal = await application.evaluateHandle(({ BrowserWindow }) => {

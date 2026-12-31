@@ -11,7 +11,7 @@
 
 ![Bartizan in its Rail, Tabs, and Console themes in turn, each showing a synthetic development workspace with four SSH terminals and two browsers](docs/images/bartizan.png)
 
-Keep a shell, build output, logs, and browser tabs together for each remote connection. Bartizan is an open source desktop app for Linux and macOS built on your installed OpenSSH client.
+Keep a shell, build output, logs, and browser tabs together for each remote connection. Bartizan is an open source desktop app for Linux and macOS with a bundled Rust SSH client.
 
 - Open several terminals over one SSH connection.
 - Use VNC desktops reached through that SSH host, with keyboard and mouse input, zoom, remote resizing, special keys, and a clipboard panel.
@@ -36,7 +36,7 @@ Download the latest release for Linux x86-64 or macOS on Apple Silicon:
 
 **[Get Bartizan →](https://github.com/ryanpetris/bartizan/releases/latest)**
 
-OpenSSH is required. See the [installation guide](docs/installation.md) for macOS approval steps, Linux package commands, and sandbox requirements.
+Bartizan bundles its own SSH client. See the [installation guide](docs/installation.md) for macOS approval steps, Linux package commands, and sandbox requirements.
 
 ## Get Connected
 
@@ -48,7 +48,7 @@ See [Using Bartizan](docs/usage.md) for browsers, terminal controls, and keyboar
 
 ## Develop
 
-With Node.js 24 or newer, npm, OpenSSH, Python, make, and a C++ compiler installed:
+With Node.js 24 or newer, npm, Rust, Cargo, CMake, make, Python, and a C/C++ compiler installed:
 
 ```sh
 npm install

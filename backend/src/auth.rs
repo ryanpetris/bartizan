@@ -1,0 +1,364 @@
+use crate::{Connection, emit};
+use anyhow::{Result, bail, ensure};
+use russh::{
+    MethodKind,
+    client::{self, AuthResult, KeyboardInteractiveAuthResponse as Interactive},
+    keys::{
+        self, PrivateKeyWithHashAlg, PublicKeyOrCertificate,
+        agent::{AgentIdentity, AgentSessionBinding, client::AgentClient},
+    },
+};
+use serde::Deserialize;
+use serde_json::json;
+use std::{
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
+use tokio::{
+    net::TcpStream,
+    sync::{Mutex, Notify, mpsc},
+};
+
+#[derive(Deserialize)]
+pub struct Options {
+    host: String,
+    port: u16,
+    user: String,
+    method: String,
+    #[serde(default)]
+    has_password: bool,
+    keys: Vec<String>,
+    agent: Option<String>,
+    pins: Vec<String>,
+    trust: String,
+    tcp_timeout: Option<u64>,
+    keepalive_interval: Option<u64>,
+    keepalive_max: Option<usize>,
+    pub forward_agent: Option<bool>,
+    compression: Option<bool>,
+}
+
+#[derive(Clone)]
+pub struct Client {
+    answers: Arc<Mutex<mpsc::UnboundedReceiver<Option<String>>>>,
+    options: Arc<Options>,
+    binding: Arc<OnceLock<AgentSessionBinding>>,
+    pub closed: Arc<Notify>,
+}
+
+impl Client {
+    pub fn new(options: Options, answers: mpsc::UnboundedReceiver<Option<String>>) -> Self {
+        Self {
+            options: Arc::new(options),
+            answers: Arc::new(Mutex::new(answers)),
+            binding: Default::default(),
+            closed: Default::default(),
+        }
+    }
+    async fn ask(&self, prompt: &str, kind: &str) -> Result<String> {
+        let mut answers = self.answers.lock().await;
+        emit(json!({"event":"prompt","prompt":prompt,"kind":kind}));
+        answers
+            .recv()
+            .await
+            .flatten()
+            .ok_or_else(|| anyhow::anyhow!("Authentication cancelled"))
+    }
+
+    pub async fn connect(&self) -> Result<Connection> {
+        let o = &self.options;
+        let socket = TcpStream::connect((o.host.as_str(), o.port));
+        let stream = match o.tcp_timeout {
+            Some(secs) => tokio::time::timeout(Duration::from_secs(secs), socket)
+                .await
+                .map_err(|_| anyhow::anyhow!("Connection timed out"))??,
+            None => socket.await?,
+        };
+        emit(
+            json!({"event":"info","endpoints":format!("{} -> {}",stream.local_addr()?,stream.peer_addr()?)}),
+        );
+        let mut config = client::Config::default();
+        if !o.pins.is_empty() {
+            let pins = o
+                .pins
+                .iter()
+                .map(|s| keys::PublicKey::from_openssh(s).map(|k| k.algorithm()))
+                .collect::<Result<Vec<_>, _>>()?;
+            config.preferred.key.to_mut().sort_by_key(|algorithm| {
+                !pins.iter().any(|pin| {
+                    pin == algorithm || pin.clone().is_rsa() && algorithm.clone().is_rsa()
+                })
+            });
+        }
+        config.keepalive_interval = o.keepalive_interval.map(Duration::from_secs);
+        if let Some(n) = o.keepalive_max {
+            config.keepalive_max = n;
+        }
+        if o.compression == Some(true) {
+            config.preferred.compression = std::borrow::Cow::Owned(vec![
+                russh::compression::ZLIB_LEGACY,
+                russh::compression::ZLIB,
+                russh::compression::NONE,
+            ]);
+        }
+        let mut ssh = client::connect_stream(Arc::new(config), stream, self.clone()).await?;
+        if let Some(binding) = ssh.agent_session_binding() {
+            let _ = self.binding.set(binding.clone());
+        }
+        self.authenticate(&mut ssh).await?;
+        Ok(Arc::new(ssh))
+    }
+
+    async fn authenticate(&self, ssh: &mut client::Handle<Client>) -> Result<()> {
+        let o = &self.options;
+        let user = &o.user;
+        let auto = o.method == "auto";
+        let mut result = ssh.authenticate_none(user).await?;
+        let mut tried = Vec::new();
+        let mut partial = false;
+        while let AuthResult::Failure {
+            remaining_methods,
+            partial_success,
+        } = result
+        {
+            partial |= partial_success;
+            let available = |kind: MethodKind, method: &str| {
+                (auto || partial || o.method == method)
+                    && remaining_methods.contains(&kind)
+                    && !tried.contains(&kind)
+            };
+            if !o.keys.is_empty() && available(MethodKind::PublicKey, "key") {
+                tried.push(MethodKind::PublicKey);
+                match self.keys(ssh).await? {
+                    Some(next) => result = next,
+                    None => {
+                        result = AuthResult::Failure {
+                            remaining_methods,
+                            partial_success,
+                        }
+                    }
+                }
+            } else if (o.keys.is_empty() || o.method == "agent")
+                && available(MethodKind::PublicKey, "agent")
+            {
+                tried.push(MethodKind::PublicKey);
+                match self.agent(ssh).await {
+                    Ok(Some(next)) => result = next,
+                    Err(e) if o.method == "agent" => return Err(e),
+                    _ => {
+                        result = AuthResult::Failure {
+                            remaining_methods,
+                            partial_success,
+                        }
+                    }
+                }
+            } else if available(MethodKind::Password, "password")
+                && (o.has_password
+                    || !available(MethodKind::KeyboardInteractive, "keyboard-interactive"))
+            {
+                tried.push(MethodKind::Password);
+                tried.retain(|kind| *kind != MethodKind::PublicKey);
+                let password = self.ask("Password", "password").await?;
+                result = ssh.authenticate_password(user, password).await?;
+            } else if available(MethodKind::KeyboardInteractive, "keyboard-interactive") {
+                tried.push(MethodKind::KeyboardInteractive);
+                tried.retain(|kind| *kind != MethodKind::PublicKey);
+                result = self.interactive(ssh).await?;
+            } else {
+                bail!("Authentication failed")
+            }
+        }
+        Ok(())
+    }
+    fn next_identity(mut result: AuthResult, last: &mut Option<AuthResult>) -> bool {
+        let more = if let AuthResult::Failure {
+            remaining_methods,
+            partial_success,
+        } = &mut result
+        {
+            *partial_success |= matches!(
+                last,
+                Some(AuthResult::Failure {
+                    partial_success: true,
+                    ..
+                })
+            );
+            remaining_methods.contains(&MethodKind::PublicKey)
+        } else {
+            false
+        };
+        *last = Some(result);
+        more
+    }
+    async fn keys(&self, ssh: &mut client::Handle<Client>) -> Result<Option<AuthResult>> {
+        let o = &self.options;
+        let mut last_error = None;
+        let mut last = None;
+        for path in &o.keys {
+            let key = match keys::load_secret_key(path, None) {
+                Err(keys::Error::KeyIsEncrypted) => {
+                    let pass = self
+                        .ask(&format!("Passphrase for {path}"), "passphrase")
+                        .await?;
+                    keys::load_secret_key(path, Some(&pass))
+                }
+                key => key,
+            };
+            let key = match key {
+                Ok(k) => k,
+                Err(e) => {
+                    last_error = Some(e);
+                    continue;
+                }
+            };
+            let hash = ssh.best_supported_rsa_hash().await?.flatten();
+            let result = ssh
+                .authenticate_publickey(&o.user, PrivateKeyWithHashAlg::new(Arc::new(key), hash))
+                .await?;
+            if !Self::next_identity(result, &mut last) {
+                break;
+            }
+        }
+        if last.is_some() {
+            return Ok(last);
+        }
+        if o.method == "key"
+            && let Some(e) = last_error
+        {
+            return Err(e.into());
+        }
+        Ok(None)
+    }
+    async fn agent(&self, ssh: &mut client::Handle<Client>) -> Result<Option<AuthResult>> {
+        let path = self
+            .options
+            .agent
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("SSH agent unavailable"))?;
+        let mut agent = AgentClient::connect_uds(path).await?;
+        if let Some(binding) = self.binding.get() {
+            let _ = agent.bind_session(binding, false).await;
+        }
+        let mut last = None;
+        for identity in agent.request_identities().await? {
+            if let AgentIdentity::PublicKey { key, .. } = identity {
+                let hash = ssh.best_supported_rsa_hash().await?.flatten();
+                let result = match ssh
+                    .authenticate_publickey_with(&self.options.user, key, hash, &mut agent)
+                    .await
+                {
+                    Ok(result) => result,
+                    Err(russh::AgentAuthError::Key(_)) => continue,
+                    Err(e) => return Err(e.into()),
+                };
+                if !Self::next_identity(result, &mut last) {
+                    break;
+                }
+            }
+        }
+        Ok(last)
+    }
+    async fn interactive(&self, ssh: &mut client::Handle<Client>) -> Result<AuthResult> {
+        let user = &self.options.user;
+        let mut response = ssh
+            .authenticate_keyboard_interactive_start(user, None)
+            .await?;
+        loop {
+            match response {
+                Interactive::Success => return Ok(AuthResult::Success),
+                Interactive::Failure {
+                    remaining_methods,
+                    partial_success,
+                } => {
+                    return Ok(AuthResult::Failure {
+                        remaining_methods,
+                        partial_success,
+                    });
+                }
+                Interactive::InfoRequest {
+                    name,
+                    instructions,
+                    prompts,
+                } => {
+                    let mut replies = Vec::new();
+                    for p in prompts {
+                        let prompt = format!("{name}\n{instructions}\n{}", p.prompt);
+                        replies.push(
+                            self.ask(prompt.trim(), if p.echo { "text" } else { "secret" })
+                                .await?,
+                        );
+                    }
+                    response = ssh
+                        .authenticate_keyboard_interactive_respond(replies)
+                        .await?;
+                }
+            }
+        }
+    }
+}
+
+impl client::Handler for Client {
+    type Error = anyhow::Error;
+    async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> Result<bool> {
+        let PublicKeyOrCertificate::PublicKey { key, .. } = key else {
+            bail!("Host certificates are unsupported")
+        };
+        if !self.options.pins.is_empty() {
+            for pin in &self.options.pins {
+                if keys::PublicKey::from_openssh(pin)?.key_data() == key.key_data() {
+                    return Ok(true);
+                }
+            }
+            bail!("Host key mismatch")
+        }
+        match self.options.trust.as_str() {
+            "ignore" => Ok(true),
+            "reject" => bail!("Unknown host key"),
+            _ => {
+                let reply = self.ask(&key.to_openssh()?, "host").await?;
+                ensure!(reply == "yes" || reply == "once", "Host key rejected");
+                Ok(true)
+            }
+        }
+    }
+    async fn kex_done(
+        &mut self,
+        _: Option<&[u8]>,
+        n: &russh::Names,
+        _: &mut client::Session,
+    ) -> Result<()> {
+        emit(
+            json!({"event":"info","kex":n.kex.as_ref(),"hostKey":n.key.to_string(),"cipher":n.client_cipher.as_ref(),"mac":n.client_mac.as_ref(),"compression":format!("{:?}",n.client_compression)}),
+        );
+        Ok(())
+    }
+    async fn disconnected(&mut self, _: client::DisconnectReason<Self::Error>) -> Result<()> {
+        self.closed.notify_one();
+        Ok(())
+    }
+    async fn server_channel_open_agent_forward(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        reply: client::ChannelOpenHandle,
+        _: &mut client::Session,
+    ) -> Result<()> {
+        if self.options.forward_agent == Some(true)
+            && let Some(path) = self.options.agent.clone()
+            && let Some(binding) = self.binding.get().cloned()
+        {
+            tokio::spawn(async move {
+                if let Ok(mut agent) = AgentClient::connect_uds(path).await
+                    && agent.bind_session(&binding, true).await.is_ok()
+                {
+                    reply.accept().await;
+                    let _ = tokio::io::copy_bidirectional(
+                        &mut channel.into_stream(),
+                        &mut agent.into_inner(),
+                    )
+                    .await;
+                }
+            });
+        }
+        Ok(())
+    }
+}

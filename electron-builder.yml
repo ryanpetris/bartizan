@@ -8,10 +8,11 @@ files:
   - out/renderer/**
   - '!out/**/*.map'
   - package.json
+extraResources:
+  - from: backend/target/release/bartizan-ssh
+    to: bartizan-ssh
 npmRebuild: false
 linux:
-  files:
-    - '!node_modules/node-pty/prebuilds/**'
   target: [AppImage, tar.gz]
   category: Network;RemoteAccess
   executableName: bartizan
@@ -31,9 +32,6 @@ appImage:
   executableArgs: []
   artifactName: ${productName}-${version}.${ext}
 mac:
-  files:
-    - '!node_modules/node-pty/prebuilds/{linux,win32}-*/**'
-    - '!node_modules/node-pty/prebuilds/darwin-!(${arch})/**'
   target: [dmg]
   category: public.app-category.developer-tools
   icon: assets/icon.png

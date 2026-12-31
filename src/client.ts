@@ -22,7 +22,7 @@ return {
   clearErrors: () => call('clear-errors'),
   answerCertificate: (id, allow) => call('certificate-answer', id, allow),
   profileDraft: id => call('profile-draft', id),
-  profilePreview: input => call('profile-preview', input),
+  validateProfile: input => call('validate-profile', input),
   profileConnect: input => call('profile-connect', input),
   profileSave: input => call('profile-save', input),
   reloadConfig: () => call('reload-config'),

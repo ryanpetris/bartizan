@@ -9,8 +9,6 @@ const rows: [label: string, value: (info: ConnectionDetails) => string | undefin
   ['Username', info => info.username, true],
   ['Duration', info => info.duration],
   ['Endpoints', info => info.endpoints, true],
-  ['Received', info => info.received],
-  ['Sent', info => info.sent],
 ];
 const security: typeof rows = [
   ['Key Exchange', info => info.kex, true],
@@ -65,7 +63,7 @@ function DetailsPage({ connection }: { connection: Connection }) {
         <dl className="details-list">
           <div className="details-row"><dt>Status</dt><dd className="details-status"><span className="status-dot" data-status={connection.status} data-failed={failed(connection) ? '' : undefined} aria-hidden="true" />{statusText(connection)}</dd></div>
           <div className="details-row"><dt>Host</dt><dd className="mono">{endpoint(connection)}</dd></div>
-          {info && <InfoRows fields={rows} info={info.status === connection.status ? info : { ...info, duration: undefined, received: undefined, sent: undefined }} />}
+          {info && <InfoRows fields={rows} info={info.status === connection.status ? info : { ...info, duration: undefined }} />}
         </dl>
       </section>
       {info && security.some(([, read]) => read(info)) && <section aria-labelledby="security-title"><h3 id="security-title">SSH</h3><dl className="details-list"><InfoRows fields={security} info={info} /></dl></section>}

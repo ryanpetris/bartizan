@@ -4,6 +4,8 @@ RUN pacman -Syu --noconfirm \
  alsa-lib \
  bash \
  ca-certificates \
+ cmake \
+ rust \
  curl \
  dbus \
  git \

@@ -66,7 +66,6 @@ await withDirectory('connect', async (directory, cleanup) => {
       if (event.type === 'state' && event.state.challenges.length) window.rigSawPinPrompt = true;
     });
   });
-  // OpenSSH normally selects Ed25519. A configured ECDSA key should take precedence.
   const matched = await connectWithPin(alternate + '.pub');
   await waitState(s => s.terminals.some(t => t.connectionId === matched && t.status === 'connected'), 'connection with a matching host key pin');
   await api('disconnect', matched);
@@ -75,13 +74,13 @@ await withDirectory('connect', async (directory, cleanup) => {
   const mismatched = await connectWithPin(`${sshd.identity}.pub`);
   const refused = await waitState(s => s.challenges.length || s.connections.some(c => c.id === mismatched && c.status === 'closed'), 'mismatching host key pin to be refused');
   const failedConnection = refused.connections.find(c => c.id === mismatched);
-  assert.equal(failedConnection?.exitCode, 255);
+  assert.equal(failedConnection?.exitCode, 1);
   assert.ok(failedConnection.failure);
   const refusedTerminal = refused.terminals.find(t => t.connectionId === mismatched);
   await waitFor(async () => /Host key does not match any configured public key/.test(await output(refusedTerminal.id)), 'host key mismatch diagnostic');
   assert.equal(await page.evaluate(() => { window.rigStopWatchingPins(); return window.rigSawPinPrompt; }), false);
   await leaveConnect();
-  await expect(homeView.getByText(/^Connection failed.*255$/)).toBeVisible();
+  await expect(homeView.getByText(/^Connection failed.*1$/)).toBeVisible();
   await expect(homeView.locator('.home-card .status-dot')).toHaveCount(1);
   await expect(homeView.locator('.connection-alert')).toHaveCount(0);
   const reason = homeView.getByText(failedConnection.failure, { exact: true });

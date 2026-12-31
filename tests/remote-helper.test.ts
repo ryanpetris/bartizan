@@ -200,17 +200,17 @@ test('EOF cleanup finishes despite a later termination signal', { timeout: 15000
 
 test('helper demand controls recovery while live helpers remain available', { timeout: 15000 }, async t => {
   const directory = mkdtempSync(join(tmpdir(), 'bartizan-helper-transport-'));
-  writeFileSync(join(directory, 'ssh'), '#!/bin/sh\nexport SHELL=/bin/sh\nfor command; do :; done\nexec /bin/sh -c "$command"\n', { mode: 0o700 });
-  const path = process.env.PATH;
   const temp = process.env.TMPDIR;
   process.env.TMPDIR = directory;
-  process.env.PATH = directory + ':' + path;
   const reports: ProcessReport[] = [];
   const messages: HelperMessage[] = [], initialized: boolean[] = [];
   const { connection } = connectionFixture();
   connection.info.remoteSessions = { sessions: [], loading: true, errors: [] };
   let enabled = true, releaseOnFailure = false;
-  const helper = new RemoteHelper('/unused', { host: 'example.invalid' }, message => {
+  const helper = new RemoteHelper({ open({ command }: { command: string }) {
+    const child = spawn('/bin/sh', ['-c', command], { env: { ...process.env, SHELL: '/bin/sh' } });
+    return Object.assign(child, { close: () => child.kill() });
+  } } as unknown as import('../src/main/ssh-connection').SshConnection, message => {
     connection.receiveHelperMessage(message);
     messages.push(message);
     if (message.type === 'helper.error' && releaseOnFailure) helper.setNeeded(false);
@@ -218,7 +218,7 @@ test('helper demand controls recovery while live helpers remain available', { ti
     initialized.push(enabled);
     return [{ type: 'sessions.configure', enabled }];
   }, report => reports.push(report));
-  t.after(() => { helper.stop(); process.env.PATH = path; if (temp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = temp; rmSync(directory, { recursive: true, force: true }); });
+  t.after(() => { helper.stop(); if (temp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = temp; rmSync(directory, { recursive: true, force: true }); });
   const waitFor = async (predicate: () => boolean) => {
     const deadline = Date.now() + 5000;
     while (!predicate()) { assert.ok(Date.now() < deadline, JSON.stringify(messages)); await setTimeout(10); }

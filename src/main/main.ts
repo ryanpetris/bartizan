@@ -97,7 +97,7 @@ async function openWindow() {
   });
   const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) => event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === origin;
   const backend = await createBackend({
-    config, helper: join(__dirname, 'askpass.cjs'),
+    config,
     capabilities: { embeddedBrowser: true, nativeFilePicker: true, externalBrowser: externalBrowserAvailable(), vnc: true }, send,
     appearance(value) { settings = value; nativeTheme.themeSource = settings.ui.color_mode; updateTitleBar(); },
     extend({ sessions, send, handle, serialize, terminalConnection, reportError }) {
@@ -362,7 +362,7 @@ async function openWindow() {
   else await window.loadFile(html);
 }
 app.on('window-all-closed', () => app.quit());
-// Quitting waits a few seconds at most for SSH processes to end and their temporary files to go.
+// Quitting waits a few seconds at most for SSH and browser sessions to close.
 app.on('will-quit', event => {
   if (!closing) return;
   event.preventDefault();

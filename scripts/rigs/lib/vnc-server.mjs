@@ -82,10 +82,3 @@ function alive(pid) {
   try { process.kill(pid, 0); return true; }
   catch (error) { if (error.code === 'ESRCH') return false; throw error; }
 }
-
-export function vncProcesses(application) {
-  return execFileSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8' }).split('\n').filter(line => {
-    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
-    return match && Number(match[2]) === application.process().pid && /\bssh\b.* -W /.test(match[3]);
-  }).map(line => Number(line.trim().split(/\s+/)[0]));
-}

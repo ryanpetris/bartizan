@@ -4,3 +4,5 @@ release/
 build/
 *.log
 __pycache__/
+
+/backend/target/

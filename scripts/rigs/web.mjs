@@ -73,30 +73,27 @@ async function checkConnectLayout(connect, narrow) {
   }
 }
 
-async function checkDelayedProfilePreviews(page) {
+async function checkDelayedValidation(page) {
   await page.locator('.connect .page-toolbar').getByRole('button', { name: 'New Profile', exact: true }).click();
   const form = page.locator('#connection-dialog');
   const button = name => form.getByRole('button', { name, exact: true });
   const field = name => form.locator(`[name="${name}"]`);
   const fieldError = path => form.locator(`[data-path="${path}"] .field-error`);
-  const command = form.locator('.command'), copy = button('Copy Command');
   const rig = await page.evaluateHandle(() => {
-    const api = window.bartizan;
-    const original = { profilePreview: api.profilePreview, copy: api.copy };
-    const rig = { hold: false, held: [], copied: undefined, restore: () => { Object.assign(api, original); } };
-    api.profilePreview = input => {
-      const response = original.profilePreview(input);
+    const api = window.bartizan, validate = api.validateProfile;
+    const rig = { hold: false, held: [], restore() { api.validateProfile = validate; } };
+    api.validateProfile = input => {
+      const response = validate(input);
       if (!rig.hold) return response;
       const { promise, resolve, reject } = Promise.withResolvers();
-      const delivery = response.then(args => () => resolve(args), error => () => reject(error));
+      const delivery = response.then(() => () => resolve(), error => () => reject(error));
       rig.held.push({ values: input.values, deliver: async () => (await delivery)() });
       return promise;
     };
-    api.copy = async text => { rig.copied = text; };
     return rig;
   });
   const hold = active => rig.evaluate((rig, active) => { rig.hold = active; }, active);
-  const held = () => rig.evaluate(rig => rig.held.map(preview => preview.values));
+  const held = () => rig.evaluate(rig => rig.held.map(check => check.values));
   const answer = (index = 0) => rig.evaluate(async ({ held }, index) => {
     // Settling the form's promise queues its response handler before the render frames.
     await held.splice(index, 1)[0].deliver();
@@ -104,40 +101,12 @@ async function checkDelayedProfilePreviews(page) {
   }, index);
 
   await field('host').fill('example.invalid');
-  await button('Preview Command').click();
-  await expect(command).toContainText('example.invalid');
-  await expect(copy).toBeEnabled();
-  await hold(true);
-  // Reloading the same defaults sends fresh state while the displayed command stays copyable.
-  await page.evaluate(async () => {
-    await window.bartizan.reloadConfig();
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
-  await expect(copy).toBeEnabled();
-  await field('host').fill('first.invalid');
-  await expect(copy).toBeDisabled();
-  await expect.poll(held).toEqual([{ host: 'first.invalid' }]);
-  await field('host').fill('second.invalid');
-  await expect.poll(held).toEqual([{ host: 'first.invalid' }, { host: 'second.invalid' }]);
-  await expect(command).toContainText('example.invalid');
-  await expect(copy).toBeDisabled();
-  await answer(1);
-  await expect(command).toContainText('second.invalid');
-  await expect(copy).toBeEnabled();
-  const latestCommand = await command.textContent();
-  await answer();
-  await expect(command).toHaveText(latestCommand);
-  await expect(copy).toBeEnabled();
-  await hold(false);
-  await copy.click();
-  await expect.poll(() => rig.evaluate(rig => rig.copied)).toBe(latestCommand);
-  await button('Preview Command').click();
-
+  await field('port').focus();
   // A late blur result neither clears a newer error nor changes focus.
   await hold(true);
   await field('port').fill('22');
   await field('port').blur();
-  await expect.poll(held).toEqual([{ host: 'second.invalid', port: 22 }]);
+  await expect.poll(held).toEqual([{ host: 'example.invalid', port: 22 }]);
   await field('port').fill('70000');
   await field('name').focus();
   await expect(fieldError('port')).toHaveText('Enter a whole number from 1 to 65535');
@@ -146,7 +115,7 @@ async function checkDelayedProfilePreviews(page) {
   await expect(field('name')).toBeFocused();
   await field('port').fill('');
   await field('port').blur();
-  await expect.poll(held).toEqual([{ host: 'second.invalid' }]);
+  await expect.poll(held).toEqual([{ host: 'example.invalid' }]);
   await answer();
   await expect(fieldError('port')).toBeHidden();
   await hold(false);
@@ -160,7 +129,7 @@ async function checkDelayedProfilePreviews(page) {
   await hold(true);
   await agentPath.fill('$SSH_AUTH_SOCK');
   await agentPath.blur();
-  await expect.poll(held).toEqual([{ host: 'second.invalid', auth: { method: 'agent', agent: '$SSH_AUTH_SOCK' } }]);
+  await expect.poll(held).toEqual([{ host: 'example.invalid', auth: { method: 'agent', agent: '$SSH_AUTH_SOCK' } }]);
   await hold(false);
   await chooseOption(button('Method'), 'password');
   await expect(form.locator('[data-path="auth.agent"]')).toBeHidden();
@@ -173,7 +142,6 @@ async function checkDelayedProfilePreviews(page) {
   await expect(form).toBeHidden();
   await rig.evaluate(rig => rig.restore());
   await rig.dispose();
-  console.log('Late command previews leave Copy on the latest command. Late blur checks keep newer errors, leave focus alone, and stay with their fields.');
 }
 
 for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`, async (directory, cleanup) => {
@@ -303,7 +271,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
     finally { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard }); }
   });
   await start.click();
-  if (runtime === 'node') await checkDelayedProfilePreviews(page);
+  if (runtime === 'node') await checkDelayedValidation(page);
   // Choosing a profile in Connect connects it, and its terminal takes focus.
   await fixture.click();
   await page.waitForFunction(() => window.rigState?.terminals[0]?.status === 'connected');
@@ -430,7 +398,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   });
   assert.deepEqual(routedInput, [sink], 'Neither the dropped paste nor delayed clipboard input reaches the replacement socket');
   assert.equal((await stat(sinkFile)).size, 0);
-  assert.ok((await routed.evaluate(token => window.bartizan.profilePreview({ token, values: { host: '127.0.0.1' }, reset: [] }), routedDraft.token)).includes('127.0.0.1'), 'A profile draft survives reconnection');
+  await routed.evaluate(token => window.bartizan.validateProfile({ token, values: { host: '127.0.0.1' }, reset: [] }), routedDraft.token);
   await routed.locator(`[data-kind="terminal"][data-id="${terminal}"]`).click();
   await routed.evaluate(id => window.bartizan.input(id, "printf 'AFTER_%s\\n' DROP\n"), terminal);
   await expect(routedRows).toContainText('AFTER_DROP');
@@ -526,7 +494,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   const firstDraft = await api('profileDraft');
   await second.evaluate(() => window.bartizan.profileDraft());
   const changes = { token: firstDraft.token, values: { host: '127.0.0.1' }, reset: [] };
-  assert.ok((await api('profilePreview', changes)).includes('127.0.0.1'), 'Another client cannot expire this profile draft');
+  await api('validateProfile', changes);
   await second.close();
   await api('settings', { ui: { theme: 'rail' } });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'rail');

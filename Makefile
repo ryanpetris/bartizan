@@ -33,9 +33,11 @@ package: portable
 arch deb:
 	$(MAKE) -f packaging/Makefile $@
 
-mac: build
+mac:
+	npm run ssh -- --release
+	npx --no-install electron-vite build
 	test "$$(uname -sm)" = 'Darwin arm64'
 	npx --no-install electron-builder --mac --arm64 --publish never --config.extraMetadata.version="$$BARTIZAN_VERSION"
 
 clean:
-	$(PYTHON) -c 'import shutil; [shutil.rmtree(path, ignore_errors=True) for path in ("out", "release", "build")]'
+	$(PYTHON) -c 'import shutil; [shutil.rmtree(path, ignore_errors=True) for path in ("out", "release", "build", "backend/target")]'

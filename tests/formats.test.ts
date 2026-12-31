@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { loadCatalog, resolveSpec } from '../src/core/config';
-import { sshArgs, masterArgs } from '../src/core/ssh';
 import { defaultSettings } from '../src/shared';
 
 test('format errors are bounded and do not disclose source credentials', async () => {
@@ -26,17 +24,12 @@ test('format errors are bounded and do not disclose source credentials', async (
   } finally { rmSync(dir, { recursive: true }); }
 });
 
-test('omitted and blank usernames defer to OpenSSH, including cleared inherited users', () => {
+test('omitted and blank usernames use the local account, including cleared inherited users', () => {
   const catalog = { defaults: {}, profiles: [], root: '', settings: defaultSettings };
   const host = 'example.invalid';
   for (const overrides of [{ host }, { host, user: '' }]) {
     const spec = resolveSpec(catalog, undefined, overrides);
     assert.equal(Boolean(spec.user), false);
-    assert.equal(sshArgs(spec).includes('-l'), false);
-    assert.equal(masterArgs(spec, 12000, '/tmp/socket').includes('-l'), false);
-    const options = execFileSync('ssh', ['-G', ...sshArgs(spec)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    const baseline = execFileSync('ssh', ['-G', '-F', 'none', host], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    assert.equal(options.match(/^user .*$/m)?.[0], baseline.match(/^user .*$/m)?.[0]);
   }
   const inherited = { ...catalog, defaults: { user: 'configured' } };
   assert.equal(resolveSpec(inherited, undefined, { host }).user, 'configured');

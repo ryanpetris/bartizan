@@ -3,17 +3,14 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { merge, requireVersion, loadSettings, settingsFile, profileFile, catalogProfile, locate, parseConfiguration, profileIdSchema, profileSchema, readConfiguration, resolveSpec, specSchema, tagsSchema, type Catalog, type Spec } from './config';
 import { settingsPatchSchema } from './settings';
-import { rejectedOptions, sshHost } from './ssh';
+import { sshHost } from './ssh';
 import { stringifyConfiguration, writeAtomic, writeNew } from './files';
 import { settings } from '../profile-fields';
 import { defaultSettings, withSettings, type SettingsPatch } from '../shared';
 
 const fields = settings.map(([path]) => path);
 export const profileChangesSchema = z.strictObject({ token: z.string().uuid(), values: specSchema, reset: z.array(z.enum(fields)).max(fields.length), tags: tagsSchema.optional() });
-export const profileSaveSchema = profileChangesSchema.extend({ id: profileIdSchema.optional(), connect: z.boolean() }).superRefine(async ({ values }, ctx) => {
-  for (const key of await rejectedOptions(values.ssh ?? {}))
-    ctx.addIssue({ code: 'custom', path: ['values', 'ssh', key], message: 'OpenSSH rejected ' + key });
-});
+export const profileSaveSchema = profileChangesSchema.extend({ id: profileIdSchema.optional(), connect: z.boolean() });
 type Changes = Omit<z.infer<typeof profileChangesSchema>, 'token'>;
 type RawProfile = z.infer<typeof profileSchema>;
 type Snapshot = { file: string; source?: string; target?: string };

@@ -11,7 +11,7 @@ import type { Browsers } from './browser';
 import { ApplicationSession } from './application-session';
 import { applications, type ApplicationId, type SavedTabRef, type Connection, type TerminalSession, type VncDestination } from '../shared';
 import type { ConnectionInfo } from './connection-info';
-import type { Askpass } from './askpass';
+import type { Challenges } from './challenges';
 import { SshConnection } from './ssh-connection';
 import { TerminalController } from './terminal';
 import { VncController } from './vnc';
@@ -34,7 +34,6 @@ export class ConnectionController {
   readonly processes = new Processes(snapshot => { this.info.processes = snapshot; this.changed(); });
   private transport?: SshConnection;
   get port() { return this.transport?.port ?? 0; }
-  get socket() { return this.transport?.socket ?? ''; }
   get ended() { return this.transport?.ended ?? Promise.resolve(); }
   helper?: RemoteHelper;
   browsers?: Browsers;
@@ -43,7 +42,7 @@ export class ConnectionController {
   private readonly helperUsers = new Set<object>();
   private disposed = false;
   constructor(id: string, private overrides: Spec, profileId: string | undefined, private configuration: Configuration,
-    private askpass: Askpass, private askpassHelper: string, private publish: () => void,
+    private challenges: Challenges, private publish: () => void,
     private data: (id: string, chunk: string) => void, private sshFailure: (message: string | undefined, connectionId: string, label: string) => void,
     private receive: (message: HelperMessage) => void, private terminalIndex: Map<string, TerminalController>,
     public spec = resolveSpec(configuration.catalog, profileId, overrides)) {
@@ -135,7 +134,7 @@ export class ConnectionController {
   /** Looks for the optional applications on the host, as its login shell finds them or in the user's own programs. */
   private async detect(transport: SshConnection) {
     if (!this.browsers) return;
-    const found = await remoteCommand(transport.socket, transport.spec, 'if command -v t3 >/dev/null 2>&1 || { [ -f "$HOME/.local/bin/t3" ] && [ -x "$HOME/.local/bin/t3" ]; }; then echo t3; fi').catch(() => '');
+    const found = await remoteCommand(transport, 'if command -v t3 >/dev/null 2>&1 || { [ -f "$HOME/.local/bin/t3" ] && [ -x "$HOME/.local/bin/t3" ]; }; then echo t3; fi').catch(() => '');
     if (this.transport !== transport || this.info.status !== 'connected') return;
     this.info.installed = found.split('\n').filter((line): line is ApplicationId => line === 't3');
     this.changed();
@@ -146,7 +145,7 @@ export class ConnectionController {
       this.helper?.stop(); this.helper = undefined;
     } else if (this.helper) this.helper.setNeeded(needed);
     else if (needed) {
-      const helper = new RemoteHelper(this.socket, this.transport!.spec, message => {
+      const helper = new RemoteHelper(this.transport!, message => {
         if (this.helper !== helper) return;
         this.receiveHelperMessage(message);
         this.receive(message);
@@ -171,7 +170,7 @@ export class ConnectionController {
     this.sshFailure(undefined, this.info.id, this.info.label);
     const initial = initialTerminal ? this.openInitialTerminal() : undefined;
     let diagnosticTerminal = initial;
-    const transport = this.transport = new SshConnection({ ...spec, host: sshHost(spec.host!) }, this.info.id, this.info.profileId, this.askpass, this.askpassHelper,
+    const transport = this.transport = new SshConnection({ ...spec, host: sshHost(spec.host!) }, this.info.id, this.info.profileId, this.challenges,
       () => {
         diagnosticTerminal = undefined;
         this.info.status = 'connected'; this.integration.sync(this.spec.remote_sessions!); this.browsers?.sync();
@@ -200,7 +199,7 @@ export class ConnectionController {
         if (!diagnosticTerminal || !this.terminals.has(diagnosticTerminal.info.id)) diagnosticTerminal = [...this.terminals.values()].find(terminal => terminal.reconnectOnConnect);
         if (diagnosticTerminal && this.terminals.has(diagnosticTerminal.info.id)) this.data(diagnosticTerminal.info.id, text);
       });
-    try { await transport.start(); }
+    try { await transport.start(!!this.browsers); }
     catch (error) { this.info.status = 'closed'; initial?.close(); this.disconnected(); this.failVncReconnects(String(error)); this.changed(); throw error; }
     this.changed();
   }
@@ -279,7 +278,7 @@ export class ConnectionController {
     if (this.info.status !== 'connected' || !this.integration.active) throw new Error('Session integration is unavailable');
     const session = this.remoteSessions.get(key);
     if (!session?.commands.stop) throw new Error('Session cannot be stopped');
-    await remoteCommand(this.socket, this.transport!.spec, session.commands.stop);
+    await remoteCommand(this.transport!, session.commands.stop);
     void this.sendHelperMessage({ type: 'sessions.refresh' }).catch(() => {});
   }
   private startTerminal(terminal: TerminalController, command?: string) {

@@ -41,10 +41,6 @@ export async function testHostKeyPins(app, config, publicKey, wrong) {
     await wait(id, 'connected');
     const terminal = await api('newTerminal', id);
     await expect.poll(async () => (await state()).terminals.find(t => t.id === terminal)?.status).toBe('connected');
-    const draft = await api('profileDraft', 'pinned');
-    const preview = await api('profilePreview', { token: draft.token, values: {}, reset: [] });
-    assert.ok(preview.includes('StrictHostKeyChecking=yes'));
-    assert.ok(preview.includes('UserKnownHostsFile=none'));
     await close(id);
     await writeFile(rig, original);
     await writeFile(defaults, stringify({ trust: { pinned: [publicKey] } }));

@@ -162,7 +162,6 @@ export function readSecret(secret?: Secret | null): string | undefined {
   try {
     const stat = statSync(secret.file);
     if (!stat.isFile()) throw new CredentialError('Credential source must be a regular file');
-    if (stat.size > 1025) throw new CredentialError('Credential must be at most 1023 UTF-8 bytes');
     const value = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(secret.file));
     return secretValue.parse(value.replace(/\r?\n$/, ''));
   } catch (error) {

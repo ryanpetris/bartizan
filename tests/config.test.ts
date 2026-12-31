@@ -6,7 +6,6 @@ import { mkdirSync, mkdtempSync, readdirSync, writeFileSync, readFileSync, statS
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 import { configurationDirectory, ensureConfiguration, loadCatalog, merge, resolveSpec, specSchema, profileSchema, redactSpec, readSecret, secretSchema } from '../src/core/config';
-import { sshArgs } from '../src/core/ssh';
 import { builtins, defaultSettings } from '../src/shared';
 
 test('defaults, profile overrides and cleared lists', async () => {
@@ -33,7 +32,6 @@ test('profile tags normalize and stay outside connection settings', async () => 
     assert.equal(Object.hasOwn(catalog.profiles[2].spec, 'tags'), false);
     const resolved = resolveSpec(catalog, 'tagged', {});
     assert.equal(Object.hasOwn(resolved, 'tags'), false);
-    assert.deepEqual(sshArgs(resolved), sshArgs(resolveSpec({ ...catalog, profiles: catalog.profiles.map(p => ({ ...p, tags: [] })) }, 'tagged', {})));
     assert.deepEqual(specSchema.parse({ tags: ['override'] }), {});
     for (const tags of [[''], ['  '], ['bad\tlabel'], ['bad\nlabel'], ['bad\u0085label'], ['bad\u009blabel'], [42], 'backend']) {
       writeProfiles(dir, { invalid: `tags: ${JSON.stringify(tags)}` });
@@ -51,47 +49,12 @@ test('secret variants replace each other and literal secrets never enter preview
   assert.deepEqual(s.auth.password, 'prompt');
   assert.doesNotMatch(JSON.stringify(redactSpec({ auth: { password: { literal: 'secret' } } })), /secret/);
 });
-test('SSH arguments respect isolation, authentication and algorithm selection', () => {
-  const spec = merge(builtins, { host: 'example.invalid', user: 'test', auth: { method: 'password' as const }, ssh: { Ciphers: 'aes128-ctr' } });
-  const args = sshArgs(spec, 12345);
-  assert.ok(args.includes('PasswordAuthentication=yes'));
-  assert.ok(args.includes('PubkeyAuthentication=no'));
-  assert.ok(args.includes('IdentityAgent=none'));
-  assert.ok(args.includes('GlobalKnownHostsFile=none'));
-  assert.ok(args.includes('Ciphers=aes128-ctr'));
-  assert.deepEqual(args.slice(0, 2), ['-F', 'none']);
-  execFileSync('ssh', ['-G', ...args]);
-});
-
 test('malformed YAML never returns a literal credential in diagnostics', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-test-'));
   try {
     writeProfiles(dir, { broken: 'auth:\n  password: {literal: "super-secret" trailing}\n' });
     await assert.rejects(loadCatalog(dir), error => error instanceof Error && !error.message.includes('super-secret') && /broken\.yaml:2:/.test(error.message));
   } finally { rmSync(dir, { recursive: true }); }
-});
-test('agent paths with spaces and missing selected identities remain explicit', async () => {
-  const { execFileSync } = await import('node:child_process');
-  for (const method of ['agent', 'auto'] as const) execFileSync('ssh', ['-G', ...sshArgs(merge(builtins, { host: 'example.invalid', user: 'test', auth: { method, agent: '/tmp/agent socket' } }))]);
-  const s = merge(builtins, { host: 'example.invalid', user: 'test', auth: { method: 'key' as const, key_files: ['/nonexistent/bartizan-key'] } });
-  const output = execFileSync('ssh', ['-G', ...sshArgs(s)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  assert.doesNotMatch(output, /identityfile ~\//);
-});
-
-test('algorithm lists use OpenSSH syntax and an empty list keeps OpenSSH defaults', () => {
-  for (const value of ['', 'aes128-ctr', 'aes128-ctr,chacha20-poly1305@openssh.com', '+ssh-rsa', '^aes256-gcm@openssh.com', '-*-cbc']) assert.equal(specSchema.safeParse({ ssh: { Ciphers: value } }).success, true, value);
-  for (const value of [['aes128-ctr'], 'a\nb', 'a\rb', 'a\0b']) assert.equal(specSchema.safeParse({ ssh: { Ciphers: value } }).success, false, String(value));
-  const args = (Ciphers: string) => sshArgs(merge(builtins, { host: 'example.invalid', ssh: { Ciphers } }));
-  assert.ok(args('-*-cbc').includes('Ciphers=-*-cbc'));
-  assert.ok(!args('').some(arg => arg.startsWith('Ciphers=')));
-  execFileSync('ssh', ['-G', ...args('-*-cbc')]);
-});
-test('automatic identity policy constrains selected files and permits agent-only authentication', () => {
-  const catalog = { defaults: {}, profiles: [], root: '', settings: defaultSettings };
-  const auto = resolveSpec(catalog, undefined, { host: 'example.invalid', user: 'test' });
-  assert.ok(sshArgs(auto).includes('IdentitiesOnly=no'));
-  auto.auth!.key_files = ['/tmp/selected-key'];
-  assert.ok(sshArgs(auto).includes('IdentitiesOnly=yes'));
 });
 test('reserved profile IDs are rejected', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-test-'));
@@ -109,26 +72,6 @@ test('literal credentials allow tab and DEL while remaining single-line', () => 
   assert.equal(specSchema.safeParse({ auth: { password: { literal: 'pa\nss' } } }).success, false);
 });
 
-test('all credential sources enforce the OpenSSH UTF-8 response limit', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'bartizan-credential-'));
-  try {
-    for (const value of ['a'.repeat(1023), 'λ'.repeat(511) + 'a', '\u{10400}'.repeat(255) + 'abc']) {
-      assert.equal(Buffer.byteLength(value), 1023);
-      for (const [candidate, accepted] of [[value, true], [value + 'a', false]] as const) {
-        const literal = { literal: candidate };
-        const path = join(dir, 'credential'); writeFileSync(path, candidate + '\n', { mode: 0o600 });
-        if (accepted) {
-          assert.deepEqual(secretSchema.parse(literal), literal);
-          assert.equal(readSecret({ file: path }), candidate);
-        } else {
-          assert.throws(() => secretSchema.parse(literal), /1023 UTF-8 bytes/);
-          assert.throws(() => readSecret({ file: path }), /1023 UTF-8 bytes/);
-        }
-      }
-    }
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
 test('public credential sources retain their identity without literal values', () => {
   const original = { auth: { password: { literal: 'secret' }, passphrase: { file: '/tmp/passphrase' } } };
   const publicSpec = redactSpec(original);
@@ -136,21 +79,6 @@ test('public credential sources retain their identity without literal values', (
   assert.deepEqual(publicSpec.auth?.passphrase, original.auth.passphrase);
   assert.equal(original.auth.password.literal, 'secret');
   assert.throws(() => specSchema.parse(publicSpec));
-});
-
-
-test('automatic authentication tries configured passwords before keyboard-interactive prompts', () => {
-  for (const source of [{ literal: 'value' }, { file: 'credential' }] as const) {
-    const spec = merge(builtins, { host: 'example.invalid', user: 'test', auth: { password: source } });
-    assert.ok(sshArgs(spec).includes('PreferredAuthentications=publickey,password,keyboard-interactive'));
-  }
-  assert.ok(sshArgs(builtins).includes('PreferredAuthentications=publickey,keyboard-interactive,password'));
-});
-test('ignore disables unpinned host verification', () => {
-  const args = sshArgs(merge(builtins, { trust: { on_unknown: 'ignore' as const } }));
-  assert.ok(args.includes('UserKnownHostsFile=/dev/null'));
-  assert.ok(args.includes('GlobalKnownHostsFile=none'));
-  assert.ok(args.includes('StrictHostKeyChecking=no'));
 });
 
 
@@ -166,7 +94,7 @@ test('credential files reject malformed UTF-8 and preserve valid content', () =>
 });
 
 
-test('credential file reads reject special files and bound oversized input', { timeout: 5000 }, () => {
+test('credential file reads reject special files', { timeout: 5000 }, () => {
   const dir = mkdtempSync(join(tmpdir(), 'bartizan-file-bounds-'));
   const path = join(dir, 'credential');
   try {
@@ -176,10 +104,6 @@ test('credential file reads reject special files and bound oversized input', { t
     assert.throws(() => readSecret({ file: dir }), /regular file/);
     rmSync(path);
     assert.throws(() => readSecret({ file: path }), /^Error: Credential file could not be read$/);
-    writeFileSync(path, 'x'.repeat(1_000_000));
-    assert.throws(() => readSecret({ file: path }), /1023 UTF-8 bytes/);
-    writeFileSync(path, 'x'.repeat(1023) + '\r\n');
-    assert.equal(readSecret({ file: path }), 'x'.repeat(1023));
   } finally { rmSync(dir, { recursive: true }); }
 });
 
@@ -262,11 +186,6 @@ test('startup loads independent files and reports each rejected file without val
   await assert.rejects(loadCatalog(root), /settings\.yaml/);
 });
 
-test('reading SSH options leaves native option validation to OpenSSH', async t => {
-  const catalog = await loadCatalog(configuration(t, { test: 'ssh:\n  LogLevel: "custom"' }));
-  assert.equal(catalog.profiles[0].spec.ssh?.LogLevel, 'custom');
-});
-
 test('settings and connection defaults are disjoint, and null restores built-ins across layers', async t => {
   const root = configuration(t, { work: `
 host: example.invalid
@@ -274,7 +193,7 @@ user: null
 port: null
 auth: {method: null, agent: null, password: null, key_files: []}
 trust: {on_unknown: null}
-ssh: {ConnectTimeout: null, Compression: null}
+ssh: {tcp_timeout: null, compression: null}
 terminal: {scrollback: null, color_mode: dark}
 remote_sessions: null
 ` }, `
@@ -284,7 +203,7 @@ user: deploy
 port: 2200
 auth: {method: password, agent: false, password: {literal: private}, key_files: [key]}
 trust: {on_unknown: ignore}
-ssh: {ConnectTimeout: 8, Compression: true, ForwardAgent: true}
+ssh: {tcp_timeout: 8, compression: true, forward_agent: true}
 terminal: {font_size: 17}
 remote_sessions: true
 `);
@@ -299,9 +218,8 @@ remote_sessions: true
   assert.equal(catalog.settings.terminal.color_mode, 'light');
   assert.throws(() => resolveSpec(catalog, undefined, {}), /Host is required/);
   const spec = resolveSpec(catalog, 'work', {});
-  assert.deepEqual(spec, { ...builtins, host: 'example.invalid', ssh: { ...builtins.ssh, ForwardAgent: true } });
-  assert.ok(!sshArgs(spec).some(arg => arg.startsWith('Compression=')));
-  assert.equal(resolveSpec(catalog, 'work', { ssh: { ForwardAgent: null } }).ssh?.ForwardAgent, false);
+  assert.deepEqual(spec, { ...builtins, host: 'example.invalid', ssh: { ...builtins.ssh, forward_agent: true } });
+  assert.equal(resolveSpec(catalog, 'work', { ssh: { forward_agent: null } }).ssh?.forward_agent, false);
 });
 
 test('credentials allow unknown fields but never two sources', () => {

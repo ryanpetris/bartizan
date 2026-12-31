@@ -117,7 +117,7 @@ Console uses `terminal.font` for its interface as well. `ui.font` applies to the
 | `port` | `defaults.yaml`, `profiles/<id>.yaml` | Integer from 1 to 65535, defaulting to `22` |
 | `auth` | `defaults.yaml`, `profiles/<id>.yaml` | Authentication settings. See [Authentication](#authentication) |
 | `trust` | `defaults.yaml`, `profiles/<id>.yaml` | Host key pins and unknown-host behavior. See [Host keys](#host-keys) |
-| `ssh` | `defaults.yaml`, `profiles/<id>.yaml` | Canonical OpenSSH options. See [OpenSSH options](#openssh-options) |
+| `ssh` | `defaults.yaml`, `profiles/<id>.yaml` | SSH client options. See [SSH options](#ssh-options) |
 | `terminal.font` | `profiles/<id>.yaml` | Override `terminal.font` from `settings.yaml` |
 | `terminal.font_size` | `profiles/<id>.yaml` | Override `terminal.font_size` from `settings.yaml`, from 8 to 32 |
 | `terminal.ligatures` | `profiles/<id>.yaml` | Override `terminal.ligatures` from `settings.yaml` |
@@ -131,13 +131,13 @@ Paths in `auth.key_files`, `auth.agent`, `auth.password.file`, `auth.passphrase.
 
 Direct connections inherit built-in defaults, then `defaults.yaml` for connection fields and `settings.yaml` for terminal settings and `remote_sessions`. Saved profiles inherit those same layers, then their own `profiles/<id>.yaml`.
 
-Nested mappings merge by field. Omitting a key inherits from the lower layer. Set an individual field such as `port` or `ssh.ConnectTimeout` to `null` to use its built-in or OpenSSH default. Sections such as `ssh` and `auth` must be mappings. Choosing **Built-in** saves `null`. Choosing **Reset** for a field in the profile editor deletes that key from `profiles/<id>.yaml` so the profile inherits again.
+Nested mappings merge by field. Omitting a key inherits from the lower layer. Set an individual field such as `port` or `ssh.tcp_timeout` to `null` to use its built-in default. Sections such as `ssh` and `auth` must be mappings. Choosing **Built-in** saves `null`. Choosing **Reset** for a field in the profile editor deletes that key from `profiles/<id>.yaml` so the profile inherits again.
 
 List fields, `auth.key_files` and `trust.pinned`, replace inherited lists in full, and an empty list `[]` clears an inherited list. `auth.password` and `auth.passphrase` replace inherited credentials atomically as a whole.
 
 ## Authentication
 
-Set `auth.method` to choose how OpenSSH authenticates.
+Choose an authentication method with `auth.method`.
 
 | Method | Behavior |
 | --- | --- |
@@ -147,7 +147,7 @@ Set `auth.method` to choose how OpenSSH authenticates.
 | `password` | Use password authentication. |
 | `keyboard-interactive` | Answer the server's interactive prompts. |
 
-`auth.key_files` is a list of private key paths. In `auto` mode, listing files restricts the keys offered to those files. When `auth.key_files` is empty or omitted in `auto` mode, OpenSSH uses its default identity files and agent.
+`auth.key_files` is a list of private key paths. In `auto` mode, listing files restricts the keys offered to those files. When `auth.key_files` is empty or omitted in `auto` mode, Bartizan asks the configured agent for keys.
 
 `auth.agent` selects the SSH agent. It defaults to `true`, which uses the agent from `SSH_AUTH_SOCK`. Set it to `false` to disable the agent, or set a socket path string. The `agent` authentication method cannot use `false`.
 
@@ -172,15 +172,15 @@ auth:
     literal: "example-password"
 ```
 
-`prompt` is the default, and setting `auth.password` or `auth.passphrase` to `null` restores `prompt`. File sources must contain a single UTF-8 line, and one trailing newline is stripped. Credentials have a maximum length of 1023 UTF-8 bytes and cannot contain NUL, CR, or LF.
+`prompt` is the default, and setting `auth.password` or `auth.passphrase` to `null` restores `prompt`. Credential values must be a single line with no NUL, CR, or LF characters. A `file` source must be a regular file containing valid UTF-8. Bartizan strips one trailing LF or CRLF before applying the same single-line check.
 
-Bartizan supplies a configured password or passphrase once per connection for its matching OpenSSH prompt. Retries and other prompts come to you. Keyboard-interactive prompts are answered interactively. Literal credentials sit in plain text in your YAML files, and Bartizan redacts them from renderer state, the form, and the command preview.
+Bartizan supplies a configured password or passphrase once per connection for its matching prompt. Retries and other prompts come to you. Keyboard-interactive prompts are answered interactively. Literal credentials sit in plain text in your YAML files, and Bartizan redacts them from renderer state and the form.
 
 ## Host keys
 
 Bartizan verifies SSH host keys using full plain OpenSSH public keys and ignores system and user SSH configuration and known hosts.
 
-Set `trust.pinned` to a YAML list of full plain OpenSSH public keys, one per entry, such as `ssh-ed25519` followed by a valid base64 key. Optional comments do not affect trust. OpenSSH checks configured public keys with `ssh-keygen`. A profile's `trust.pinned` replaces any list inherited from `defaults.yaml`. Both `[]` and `null` clear inherited pins.
+Set `trust.pinned` to a YAML list of full plain OpenSSH public keys, one per entry, such as `ssh-ed25519` followed by a valid base64 key. Optional comments do not affect trust. The bundled SSH client validates configured public keys. A profile's `trust.pinned` replaces any list inherited from `defaults.yaml`. Both `[]` and `null` clear inherited pins.
 
 ```yaml
 trust:
@@ -209,23 +209,17 @@ Read a server's public host key locally on that server.
 cat /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-## OpenSSH options
+## SSH options
 
-Bartizan starts OpenSSH with `-F none` and ignores system and user SSH configuration and known hosts. The `ssh` mapping accepts only these canonical OpenSSH options.
+The `ssh` mapping controls the bundled SSH client.
 
-| Option | Accepted values | Bartizan default |
+| Field | Value | Default |
 | --- | --- | --- |
-| `ConnectTimeout` | Nonnegative integer seconds or OpenSSH duration, such as `5m` | `15` |
-| `ServerAliveInterval` | Nonnegative integer seconds or OpenSSH duration, such as `5m` | `30` |
-| `ServerAliveCountMax` | Nonnegative integer | `3` |
-| `ForwardAgent` | Boolean | `false` |
-| `Compression`, `TCPKeepAlive` | Boolean | OpenSSH default |
-| `AddressFamily` | `any`, `inet`, `inet6` | OpenSSH default |
-| `LogLevel` | Value accepted by your installed OpenSSH | OpenSSH default |
-| `HostKeyAlgorithms` | Single-line OpenSSH algorithm list | `-*-cert*` when using the host key helper, otherwise OpenSSH default |
-| `KexAlgorithms`, `Ciphers`, `MACs`, `PubkeyAcceptedAlgorithms` | Single-line OpenSSH algorithm list | OpenSSH default |
-
-Your installed OpenSSH checks these options when you save a profile in the editor or connect. Setting an option to `null`, or an algorithm list to `""`, keeps the default in the table. Bartizan passes explicit `HostKeyAlgorithms` values to OpenSSH unchanged. Relative lists such as `+ssh-rsa` can reenable host certificates. If OpenSSH selects a certificate, host key verification fails.
+| `tcp_timeout` | Positive integer. Seconds to establish the TCP connection | `15` |
+| `keepalive_interval` | Positive integer. Seconds between keepalives | `30` |
+| `keepalive_max` | Nonnegative integer. Maximum unanswered keepalives | `3` |
+| `forward_agent` | Boolean. Allow the remote host to use your SSH agent | `false` |
+| `compression` | Boolean. Request SSH compression | `false` |
 
 ## Saved tabs
 
@@ -289,7 +283,7 @@ Saved `vnc` tabs are available in the desktop app only.
 | `host` | `localhost` | Hostname, IPv4, or IPv6 address resolved by the SSH host. |
 | `port` | `5900` | Integer from 1 to 65535. |
 | `username` | Prompted if needed | Optional single-line username without control characters. |
-| `password` | `prompt` | Accepts `prompt`, `{ file: <path> }`, or `{ literal: <value> }`. Uses the same configuration-root-relative path rules (`~` and `~/` expanded, no environment variables), single-line UTF-8 check, and 1023-byte limit as `auth.password`. |
+| `password` | `prompt` | Accepts `prompt`, `{ file: <path> }`, or `{ literal: <value> }`. Uses the same path rules, regular-file UTF-8 decoding, and single-line credential check as `auth.password`. |
 | `scaling` | `zoom` when `zoom` is set, otherwise `fit` | `fit`, `resize`, or `zoom`. |
 | `zoom` | `100` | Integer from 10 to 500 percent. Setting `zoom` without `scaling` selects `zoom` scaling. |
 | `view_only` | `false` | Boolean. |

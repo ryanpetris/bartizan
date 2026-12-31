@@ -32,10 +32,9 @@ try:
     check_x86_64(binary)
 except (OSError, ValueError) as error:
     raise SystemExit(str(error)) from None
-subprocess.run(["ssh", "-V"], check=True)
-subprocess.run([str(binary), str(Path("scripts/check-pty.cjs").resolve()),
-                str(root / "resources/app.asar"), args.version],
-               env=dict(os.environ, ELECTRON_RUN_AS_NODE="1"), check=True)
+helper = root / "resources/bartizan-ssh"
+check_x86_64(helper)
+subprocess.run([str(helper)], input=b"", check=True)
 subprocess.run([str(binary), "-e", """
 const fs = require('node:fs');
 const root = process.argv[1] + '/out/renderer/licenses/novnc/';

@@ -7,6 +7,7 @@ import { basename, dirname } from 'node:path';
 
 /** Each rig and the commands it needs besides node and xvfb-run. */
 const rigs = {
+  'ssh-backend': ['sshd'],
   applications: ['sshd', 'python3', 'tmux'],
   sessions: ['sshd', 'tmux', 'screen', 'python3'],
   dev: ['sshd', 'flock'],

@@ -3,7 +3,7 @@ import { HelperMessages } from '../helper-messages';
 import type { Configuration } from '../core/configuration';
 import { resolveSpec, specSchema, type Spec } from '../core/config';
 import { ConnectionController, destination } from './connection';
-import type { Askpass } from './askpass';
+import type { Challenges } from './challenges';
 import type { TerminalController } from './terminal';
 
 /** Routes requests and collects snapshots; each controller owns its connection's resources. */
@@ -14,7 +14,7 @@ export class Sessions {
   added?: (connection: ConnectionController) => void;
   /** Clients receiving terminal output, each acknowledging what it has processed. */
   private clients = new Set<string>();
-  constructor(private askpass: Askpass, private askpassHelper: string, private changed: () => void,
+  constructor(private challenges: Challenges, private changed: () => void,
     private data: (id: string, chunk: string) => void, private sshFailure: (message: string | undefined, connectionId: string, label: string) => void,
     private configuration: Configuration) {}
   get(id: string) {
@@ -75,7 +75,7 @@ export class Sessions {
     let connection = this.entries.get(id);
     const created = !connection;
     if (!connection) {
-      connection = new ConnectionController(id, overrides, profileId, this.configuration, this.askpass, this.askpassHelper,
+      connection = new ConnectionController(id, overrides, profileId, this.configuration, this.challenges,
         this.changed, this.data, this.sshFailure, message => this.messages.publish(id, message), this.terminals, direct ?? resolved);
       connection.chosen = Boolean(target);
       this.entries.set(id, connection);
