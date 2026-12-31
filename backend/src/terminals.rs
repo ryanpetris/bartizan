@@ -3,7 +3,7 @@ mod pty;
 #[cfg(test)]
 mod tests;
 
-use crate::{Core, id};
+use crate::{Core, id, remote::Session};
 use anyhow::{Context, Result, bail, ensure};
 pub(crate) use commands::{login_command, quote_shell, session_error, tail};
 use indexmap::IndexMap;
@@ -28,12 +28,18 @@ struct State {
     tabs: IndexMap<String, Terminal>,
 }
 
+#[derive(Default)]
+pub struct Snapshot {
+    pub tabs: Vec<Value>,
+    pub open: HashMap<String, HashMap<String, String>>,
+}
+
 struct Terminal {
     id: String,
     connection: String,
     saved: Option<Value>,
     manual: bool,
-    remote: Option<Value>,
+    remote: Option<Session>,
     command: Option<String>,
     size: Size,
     status: &'static str,
@@ -80,13 +86,12 @@ impl Terminal {
     }
 
     fn snapshot(&self) -> Value {
-        let mut info = json!({"id":self.id,"connectionId":self.connection,"status":self.status});
+        let mut info = json!({"id":self.id,"connectionId":self.connection,"status":self.status,"reconnect":self.reconnect});
         if let Some(saved) = &self.saved {
             info["saved"] = saved.clone();
-            info["manual"] = self.manual.into();
         }
         if let Some(session) = &self.remote {
-            info["remoteSession"] = session.clone();
+            info["remoteSession"] = session.identity();
         }
         if self.process.is_some() {
             info["attempt"] = json!(self.attempt);
@@ -101,7 +106,7 @@ impl Terminal {
     }
 
     fn key(&self) -> Option<&str> {
-        self.remote.as_ref()?["key"].as_str()
+        self.remote.as_ref().map(|s| s.key.as_str())
     }
 
     fn start(&mut self, core: &Core) -> Pty {
@@ -194,12 +199,7 @@ impl State {
         })
     }
 
-    fn allocate(
-        &mut self,
-        connection: &str,
-        saved: Option<(&str, &Value)>,
-        remote: Option<(&Value, &str)>,
-    ) -> Result<String> {
+    fn allocate(&mut self, connection: &str, saved: Option<(&str, &Value)>) -> String {
         if let Some((key, tab)) = saved
             && let Some(existing) = self.tabs.values_mut().find(|t| {
                 t.connection == connection && t.saved.as_ref().is_some_and(|s| s["id"] == key)
@@ -208,36 +208,53 @@ impl State {
             if existing.status == "closed" {
                 existing.configure(key, tab);
             }
-            return Ok(existing.id.clone());
+            return existing.id.clone();
         }
         let mut terminal = Terminal::new(connection, &self.clients);
         if let Some((key, tab)) = saved {
             terminal.configure(key, tab);
         }
-        if let Some((session, command)) = remote {
-            let mut session = session.clone();
-            session
-                .as_object_mut()
-                .context("Session is unavailable")?
-                .remove("error");
-            terminal.remote = Some(session);
-            ensure!(!self.conflict(&terminal), DUPLICATE);
-            terminal.command = Some(login_command(command));
+        self.insert(terminal)
+    }
+
+    fn allocate_remote(
+        &mut self,
+        connection: &str,
+        session: &Session,
+        command: &str,
+    ) -> Option<String> {
+        let mut terminal = Terminal::new(connection, &self.clients);
+        terminal.remote = Some(session.clone());
+        if self.conflict(&terminal) {
+            return None;
         }
+        terminal.command = Some(login_command(command));
+        Some(self.insert(terminal))
+    }
+
+    fn insert(&mut self, terminal: Terminal) -> String {
         let id = terminal.id.clone();
         self.tabs.insert(id.clone(), terminal);
-        Ok(id)
+        id
     }
 }
 
 impl Terminals {
-    pub fn snapshot(&self) -> Vec<Value> {
-        self.0
-            .lock()
-            .tabs
-            .values()
-            .map(Terminal::snapshot)
-            .collect()
+    pub fn snapshot(&self) -> Snapshot {
+        let mut snapshot = Snapshot::default();
+        for tab in self.0.lock().tabs.values() {
+            snapshot.tabs.push(tab.snapshot());
+            if tab.status != "closed"
+                && let Some(session) = &tab.remote
+            {
+                snapshot
+                    .open
+                    .entry(tab.connection.clone())
+                    .or_default()
+                    .insert(session.key.clone(), tab.id.clone());
+            }
+        }
+        snapshot
     }
 
     pub fn has(&self, connection: &str) -> bool {
@@ -292,38 +309,28 @@ impl Terminals {
         }
     }
 
-    pub fn open(
-        &self,
-        core: &Core,
-        connection: &str,
-        saved: Option<(&str, &Value)>,
-    ) -> Result<String> {
-        self.launch(core, connection, saved, None)
+    pub fn open(&self, core: &Core, connection: &str, saved: Option<(&str, &Value)>) -> String {
+        let id = self.0.lock().allocate(connection, saved);
+        self.launch(core, connection, id)
     }
 
     pub fn resume(
         &self,
         core: &Core,
         connection: &str,
-        session: &Value,
+        session: &Session,
         command: &str,
-    ) -> Result<String> {
+    ) -> Result<Option<String>> {
         core.ssh(connection)?;
-        self.launch(core, connection, None, Some((session, command)))
+        let id = self.0.lock().allocate_remote(connection, session, command);
+        Ok(id.map(|id| self.launch(core, connection, id)))
     }
 
-    fn launch(
-        &self,
-        core: &Core,
-        connection: &str,
-        saved: Option<(&str, &Value)>,
-        remote: Option<(&Value, &str)>,
-    ) -> Result<String> {
-        let id = self.0.lock().allocate(connection, saved, remote)?;
+    fn launch(&self, core: &Core, connection: &str, id: String) -> String {
         core.enable(connection);
         self.start(core, connection, &id);
         core.changed();
-        Ok(id)
+        id
     }
 
     fn start(&self, core: &Core, connection: &str, id: &str) {
@@ -435,7 +442,7 @@ impl Terminals {
             "new-terminal" => {
                 let connection = id.context("Unknown connection")?;
                 core.ssh(connection)?;
-                return Ok(json!(self.open(core, connection, None)?));
+                return Ok(json!(self.open(core, connection, None)));
             }
             "reconnect-terminal" => {
                 self.reconnect(core, id.context("Terminal is closed")?)

@@ -38,6 +38,20 @@ test('desktop snapshots are explicit and requests preserve events and field erro
   await assert.rejects(core.snapshot(), /Backend is closed/);
 });
 
+test('buffered state cannot reopen terminals after a transport error', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'bartizan-ipc-'));
+  const events: string[] = [];
+  const core = await Core.start(root, capabilities, event => events.push(event.type));
+  t.after(async () => { await core.close(); await rm(root, { recursive: true, force: true }); });
+  await core.request('attach');
+  events.length = 0;
+  const child = core['child'];
+  child.stdout.prependOnceListener('readable', () => child.stdin.emit('error', new Error('Broken pipe')));
+  await assert.rejects(core.request('reload-config'), /Broken pipe/);
+  await core.close();
+  assert.deepEqual(events, ['transport']);
+});
+
 test('desktop file requests preserve sliced bytes and distinguish empty reads from null', async t => {
   const { root, core } = await startCore(t);
   const file = (request: object) => core.request('file', [null, request]);

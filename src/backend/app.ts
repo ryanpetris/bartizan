@@ -118,7 +118,7 @@ export async function createBackend(options: BackendOptions) {
           sync({
             ...current,
             challenges: [],
-            connections: current.connections.map(({ fileSession, ...info }) => ({ ...info, status: 'closed' })),
+            connections: current.connections.map(({ fileSession, remoteSessions, ...info }) => ({ ...info, status: 'closed' })),
             terminals: current.terminals.map(info => ({ ...info, status: 'closed' })),
             vncs: current.vncs.map(info => ({ ...info, status: 'closed' })),
           });

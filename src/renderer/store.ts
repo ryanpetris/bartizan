@@ -10,7 +10,6 @@ import {
   type TerminalSession,
   type VncSession,
   type VncDestination,
-  type RemoteSession,
   type ApplicationId,
 } from '../shared';
 import type { PublicProfile as Profile, TabSummary } from '../config-schema';
@@ -581,9 +580,8 @@ export function reconnectTerminal(terminal: TerminalSession) {
  */
 export function terminalState(terminal: TerminalSession): Pick<TerminalSession, 'status' | 'exitCode' | 'failure'> {
   if (terminal.status !== 'closed') return terminal;
-  const { connectionId } = terminal,
-    interrupted = !terminal.manual && terminal.exitCode === undefined && !terminal.failure;
-  if (restarts.has(terminal.id) || (interrupted && (reconnecting.has(connectionId) || connectionOf(connectionId)?.status === 'connecting')))
+  const { connectionId } = terminal;
+  if (restarts.has(terminal.id) || (terminal.reconnect && (reconnecting.has(connectionId) || connectionOf(connectionId)?.status === 'connecting')))
     return { status: 'connecting' };
   return terminal;
 }
@@ -600,11 +598,6 @@ export const refreshRemoteSessions = (connectionId: string) =>
   run('session', api.refreshRemoteSessions(connectionId), connectionId);
 
 export const remoteOpening = new Set<string>();
-/** The live terminal of this connection showing a session, which is what makes it one already open here. */
-export const remoteTerminal = (connectionId: string, session: RemoteSession) =>
-  store.state.terminals.find(
-    (t) => t.connectionId === connectionId && t.remoteSession?.key === session.key && t.status !== 'closed',
-  );
 /** Whether a connection has its Remote Sessions page, which it has while session discovery is on, with or without sessions. */
 export const remoteVisible = (connection: Connection) => Boolean(connection.remoteSessions);
 export async function resumeRemoteSessions(connectionId: string, keys: string[], takeover: boolean) {

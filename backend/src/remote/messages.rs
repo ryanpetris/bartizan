@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use anyhow::{Result, anyhow, ensure};
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Value, json};
 use url::Url;
 
 // Optional fields may be absent, but the helper never sends null.
@@ -32,20 +33,48 @@ pub(super) struct Commands {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub(super) struct Session {
+pub(crate) struct Session {
     pub source: String,
     pub key: String,
     label: String,
     group: String,
     detail: String,
     pub attached: bool,
-    pub commands: Commands,
+    pub(super) commands: Commands,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 
 impl Session {
-    pub fn command(&self, takeover: bool) -> Option<&str> {
+    pub fn identity(&self) -> Value {
+        json!({"key":self.key, "label":self.label, "group":self.group})
+    }
+
+    pub(super) fn info(&self, terminal: Option<&str>) -> Value {
+        let mut info = self.identity();
+        info["source"] = self.source.clone().into();
+        info["detail"] = self.detail.clone().into();
+        info["canResume"] = (terminal.is_none() && self.command(false).is_some()).into();
+        info["canTakeOver"] = (terminal.is_none() && self.commands.takeover.is_some()).into();
+        info["canStop"] = self.commands.stop.is_some().into();
+        info["action"] = if let Some(id) = terminal {
+            info["terminalId"] = id.into();
+            "goTo"
+        } else if self.attached {
+            "takeOver"
+        } else if self.error.is_some() {
+            "retry"
+        } else {
+            "resume"
+        }
+        .into();
+        if let Some(error) = &self.error {
+            info["error"] = error.clone().into();
+        }
+        info
+    }
+
+    pub(super) fn command(&self, takeover: bool) -> Option<&str> {
         if takeover {
             self.commands
                 .takeover

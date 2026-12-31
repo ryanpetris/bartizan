@@ -22,7 +22,6 @@ import {
   applicationIcon,
   openTerminal,
   reconnect,
-  remoteTerminal,
   type Group,
 } from './store';
 import { vncStatus } from './vnc';
@@ -78,7 +77,7 @@ function Keys({ items }: { items: boolean }) {
 function Items({ group: { connection, entries }, target }: { group: Group; target: string }) {
   const id = connection.id;
   const detached = (connection.remoteSessions?.sessions ?? []).filter(
-    (session) => !session.attached && !session.error && !remoteTerminal(id, session),
+    (session) => session.action === 'resume',
   ).length;
   const chips = entries.flatMap(({ key, terminal, files, vnc, workspace }) => {
     if (terminal) {

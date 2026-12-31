@@ -116,17 +116,17 @@ export type RemoteProcess = {
   pid?: number; message?: string;
 };
 export type RemoteSession = {
-  source: string; key: string; label: string; group: string; detail: string; attached: boolean;
-  commands: { resume?: string; takeover?: string; stop?: string };
+  source: string; key: string; label: string; group: string; detail: string;
+  action: 'goTo' | 'takeOver' | 'resume' | 'retry'; terminalId?: string;
+  canResume: boolean; canTakeOver: boolean; canStop: boolean;
   error?: string;
 };
 export type SessionFailure = { source?: string; message: string };
 export type RemoteSessions = { sessions: RemoteSession[]; loading: boolean; refreshing: boolean; errors: SessionFailure[] };
-/** `installed` lists the optional applications found on the host since it connected; it is absent until they have been looked for. */
-export type Connection = { id: string; fileSession?: string; profileId?: string; label: string; host: string; username?: string; port?: number; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; failure?: string; failureCode?: 'host-key-mismatch'; lost?: boolean; terminal: NonNullable<Spec['terminal']>; processes: RemoteProcess[]; remoteSessions?: RemoteSessions; installed?: ApplicationId[] };
+export type Connection = { id: string; fileSession?: string; profileId?: string; label: string; host: string; username?: string; port?: number; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; failure?: string; failureCode?: 'host-key-mismatch'; lost?: boolean; terminal: NonNullable<Spec['terminal']>; processes: RemoteProcess[]; remoteSessions?: RemoteSessions; availableApplications: ApplicationId[] };
 export type FilesTab = { id: string; connectionId: string; saved?: { id: string; name?: string }; directory?: string; localDirectory?: string };
 export type SavedTabRef = { id: string; name: string };
-export type TerminalSession = { manual?: boolean; saved?: SavedTabRef; remoteSession?: RemoteSession; id: string; connectionId: string; status: 'connecting' | 'connected' | 'closed'; attempt?: string; exitCode?: number; failure?: string };
+export type TerminalSession = { reconnect: boolean; saved?: SavedTabRef; remoteSession?: Pick<RemoteSession, 'key' | 'label' | 'group'>; id: string; connectionId: string; status: 'connecting' | 'connected' | 'closed'; attempt?: string; exitCode?: number; failure?: string };
 export const terminalInputInterrupted = 'Terminal input interrupted.';
 export type VncDestination = { host: string; port: number };
 /**

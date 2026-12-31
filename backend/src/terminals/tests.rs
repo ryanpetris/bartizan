@@ -9,7 +9,7 @@ fn fixture() -> Core {
 #[test]
 fn fastest_attached_client_paces_the_pty_in_utf16_units() {
     let tabs = Terminals::default();
-    let id = tabs.0.lock().allocate("c", None, None).unwrap();
+    let id = tabs.0.lock().allocate("c", None);
     let sent = |size| tabs.0.lock().tabs[&id].sent(&"x".repeat(size));
     let paused = || tabs.0.lock().tabs[&id].paused;
     sent(PAUSE * 4);
@@ -47,7 +47,7 @@ fn fastest_attached_client_paces_the_pty_in_utf16_units() {
 fn interrupted_terminals_keep_ownership_and_only_live_attempts_accept_input() {
     let core = fixture();
     let tabs = core.terminals();
-    let id = tabs.0.lock().allocate("c", None, None).unwrap();
+    let id = tabs.0.lock().allocate("c", None);
     let mut events = core.subscribe();
     let mut state = tabs.0.lock();
     let tab = &mut state.tabs[&id];
@@ -59,7 +59,7 @@ fn interrupted_terminals_keep_ownership_and_only_live_attempts_accept_input() {
     assert!(tab.snapshot().get("attempt").is_none());
     assert!(tab.input("late", None).is_err());
     tab.stop();
-    assert!(tab.reconnect);
+    assert_eq!(tab.snapshot()["reconnect"], true);
     let _second = tab.start(&core);
     assert_eq!(
         events.try_recv().unwrap(),
@@ -74,7 +74,7 @@ fn interrupted_terminals_keep_ownership_and_only_live_attempts_accept_input() {
     assert_ne!(tab.input("next", tab.attempt.as_deref()).unwrap(), attempt);
     tab.fail(&core, "Session not found");
     tab.stop();
-    assert!(!tab.reconnect);
+    assert_eq!(tab.snapshot()["reconnect"], false);
     assert_eq!(tab.snapshot()["failure"], "Session not found");
     let error = events.try_recv().unwrap();
     let message = error["data"].as_str().unwrap();
@@ -93,8 +93,8 @@ fn queued_failure_goes_to_one_terminal_and_keeps_it_eligible_for_reconnect() {
     let core = fixture();
     let tabs = core.terminals();
     let mut events = core.subscribe();
-    let first = tabs.0.lock().allocate("c", None, None).unwrap();
-    tabs.0.lock().allocate("c", None, None).unwrap();
+    let first = tabs.0.lock().allocate("c", None);
+    tabs.0.lock().allocate("c", None);
     tabs.disconnect("c");
     tabs.failure(&core, "c", "SSH failed");
     assert_eq!(
@@ -102,7 +102,7 @@ fn queued_failure_goes_to_one_terminal_and_keeps_it_eligible_for_reconnect() {
         json!({"type":"data","id":first,"data":"SSH failed\r\n"})
     );
     assert!(events.try_recv().is_err());
-    assert!(tabs.0.lock().tabs[&first].reconnect);
+    assert_eq!(tabs.0.lock().tabs[&first].snapshot()["reconnect"], true);
 }
 
 #[test]
@@ -112,26 +112,20 @@ fn closed_saved_tabs_reuse_the_id_and_pick_up_command_edits() {
     let mut state = tabs.0.lock();
     let first = json!({"command":"run"});
     let edited = json!({"name":"New", "command":"other","reconnect":"restart"});
-    let id = state.allocate("c", Some(("key", &first)), None).unwrap();
+    let id = state.allocate("c", Some(("key", &first)));
     assert_eq!(state.tabs[&id].snapshot()["saved"]["name"], "key");
     let _pty = state.tabs[&id].start(&core);
-    assert_eq!(
-        state.allocate("c", Some(("key", &edited)), None).unwrap(),
-        id
-    );
+    assert_eq!(state.allocate("c", Some(("key", &edited))), id);
     assert_eq!(state.tabs[&id].command, Some(login_command("run")));
     state.tabs[&id].stop();
-    assert!(!state.tabs[&id].reconnect);
-    assert_eq!(
-        state.allocate("c", Some(("key", &edited)), None).unwrap(),
-        id
-    );
+    assert_eq!(state.tabs[&id].snapshot()["reconnect"], false);
+    assert_eq!(state.allocate("c", Some(("key", &edited))), id);
     let tab = &mut state.tabs[&id];
     assert_eq!(tab.snapshot()["saved"]["name"], "New");
     assert_eq!(tab.command, Some(login_command("other")));
     let _pty = tab.start(&core);
     tab.stop();
-    assert!(tab.reconnect);
+    assert_eq!(tab.snapshot()["reconnect"], true);
     drop(state);
     assert!(tabs.has_saved("c"));
     assert!(!tabs.has_saved("other"));
@@ -141,24 +135,31 @@ fn closed_saved_tabs_reuse_the_id_and_pick_up_command_edits() {
 fn remote_launch_uses_selected_command_and_reserves_the_key_per_connection() {
     let core = fixture();
     let mut state = core.terminals().0.lock();
-    let session = json!({"key":"k","error":"old","commands":{"resume":"attach","takeover":"take"}});
-    let remote = Some((&session, "take"));
-    let id = state.allocate("c", None, remote).unwrap();
-    assert_eq!(
-        state.allocate("c", None, remote).unwrap_err().to_string(),
-        DUPLICATE
-    );
+    let session = serde_json::from_value(json!({"key":"k","source":"test","label":"build","group":"tmux","detail":"","attached":false,
+        "commands":{"resume":"attach","takeover":"take"}})).unwrap();
+    let id = state.allocate_remote("c", &session, "take").unwrap();
+    assert!(state.allocate_remote("c", &session, "take").is_none());
     let tab = &mut state.tabs[&id];
     assert_eq!(tab.command, Some(login_command("take")));
-    assert!(tab.snapshot()["remoteSession"].get("error").is_none());
-    let _pty = tab.start(&core);
     assert_eq!(
-        state.allocate("c", None, remote).unwrap_err().to_string(),
-        DUPLICATE
+        tab.snapshot()["remoteSession"],
+        json!({"key":"k","label":"build","group":"tmux"})
     );
-    assert!(state.allocate("other", None, remote).is_ok());
+    let _pty = tab.start(&core);
+    assert!(state.allocate_remote("c", &session, "take").is_none());
+    let other = state.allocate_remote("other", &session, "take").unwrap();
     state.tabs[&id].stop();
-    assert!(state.allocate("c", None, remote).is_ok());
+    drop(state);
+    let snapshot = core.terminals().snapshot();
+    assert!(!snapshot.open.contains_key("c"));
+    assert_eq!(snapshot.open["other"]["k"], other);
+    assert!(
+        core.terminals()
+            .0
+            .lock()
+            .allocate_remote("c", &session, "take")
+            .is_some()
+    );
 }
 
 #[test]
@@ -222,7 +223,7 @@ async fn requests_validate_input_sizes_and_acknowledgements() {
     let core = fixture();
     let tabs = core.terminals();
     tabs.attach("client");
-    let id = tabs.0.lock().allocate("c", None, None).unwrap();
+    let id = tabs.0.lock().allocate("c", None);
     for (method, args, error) in [
         (
             "input",

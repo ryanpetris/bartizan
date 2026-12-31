@@ -157,7 +157,6 @@ impl Core {
         state["capabilities"] = self.0.capabilities.clone();
         self.fill_sessions(&mut state);
         state["workspaces"] = json!([]);
-        state["terminals"] = Value::Array(self.terminals().snapshot());
         state["vncs"] = Value::Array(self.vnc().snapshot());
         json!({"type":"state","state":state})
     }

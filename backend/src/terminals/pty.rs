@@ -2,7 +2,7 @@
 mod tests;
 
 use super::{Terminal, error_text, session_error, tail};
-use crate::{Connection, Core};
+use crate::{Connection, Core, remote::Session};
 use anyhow::{Context, Result, anyhow, bail};
 use futures::FutureExt;
 use russh::{Channel, ChannelId, ChannelMsg, ChannelReadHalf, ChannelWriteHalf, client};
@@ -124,8 +124,8 @@ impl Pty {
             self.exited(core, tab, result)
         };
         drop(state);
-        if let Some((connection, key, error)) = ended {
-            core.remote().terminal_ended(core, &connection, &key, error);
+        if let Some((connection, session, error)) = ended {
+            core.remote().terminal_ended(&connection, session, error);
         }
         core.changed();
     }
@@ -135,7 +135,7 @@ impl Pty {
         core: &Core,
         tab: &mut Terminal,
         result: Result<u32>,
-    ) -> Option<(String, String, Option<String>)> {
+    ) -> Option<(String, Session, Option<String>)> {
         let (code, diagnostic) = match result {
             Ok(code) => (code, String::new()),
             Err(error) => (1, error.to_string()),
@@ -159,7 +159,7 @@ impl Pty {
             }
             tab.output(core, &error_text(&message));
         }
-        let key = tab.key()?.to_owned();
+        let session = tab.remote.clone()?;
         let error = (code != 0).then(|| {
             const FAILURE: &str = "Could not attach to session";
             tab.failure = Some(FAILURE.to_owned());
@@ -170,7 +170,7 @@ impl Pty {
                 detail
             }
         });
-        Some((tab.connection.clone(), key, error))
+        Some((tab.connection.clone(), session, error))
     }
 
     async fn session(

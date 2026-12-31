@@ -1,25 +1,20 @@
 import { useState } from 'react';
 import { type Connection, type RemoteSession } from '../shared';
-import { store, connectionOf, remoteOpening, refreshRemoteSessions, resumeRemoteSessions, remoteTerminal, select } from './store';
+import { store, connectionOf, remoteOpening, refreshRemoteSessions, resumeRemoteSessions, select } from './store';
 import { Button, Icon, IconButton, type IconName } from './ui';
 import { pageName } from './chrome';
 import { Notice, Picker, type PickerRow } from './picker';
 import { openMenu, connectionChanges } from './menu';
 import { openKill } from './kill-session';
 
-/** What a session is doing for this connection, which decides its mark, its detail and its action. */
-type Standing = 'open' | 'error' | 'attached' | 'detached';
-const standingOf = (connectionId: string, session: RemoteSession): Standing =>
-  remoteTerminal(connectionId, session) ? 'open' : session.attached ? 'attached' : session.error ? 'error' : 'detached';
-/** The mark at the end of a row, which is what clicking it does. */
-const actions: Record<Standing, { label: string; icon: IconName }> = {
-  open: { label: 'Go To', icon: 'forward' },
-  error: { label: 'Retry', icon: 'reload' },
-  attached: { label: 'Take Over', icon: 'link' },
-  detached: { label: 'Resume', icon: 'external' },
+const actions: Record<RemoteSession['action'], { label: string; icon: IconName; standing: string }> = {
+  goTo: { label: 'Go To', icon: 'forward', standing: 'open' },
+  retry: { label: 'Retry', icon: 'reload', standing: 'error' },
+  takeOver: { label: 'Take Over', icon: 'link', standing: 'attached' },
+  resume: { label: 'Resume', icon: 'external', standing: 'detached' },
 };
-function detailOf(session: RemoteSession, standing: Standing) {
-  return session.error || [session.detail, standing === 'open' && 'open here'].filter(Boolean).join(' · ');
+function detailOf(session: RemoteSession) {
+  return session.error || [session.detail, session.terminalId && 'open here'].filter(Boolean).join(' · ');
 }
 const matches = (session: RemoteSession, query: string) =>
   [session.label, session.detail, session.group].some(field => field.toLowerCase().includes(query));
@@ -36,30 +31,25 @@ function RemoteSessionsPage({ connection, state }: { connection: Connection; sta
   const busy = remoteOpening.has(connection.id);
   const narrowed = query.trim().toLowerCase();
   const open = (keys: string[], takeover: boolean) => void resumeRemoteSessions(connection.id, keys, takeover);
-  const act = (session: RemoteSession) => {
-    const terminal = remoteTerminal(connection.id, session);
-    if (terminal) select({ kind: 'terminal', id: terminal.id });
-    // Only a session shown as attached is taken over; retrying one that failed asks for it no more forcefully.
-    else open([session.key], standingOf(connection.id, session) === 'attached');
+  const act = ({ terminalId, key, action }: RemoteSession) => {
+    if (terminalId) select({ kind: 'terminal', id: terminalId });
+    else open([key], action === 'takeOver');
   };
-  const menuFor = (session: RemoteSession) => {
-    const terminal = remoteTerminal(connection.id, session);
-    return [
-      ...(terminal ? [{ label: 'Go To', icon: actions.open.icon, action: () => select({ kind: 'terminal', id: terminal.id }) }] : [
-        { label: 'Resume', icon: actions.detached.icon, disabled: busy || session.attached || !session.commands.resume, action: () => open([session.key], false) },
-        { label: 'Take Over', icon: actions.attached.icon, disabled: busy || !session.commands.takeover, action: () => open([session.key], true) },
-      ]),
-      { separator: true as const },
-      { label: 'Kill Session', disabled: busy || !session.commands.stop, action: () => openKill(connection.id, session) },
-    ];
-  };
+  const menuFor = (session: RemoteSession) => [
+    ...(session.terminalId ? [{ label: 'Go To', icon: actions.goTo.icon, action: () => act(session) }] : [
+      { label: 'Resume', icon: actions.resume.icon, disabled: busy || !session.canResume, action: () => open([session.key], false) },
+      { label: 'Take Over', icon: actions.takeOver.icon, disabled: busy || !session.canTakeOver, action: () => open([session.key], true) },
+    ]),
+    { separator: true as const },
+    { label: 'Kill Session', disabled: busy || !session.canStop, action: () => openKill(connection.id, session) },
+  ];
   // Sessions are grouped and sorted by the labels supplied by the helper.
   const shown = state.sessions.filter(session => matches(session, narrowed)).sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
   const groups = new Set(shown.map(session => session.group));
-  const resumable = shown.filter(session => !remoteTerminal(connection.id, session));
-  const ordinary = resumable.filter(session => !session.attached && session.commands.resume);
+  const resumable = shown.filter(session => !session.terminalId);
+  const ordinary = shown.filter(session => session.canResume);
   const rows = shown.map((session): PickerRow => {
-    const standing = standingOf(connection.id, session);
+    const { standing, icon, label } = actions[session.action];
     return {
       key: session.key,
       group: groups.size > 1 ? session.group : undefined,
@@ -80,11 +70,11 @@ function RemoteSessionsPage({ connection, state }: { connection: Connection; sta
         <span className="hidden-text">{session.group}</span>
         <span className="item-titles">
           <span className="item-label">{session.label}</span>
-          <span className="item-detail">{detailOf(session, standing)}</span>
+          <span className="item-detail">{detailOf(session)}</span>
         </span>
-        <span className="remote-action" data-tooltip={actions[standing].label}>
-          <Icon name={actions[standing].icon} />
-          <span className="hidden-text">{actions[standing].label}</span>
+        <span className="remote-action" data-tooltip={label}>
+          <Icon name={icon} />
+          <span className="hidden-text">{label}</span>
         </span>
       </>,
     };

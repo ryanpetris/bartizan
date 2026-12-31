@@ -9,7 +9,8 @@ use crate::{Connection, Core};
 use anyhow::{Context, Result, bail, ensure};
 use channel::{DISCONNECTED, Helper, Receipt, command};
 use indexmap::IndexMap;
-use messages::{Failure, Message, Session, Snapshot};
+pub(crate) use messages::Session;
+use messages::{Failure, Message, Snapshot};
 use parking_lot::Mutex;
 use processes::Process;
 use serde_json::{Value, json};
@@ -24,7 +25,7 @@ pub struct Remote(Mutex<HashMap<String, State>>);
 #[derive(Default)]
 struct State {
     sessions: Option<Sessions>,
-    installed: Option<Vec<&'static str>>,
+    t3_installed: bool,
     detection: Option<CancellationToken>,
     processes: IndexMap<String, Process>,
     applications: IndexMap<String, applications::Application>,
@@ -62,14 +63,16 @@ impl Sessions {
 }
 
 impl State {
-    fn info(&self) -> Value {
+    fn info(&self, open: Option<&HashMap<String, String>>) -> Value {
         let mut info = json!({"processes":self.processes.values().collect::<Vec<_>>()});
         if let Some(sessions) = &self.sessions {
-            info["remoteSessions"] = json!({"sessions":sessions.listed.values().collect::<Vec<_>>(),
+            let listed: Vec<_> = sessions
+                .listed
+                .values()
+                .map(|s| s.info(open.and_then(|tabs| tabs.get(&s.key)).map(String::as_str)))
+                .collect();
+            info["remoteSessions"] = json!({"sessions":listed,
                 "loading":!sessions.loaded,"refreshing":sessions.refreshing,"errors":sessions.errors});
-        }
-        if let Some(installed) = &self.installed {
-            info["installed"] = json!(installed)
         }
         info
     }
@@ -102,7 +105,7 @@ impl State {
 
     fn disconnect(&mut self) {
         self.sessions = None;
-        self.installed = None;
+        self.t3_installed = false;
         if let Some(token) = self.detection.take() {
             token.cancel()
         }
@@ -111,12 +114,25 @@ impl State {
 }
 
 impl Remote {
-    pub fn info(&self, connection: &str) -> Value {
-        self.0
-            .lock()
-            .get(connection)
-            .map(State::info)
-            .unwrap_or_else(|| json!({"processes":[]}))
+    pub fn info(
+        &self,
+        connection: &str,
+        open: Option<&HashMap<String, String>>,
+        embedded_browser: bool,
+    ) -> Value {
+        let entries = self.0.lock();
+        let state = entries.get(connection);
+        let mut info = state
+            .map(|state| state.info(open))
+            .unwrap_or_else(|| json!({"processes":[]}));
+        info["availableApplications"] = if !embedded_browser {
+            json!([])
+        } else if state.is_some_and(|s| s.t3_installed) {
+            json!(["t3", "vscode"])
+        } else {
+            json!(["vscode"])
+        };
+        info
     }
 
     pub fn sync(&self, core: &Core, connection: &str, enabled: bool) {
@@ -153,6 +169,9 @@ impl Remote {
         tokio::spawn(async move {
             let probe = r#"if command -v t3 >/dev/null 2>&1 || { [ -f "$HOME/.local/bin/t3" ] && [ -x "$HOME/.local/bin/t3" ]; }; then echo t3; fi"#;
             let output = command(&ssh, probe).await.unwrap_or_default();
+            if !output.lines().any(|line| line == "t3") {
+                return;
+            }
             {
                 let mut entries = core.remote().0.lock();
                 let Some(state) = entries
@@ -161,13 +180,7 @@ impl Remote {
                 else {
                     return;
                 };
-                state.installed = Some(
-                    output
-                        .lines()
-                        .filter(|line| *line == "t3")
-                        .map(|_| "t3")
-                        .collect(),
-                );
+                state.t3_installed = true;
             }
             core.changed();
         });
@@ -187,25 +200,19 @@ impl Remote {
         }
     }
 
-    pub fn terminal_ended(&self, core: &Core, connection: &str, key: &str, error: Option<String>) {
+    pub fn terminal_ended(&self, connection: &str, session: Session, error: Option<String>) {
         if let Some(error) = error {
-            // A scan may have dropped this session while its terminal was attaching.
-            let original = core.terminals().snapshot().into_iter().rfind(|tab| {
-                tab["connectionId"] == connection && tab["remoteSession"]["key"] == key
-            });
             let mut entries = self.0.lock();
             if let Some(sessions) = entries
                 .get_mut(connection)
                 .and_then(|s| s.sessions.as_mut())
             {
-                if let Some(record) = sessions.listed.get_mut(key) {
-                    record.error = Some(error);
-                } else if let Some(mut session) = original.and_then(|mut tab| {
-                    serde_json::from_value::<Session>(tab["remoteSession"].take()).ok()
-                }) {
-                    session.error = Some(error);
-                    sessions.listed.insert(key.to_owned(), session);
-                }
+                // Discovery can drop a session while its terminal is attaching.
+                sessions
+                    .listed
+                    .entry(session.key.clone())
+                    .or_insert(session)
+                    .error = Some(error);
             }
         }
         let _ = self.refresh(connection);
@@ -251,21 +258,17 @@ impl Remote {
             let Some(mut record) = self.session(connection, key)? else {
                 continue;
             };
-            let Some(command) = record.command(takeover).map(str::to_owned) else {
+            record.error = None;
+            let Some(command) = record.command(takeover) else {
                 continue;
             };
-            record.error = None;
-            let result = core
-                .terminals()
-                .resume(core, connection, &json!(record), &command);
+            let result = core.terminals().resume(core, connection, &record, command);
             let error = match result {
-                Ok(id) => {
+                Ok(Some(id)) => {
                     opened.push(id);
                     None
                 }
-                Err(e) if e.to_string() == "Session is already open in another terminal" => {
-                    continue;
-                }
+                Ok(None) => continue,
                 Err(_) => Some("Could not open terminal".to_owned()),
             };
             if let Some(session) = self

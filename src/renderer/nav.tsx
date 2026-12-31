@@ -1,5 +1,5 @@
 import { createContext, useContext, useLayoutEffect, useRef, type CSSProperties, type HTMLAttributes, type ReactNode, type SyntheticEvent } from 'react';
-import { browserSessionName, pageAddress, type BrowserAction, type Connection, type Workspace, type BrowserTab, type TerminalSession, type VncSession } from '../shared';
+import { applications, browserSessionName, pageAddress, type BrowserAction, type Connection, type Workspace, type BrowserTab, type TerminalSession, type VncSession } from '../shared';
 import { Icon, IconButton, colorStyle, distinctLabels, moveFocus, keyHint, pageHint, type IconName } from './ui';
 import {
   api,
@@ -577,7 +577,6 @@ function additions(connection: Connection): Addition[][] {
     icon: savedTabIcon(tab),
     open: () => void openSavedTab(profile.id, tab.id, id),
   }));
-  const application = (name: string, app: 't3' | 'vscode'): Addition => ({ name, icon: applicationIcon(app), application: true, open: () => void openApplication(id, app) });
   return [
     [
       { name: 'Terminal', icon: 'terminal', shortcut: embeddedBrowser && id === currentConnection() && (store.selection?.kind === 'terminal' || store.selection?.kind === 'connection') ? keyHint('Ctrl+Shift+T') : undefined, open: () => void openTerminal(id) },
@@ -585,7 +584,9 @@ function additions(connection: Connection): Addition[][] {
       ...(embeddedBrowser ? [{ name: 'Browser', icon: 'window', open: () => void openBrowser(id) } satisfies Addition] : []),
       ...(vnc ? [{ name: 'VNC', icon: 'display', asks: true, open: () => openNewVnc(id) } satisfies Addition] : []),
     ],
-    embeddedBrowser ? [...(connection.installed?.includes('t3') ? [application('T3 Code', 't3')] : []), application('Visual Studio Code', 'vscode')] : [],
+    connection.availableApplications.map(app => ({
+      name: applications[app].name, icon: applicationIcon(app), application: true, open: () => void openApplication(id, app),
+    })),
     saved ?? [],
   ];
 }

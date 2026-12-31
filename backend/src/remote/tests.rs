@@ -68,6 +68,54 @@ fn takeover_requires_an_available_command_and_falls_back_to_resume() -> Result<(
 }
 
 #[test]
+fn session_actions_follow_attachment_and_the_live_terminal_on_this_connection() -> Result<()> {
+    let remote = Remote::default();
+    let mut record = session("k", "one");
+    record["commands"]["stop"] = json!("stop");
+    let mut state = State {
+        sessions: Some(Sessions::default()),
+        ..Default::default()
+    };
+    state.receive(&parse(snapshot(
+        json!(["one"]),
+        json!([record]),
+        json!([]),
+    ))?);
+    remote.0.lock().insert("c".into(), state);
+    let listed = |tabs| remote.info("c", tabs, true)["remoteSessions"]["sessions"][0].clone();
+    let detached = listed(None);
+    assert!(detached.get("commands").is_none());
+    assert_eq!(detached["action"], "resume");
+    assert_eq!(detached["canResume"], true);
+    assert_eq!(detached["canTakeOver"], false);
+    assert_eq!(detached["canStop"], true);
+    let tabs = HashMap::from([("k".into(), "terminal".into())]);
+    let open = listed(Some(&tabs));
+    assert_eq!(open["terminalId"], "terminal");
+    assert_eq!(open["action"], "goTo");
+    assert_eq!(open["canResume"], false);
+    assert_eq!(open["canStop"], true);
+    let mut session = remote.session("c", "k")?.unwrap();
+    let empty = parse(snapshot(json!([]), json!([]), json!([])))?;
+    remote.0.lock().get_mut("c").unwrap().receive(&empty);
+    assert!(remote.session("c", "k")?.is_none());
+    remote.terminal_ended("c", session.clone(), Some("failed".into()));
+    assert_eq!(listed(None)["action"], "retry");
+    assert_eq!(
+        remote.session("c", "k")?.unwrap().command(false),
+        session.command(false)
+    );
+    session.error = Some("failed".into());
+    session.attached = true;
+    session.commands.takeover = Some("take".into());
+    let attached = session.info(None);
+    assert_eq!(attached["action"], "takeOver");
+    assert_eq!(attached["canTakeOver"], true);
+    assert_eq!(attached["canResume"], false);
+    Ok(())
+}
+
+#[test]
 fn split_snapshots_allow_interleaved_events_and_reject_repeated_keys() -> Result<()> {
     let mut first = snapshot(json!(["one"]), json!([session("a", "one")]), json!([]));
     first["more"] = json!(true);
@@ -146,7 +194,7 @@ fn failed_sources_remain_listed_and_attach_errors_stay_local() -> Result<()> {
         sessions: Some(Sessions::default()),
         ..Default::default()
     };
-    assert_eq!(state.info()["remoteSessions"]["loading"], true);
+    assert_eq!(state.info(None)["remoteSessions"]["loading"], true);
     state.receive(&parse(snapshot(
         json!(["failed"]),
         json!(records),
@@ -172,7 +220,7 @@ fn failed_sources_remain_listed_and_attach_errors_stay_local() -> Result<()> {
     ))?;
     state.receive(&incoming);
     assert_eq!(
-        state.info()["remoteSessions"]["sessions"][0]["error"],
+        state.info(None)["remoteSessions"]["sessions"][0]["error"],
         "attach failed"
     );
     assert!(json!(incoming)["sessions"][0].get("error").is_none());
@@ -184,7 +232,7 @@ fn failed_sources_remain_listed_and_attach_errors_stay_local() -> Result<()> {
     assert_eq!(state.sessions.as_ref().unwrap().listed.len(), 1);
     state.receive(&parse(snapshot(json!([]), json!([]), json!([])))?);
     assert_eq!(
-        state.info()["remoteSessions"],
+        state.info(None)["remoteSessions"],
         json!({"loading":false,"refreshing":false,"sessions":[],"errors":[]})
     );
     Ok(())
@@ -229,7 +277,7 @@ fn applications_publish_starting_before_launch_and_stop_after_remote_cleanup() -
     let mut state = State::default();
     state.start_application("launch", applications::Builtin::Vscode);
     assert_eq!(
-        state.info()["processes"],
+        state.info(None)["processes"],
         json!([{"id":"launch","name":"Visual Studio Code Server","status":"starting"}])
     );
     let progress = parse(
@@ -237,25 +285,25 @@ fn applications_publish_starting_before_launch_and_stop_after_remote_cleanup() -
     )?;
     state.receive(&progress);
     assert_eq!(
-        state.info()["processes"][0]["message"],
+        state.info(None)["processes"][0]["message"],
         "Downloading \u{b7} 50 B of 100 B"
     );
     state.receive(&parse(
         json!({"type":"applications.spawned","launchId":"launch","pid":10}),
     )?);
-    let running = state.info();
+    let running = state.info(None);
     assert_eq!(running["processes"][0]["pid"], 10);
     assert_eq!(running["processes"][0]["status"], "running");
     state.receive(&parse(json!({"type":"applications.ready","launchId":"launch","view":{"kind":"browser","url":"http://127.0.0.1:1234/"}}))?);
     assert!(state.stop_application("launch", false));
     state.receive(&progress);
-    assert_eq!(state.info()["processes"][0]["status"], "stopping");
-    assert!(state.info()["processes"][0].get("message").is_none());
+    assert_eq!(state.info(None)["processes"][0]["status"], "stopping");
+    assert!(state.info(None)["processes"][0].get("message").is_none());
     assert!(state.needed());
     state.receive(&parse(
         json!({"type":"applications.ended","launchId":"launch","reason":"stopped"}),
     )?);
-    assert_eq!(state.info()["processes"], json!([]));
+    assert_eq!(state.info(None)["processes"], json!([]));
     assert!(!state.needed());
     assert_eq!(running["processes"][0]["pid"], 10);
     Ok(())
@@ -268,15 +316,18 @@ fn consent_is_bound_to_the_launch_and_disconnect_retires_declined_launches() -> 
         state.start_application(launch, applications::Builtin::Vscode);
         state.receive(&parse(json!({"type":"applications.consent","launchId":launch,"consentId":launch,"content":{"text":"Remote notice\nTerms"}}))?);
     }
-    assert_eq!(state.info()["processes"][0]["message"], "Awaiting Approval");
+    assert_eq!(
+        state.info(None)["processes"][0]["message"],
+        "Awaiting Approval"
+    );
     assert!(state.respond("a", "b", true).is_err());
     state.respond("a", "a", true)?;
     assert!(state.respond("a", "a", true).is_err());
     state.respond("b", "b", false)?;
-    assert!(state.info()["processes"][0].get("message").is_none());
+    assert!(state.info(None)["processes"][0].get("message").is_none());
     state.fail_processes("Connection disconnected");
     assert_eq!(
-        state.info()["processes"],
+        state.info(None)["processes"],
         json!([{"id":"a","name":"Visual Studio Code Server","status":"failed","message":"Connection disconnected"}])
     );
     assert!(!state.stop_application("a", false));
@@ -293,7 +344,7 @@ fn failed_launch_clears_its_pid_and_stays_until_retired() -> Result<()> {
         "component":"Server","transfer":{"receivedBytes":1250,"totalBytes":12500000}}),
     )?);
     assert_eq!(
-        state.info()["processes"][0]["message"],
+        state.info(None)["processes"][0]["message"],
         "Downloading Server \u{b7} 1.3 KB of 13 MB"
     );
     state.receive(&parse(
@@ -303,7 +354,7 @@ fn failed_launch_clears_its_pid_and_stays_until_retired() -> Result<()> {
         json!({"type":"applications.ended","launchId":"launch","reason":"failed","exitCode":1}),
     )?);
     assert_eq!(
-        state.info()["processes"],
+        state.info(None)["processes"],
         json!([{"id":"launch","name":"Visual Studio Code Server","status":"failed","message":"Exit code 1"}])
     );
     assert!(!state.needed());
@@ -403,7 +454,7 @@ async fn helper_lifecycle() -> Result<()> {
         "application-start",
         &[json!("connection"), json!("test"), json!("t3")],
     )?;
-    let info = || remote.info("connection");
+    let info = || remote.info("connection", None, true);
     let starting = info();
     let launch_id = starting["processes"][1]["id"].as_str().unwrap();
     let launch = json!({"type":"applications.launch","launchId":launch_id,"application":"t3"});
@@ -595,7 +646,7 @@ async fn retries_follow_sign_in_and_wait_for_the_previous_launch_to_stop() -> Re
         call("application-retry", Value::Null, Value::Null)?;
         call("application-retry", Value::Null, Value::Null)?;
         assert_eq!(request(&mut peer).await?, json!({"type":"applications.stop","launchId":launch}));
-        assert_eq!(remote.info("connection")["processes"][0]["status"], "stopping");
+        assert_eq!(remote.info("connection", None, true)["processes"][0]["status"], "stopping");
         let stopped = json!({"type":"applications.ended","launchId":launch,"reason":"stopped"});
         peer.write_all(format!("{stopped}\n").as_bytes()).await?;
         let next = request(&mut peer).await?;
@@ -616,7 +667,7 @@ async fn retries_follow_sign_in_and_wait_for_the_previous_launch_to_stop() -> Re
         assert_eq!(failure["state"]["event"]["error"]["message"], "Could not open application");
         assert_eq!(request(&mut peer).await?, json!({"type":"applications.stop","launchId":fresh}));
         call("application-stop", Value::Null, Value::Null)?;
-        assert_eq!(remote.info("connection")["processes"].as_array().unwrap().len(), 1);
+        assert_eq!(remote.info("connection", None, true)["processes"].as_array().unwrap().len(), 1);
         remote.disconnect(&core, "connection");
         Ok(())
     }).await?

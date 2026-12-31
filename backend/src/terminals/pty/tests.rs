@@ -195,13 +195,10 @@ async fn paused_pty_drains_stdout_and_stderr_on_exit_and_interruption() {
         core.terminals().attach("client");
         let mut pty = {
             let mut state = core.terminals().0.lock();
-            let id = state
-                .allocate(
-                    "c",
-                    Some(("key", &json!({"command":"run","reconnect":"restart"}))),
-                    None,
-                )
-                .unwrap();
+            let id = state.allocate(
+                "c",
+                Some(("key", &json!({"command":"run","reconnect":"restart"}))),
+            );
             let tab = &mut state.tabs[&id];
             let pty = tab.start(&core);
             tab.sent(&"x".repeat(PAUSE + 1));
@@ -234,12 +231,12 @@ fn failed_requests_and_remote_exits_publish_distinct_diagnostics() {
     let core = Core::new(root.path().to_owned(), json!({})).unwrap();
     let mut events = core.subscribe();
     let mut state = core.terminals().0.lock();
-    let id = state.allocate("c", None, None).unwrap();
+    let id = state.allocate("c", None);
     let mut pty = state.tabs[&id].start(&core);
     pty.opened = true;
     drop(state);
     pty.finish(&core, Err(anyhow!("Remote channel request failed")), false);
-    let info = &core.terminals().snapshot()[0];
+    let info = &core.terminals().snapshot().tabs[0];
     assert_eq!(info["failure"], "Could not open terminal");
     assert_eq!(info["exitCode"], 1);
     assert!(
@@ -249,16 +246,14 @@ fn failed_requests_and_remote_exits_publish_distinct_diagnostics() {
             .contains("Terminal exited with code 1: Remote channel request failed")
     );
     let mut state = core.terminals().0.lock();
-    let session = json!({"key":"k"});
-    let id = state
-        .allocate("c", None, Some((&session, "attach")))
-        .unwrap();
+    let session = serde_json::from_value(json!({"key":"k","source":"test","label":"build","group":"tmux","detail":"","attached":false,"commands":{"resume":"attach"}})).unwrap();
+    let id = state.allocate_remote("c", &session, "attach").unwrap();
     let mut pty = state.tabs[&id].start(&core);
     pty.opened = true;
     pty.output = Some("session missing".into());
     drop(state);
     pty.finish(&core, Ok(7), false);
-    let info = &core.terminals().snapshot()[1];
+    let info = &core.terminals().snapshot().tabs[1];
     assert_eq!(info["failure"], "Could not attach to session");
     assert_eq!(info["exitCode"], 7);
     assert!(!core.terminals().0.lock().tabs[&id].reconnect);

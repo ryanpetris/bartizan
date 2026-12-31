@@ -358,13 +358,13 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
     await api('reconnect', connection);
     await waitState(s => s.connections[0].status === 'connected');
   };
-  await waitState(s => s.connections[0].installed?.length === 0, 'applications looked for');
+  assert.deepEqual((await app.state()).connections[0].availableApplications, ['vscode']);
   await page.locator('.nav-item[data-kind="details"]').click();
   assert.ok(!(await addMenu()).includes('T3 Code'));
   await executable(join(bin, 't3'), await readFile('tests/fixtures/t3.py', 'utf8'));
   await reconnect();
   // The connection looks for T3 Code again each time it connects.
-  await waitState(s => s.connections[0].installed?.includes('t3'), 'T3 Code found');
+  await waitState(s => s.connections[0].availableApplications.includes('t3'), 'T3 Code found');
   assert.deepEqual(await addMenu(), ['Terminal', 'Files', 'Browser', 'VNC…', '-', 'T3 Code', 'Visual Studio Code']);
   assert.deepEqual(await app.menu.icons(), { Terminal: 'terminal', Files: 'folder', Browser: 'window', 'VNC…': 'display', 'Visual Studio Code': 'code', 'T3 Code': 'agent' });
   await chooseT3();
@@ -432,7 +432,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await reconnect();
   current = await waitState(s => t3Sessions(s).length === 2 && t3Sessions(s).every(w => { const event = w.application.event; return event.type === 'applications.ended' && event.error?.message === 'T3 Code is not installed'; }), 'T3 Code missing');
   const [one, two] = t3Sessions(current);
-  await waitState(s => s.connections[0].installed?.length === 0);
+  assert.deepEqual(current.connections[0].availableApplications, ['vscode']);
   await page.locator(`.nav-item[data-kind="tab"][data-id="${one.tabs[0].id}"]`).click();
   await expect(page.locator('.application-status .notice-message')).toHaveText('T3 Code is not installed');
   assert.ok(!(await addMenu()).includes('T3 Code'));
@@ -461,7 +461,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await expect.poll(() => access(t3Runtime).then(() => true, () => false)).toBe(true);
   const known = (await starts()).length;
   await reconnect();
-  await waitState(s => s.connections[0].installed?.includes('t3'), 'T3 Code found again');
+  await waitState(s => s.connections[0].availableApplications.includes('t3'), 'T3 Code found again');
   await page.locator('.nav-item[data-kind="details"]').click();
   await openT3();
   await t3Ready(1, 'T3 Code on a running server');

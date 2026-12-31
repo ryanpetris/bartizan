@@ -166,12 +166,19 @@ impl Core {
                 questions.push(q.info.clone());
             }
         }
+        let terminals = self.terminals().snapshot();
         for info in &mut connections {
-            let remote = self.remote().info(info["id"].as_str().unwrap());
+            let id = info["id"].as_str().unwrap();
+            let remote = self.remote().info(
+                id,
+                terminals.open.get(id),
+                self.0.capabilities["embeddedBrowser"] == true,
+            );
             info.as_object_mut()
                 .unwrap()
                 .extend(remote.as_object().unwrap().clone());
         }
+        state["terminals"] = Value::Array(terminals.tabs);
         state["connections"] = Value::Array(connections);
         state["files"] = Value::Array(files);
         state["challenges"] = Value::Array(questions);
@@ -343,7 +350,7 @@ impl Core {
         }
         if self.entries()[cid].moved() {
             let tabs = match tab["type"].as_str() {
-                Some("terminal") => self.terminals().snapshot(),
+                Some("terminal") => self.terminals().snapshot().tabs,
                 Some("vnc") => self.vnc().snapshot(),
                 _ => Vec::new(),
             };
@@ -370,7 +377,7 @@ impl Core {
             self.enable(cid);
             match tab["type"].as_str() {
                 Some("terminal") => {
-                    self.terminals().open(self, cid, Some((key, tab)))?;
+                    self.terminals().open(self, cid, Some((key, tab)));
                 }
                 Some("vnc") => {
                     self.vnc().open(self, cid, Some((key, tab)), tab)?;
@@ -509,7 +516,7 @@ impl Core {
                 }
             }
         } else if !occupied {
-            self.terminals().open(self, &cid, None)?;
+            self.terminals().open(self, &cid, None);
         }
         self.changed();
         Ok(json!(cid))

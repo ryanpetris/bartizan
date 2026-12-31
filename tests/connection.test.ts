@@ -14,8 +14,10 @@ test('disconnected sessions keep their terminals and follow profile and settings
   const inherited = await connect('inherit');
   const overridden = await connect('override');
   assert.notEqual(inherited, overridden);
-  const terminal = (await state(core)).terminals.find(tab => tab.connectionId === inherited);
+  const initial = await state(core);
+  const terminal = initial.terminals.find(tab => tab.connectionId === inherited);
   assert.ok(terminal);
+  assert.deepEqual(initial.connections.find(c => c.id === inherited)?.availableApplications, ['vscode']);
   for (const id of [inherited, overridden]) await core.request('disconnect', [id]);
   await core.request('settings', [{ terminal: { font_size: 22 } }]);
   const current = await state(core);
@@ -61,5 +63,6 @@ test('web connections open a terminal when the default tab needs the desktop', a
   const current = await state(core);
   assert.equal(current.terminals[0].connectionId, id);
   assert.equal(current.vncs.length, 0);
+  assert.deepEqual(current.connections[0].availableApplications, []);
   await assert.rejects(core.request('connect', [{ profileId, tab: 'desk' }]), /unavailable saved tab/);
 });

@@ -67,6 +67,7 @@ export class Core {
   }
 
   private receive(header: Header, bytes?: Buffer) {
+    if (this.stopped) return;
     if ('event' in header) {
       const { event } = header;
       if (event.type === 'data') event.data = bytes!.toString();

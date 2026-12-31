@@ -72,4 +72,14 @@ test('the desktop bridge keeps browser operations private and merges local state
   assert.deepEqual(events.map(event => event.type), ['state', 'transfer-update', 'transfer-progress']);
   emit({ type: 'state', state: { ...state, connections: [{ ...loaded.connections[0], status: 'closed' }] } });
   assert.equal(browser.port, undefined);
+  const remoteSessions = { loading: false, refreshing: false, errors: [], sessions: [
+    { key: 'key', source: 'test', group: 'tmux', label: 'build', detail: '', action: 'goTo' as const,
+      terminalId: 'terminal', canResume: false, canTakeOver: false, canStop: true },
+  ] };
+  emit({ type: 'state', state: { ...state, connections: [{ ...loaded.connections[0], remoteSessions }],
+    terminals: [{ id: 'terminal', status: 'connected', connectionId: id, reconnect: false }] } });
+  assert.equal(backend.state().connections[0].remoteSessions?.sessions[0].terminalId, 'terminal');
+  emit({ type: 'transport', error: 'Core exited' });
+  assert.equal(backend.state().terminals[0].status, 'closed');
+  assert.equal(backend.state().connections[0].remoteSessions, undefined);
 });
