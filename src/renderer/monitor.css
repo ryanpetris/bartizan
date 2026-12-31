@@ -20,8 +20,9 @@
 .monitor-charts h3 { justify-content: space-between; margin: 0 0 3px; font-size: 13px; }
 .monitor-charts strong { font-size: 21px; }
 .monitor-charts section > span { font-size: 12px; color: var(--text-muted); }
-.monitor-graph { display: block; width: 100%; height: 36px; }
-.monitor-charts .monitor-graph { margin: 12px -14px 0; width: calc(100% + 28px); height: 56px; background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), var(--border-subtle) calc(25% - 1px) 25%); }
+.monitor-graph { display: block; width: 100%; }
+.monitor-charts .monitor-graph, .monitor-gpu .monitor-graph { margin-top: 12px; height: 56px; background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), var(--border-subtle) calc(25% - 1px) 25%); }
+.monitor-charts .monitor-graph { margin-inline: -14px; width: calc(100% + 28px); }
 .monitor-facts { flex-wrap: wrap; gap: 8px 24px; font-size: 12px; color: var(--text-muted); }
 .monitor-facts span { flex-wrap: wrap; gap: 4px 10px; }
 .monitor-facts span span { gap: 5px; }
@@ -33,8 +34,8 @@
 .monitor-gpu header { color: var(--text-muted); font-size: 12px; }
 .monitor-gpu header > div { margin-right: auto; }
 .monitor-gpu h4 { margin-bottom: 3px; }
-.monitor-gpu .monitor-graph { width: 26%; flex: none; color: var(--session-2); }
-.monitor-gpu strong { min-width: 4em; text-align: right; }
+.monitor-gpu .monitor-graph { color: var(--session-2); }
+.monitor-gpu header > :is(strong, span) { flex: none; }
 .monitor-meter { display: grid; grid-template-columns: minmax(70px, 18%) minmax(0, 1fr) auto; align-items: center; gap: 14px; margin-top: 12px; font-size: 12px; }
 .monitor-meter span:last-child { color: var(--text-muted); }
 .monitor-gpu .monitor-meter meter::-webkit-meter-optimum-value { background: var(--session-2); }
@@ -63,11 +64,8 @@
   .monitor-charts h3 { flex-wrap: wrap; gap: 2px 6px; }
   .monitor-charts strong { font-size: 16px; }
   .monitor-charts .monitor-graph { height: 40px; }
-  .monitor-gpu .monitor-graph { width: 18%; }
 }
 @container monitor (width < 460px) {
-  .monitor-gpu header { flex-wrap: wrap; }
-  .monitor-gpu .monitor-graph { width: 45%; }
   .monitor-meter { grid-template-columns: 1fr auto; gap: 6px; }
   .monitor-meter meter { grid-area: 2 / 1 / 3 / 3; }
 }

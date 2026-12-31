@@ -54,15 +54,15 @@ function Sensors({ items }: { items: Sensor[] }) {
 }
 
 function Graphics({ card, history }: { card: GPU; history: Sample['history'] }) {
+  const busy = card.suspended ? null : card.busy;
   const extra = card.sensors.length > 0 || card.link || card.memoryBusy != null || (card.gttUsed != null && !!card.gttTotal);
   return <article className="monitor-gpu">
     <header>
       <div><h4>{card.name}</h4><span className="mono">{[card.driver, card.id].filter(Boolean).join(' · ')}</span></div>
-      {card.suspended ? <span>Suspended</span> : card.busy != null && <>
-        <Graph history={history} read={p => p.gpu[card.id]} />
-        <strong aria-label={`GPU utilization ${percent(card.busy)}`}>{percent(card.busy)}</strong>
-      </>}
+      {card.suspended ? <span>Suspended</span> : busy != null &&
+        <strong aria-label={`GPU utilization ${percent(busy)}`}>{percent(busy)}</strong>}
     </header>
+    {busy != null && <Graph history={history} read={p => p.gpu[card.id]} />}
     {card.used != null && !!card.total && <Meter label="VRAM" pair={[card.used, card.total]} />}
     {extra && <details>
       <summary>Device metrics</summary>
