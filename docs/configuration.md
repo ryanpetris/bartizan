@@ -147,7 +147,7 @@ Choose an authentication method with `auth.method`.
 | `password` | Use password authentication. |
 | `keyboard-interactive` | Answer the server's interactive prompts. |
 
-`auth.key_files` is a list of private key paths. In `auto` mode, listing files restricts the keys offered to those files. When `auth.key_files` is empty or omitted in `auto` mode, Bartizan asks the configured agent for keys.
+`auth.key_files` is a list of private key paths. In `auto` mode, listing files restricts the keys offered to those files. With an empty or omitted list, `auto` tries the configured SSH agent first, then looks in `~/.ssh/` for `id_mldsa44_ed25519`, `id_ed25519`, `id_ecdsa`, and `id_rsa`, in that order.
 
 `auth.agent` selects the SSH agent. It defaults to `true`, which uses the agent from `SSH_AUTH_SOCK`. Set it to `false` to disable the agent, or set a socket path string. The `agent` authentication method cannot use `false`.
 
