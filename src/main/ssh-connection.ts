@@ -4,7 +4,7 @@ import { userInfo } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { keyMaterial } from '../core/host-keys';
 import { hostKeyMismatch } from '../shared';
-import { sshBinary } from '../core/ssh';
+import { coreBinary } from '../core/ssh';
 import type { Spec } from '../core/config';
 import type { ConnectionInfo } from './connection-info';
 import type { Challenges } from './challenges';
@@ -44,7 +44,7 @@ export class SshConnection {
   }
   start(proxy: boolean) {
     const { host, port, user, auth, trust, ssh } = this.spec;
-    const child = this.child = spawn(sshBinary);
+    const child = this.child = spawn(coreBinary);
     let failure = 'SSH connection closed';
     child.stdin.on('error', () => child.kill());
     child.stderr.resume();

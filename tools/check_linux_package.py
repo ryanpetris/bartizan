@@ -32,7 +32,7 @@ try:
     check_x86_64(binary)
 except (OSError, ValueError) as error:
     raise SystemExit(str(error)) from None
-helper = root / "resources/bartizan-ssh"
+helper = root / "resources/bartizan-core"
 check_x86_64(helper)
 subprocess.run([str(helper)], input=b"", check=True)
 subprocess.run([str(binary), "-e", """

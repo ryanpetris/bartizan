@@ -191,7 +191,7 @@ jobs:
           npm ci
           make mac
           executable=release/mac-arm64/Bartizan.app/Contents/MacOS/Bartizan
-          release/mac-arm64/Bartizan.app/Contents/Resources/bartizan-ssh </dev/null
+          release/mac-arm64/Bartizan.app/Contents/Resources/bartizan-core </dev/null
           node scripts/check-serve.mjs "$executable"
       - name: Record checksums
         working-directory: release

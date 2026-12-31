@@ -9,16 +9,16 @@
   "main": "out/main/main.cjs",
   "desktopName": "bartizan.desktop",
   "scripts": {
-    "dev": "npm run ssh && electron-vite dev --watch",
-    "build": "npm run ssh && electron-vite build",
+    "dev": "npm run core && electron-vite dev --watch",
+    "build": "npm run core && electron-vite build",
     "typecheck": "tsc --noEmit",
-    "test": "npm run ssh && tsx --import ./tests/program-text.mjs --test tests/*.test.ts",
+    "test": "npm run core && tsx --import ./tests/program-text.mjs --test tests/*.test.ts",
     "rigs": "node scripts/rigs.mjs",
     "start": "npm run build && electron .",
     "postinstall": "install-electron",
     "web": "npm run build && node out/main/server.cjs",
     "screenshots": "node scripts/screenshots.mjs",
-    "ssh": "cargo build --locked --manifest-path backend/Cargo.toml"
+    "core": "cargo build --locked --manifest-path backend/Cargo.toml"
   },
   "dependencies": {
     "serve-static": "^2.2.1",

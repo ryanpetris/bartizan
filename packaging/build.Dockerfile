@@ -10,7 +10,7 @@ COPY . .
 ARG BARTIZAN_VERSION
 ARG SOURCE_DATE_EPOCH
 ENV BARTIZAN_VERSION=$BARTIZAN_VERSION SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH
-RUN python3 tools/version.py && npm run ssh -- --release && npx --no-install electron-vite build && mkdir -p build && printf '%s\n' "$BARTIZAN_VERSION" > build/VERSION \
+RUN python3 tools/version.py && npm run core -- --release && npx --no-install electron-vite build && mkdir -p build && printf '%s\n' "$BARTIZAN_VERSION" > build/VERSION \
     && npx --no-install electron-builder --linux --x64 --dir --publish never --config.extraMetadata.version="$BARTIZAN_VERSION" \
     && find release/linux-unpacked -exec touch --no-dereference --date="@$SOURCE_DATE_EPOCH" {} + \
     && npx --no-install electron-builder --linux --x64 --prepackaged release/linux-unpacked --publish never --config.extraMetadata.version="$BARTIZAN_VERSION" \

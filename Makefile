@@ -34,7 +34,7 @@ arch deb:
 	$(MAKE) -f packaging/Makefile $@
 
 mac:
-	npm run ssh -- --release
+	npm run core -- --release
 	npx --no-install electron-vite build
 	test "$$(uname -sm)" = 'Darwin arm64'
 	npx --no-install electron-builder --mac --arm64 --publish never --config.extraMetadata.version="$$BARTIZAN_VERSION"

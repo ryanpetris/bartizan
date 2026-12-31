@@ -16,7 +16,7 @@ await withDirectory('backend', async (root, cleanup) => {
   const second = join(root, 'second');
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', second]);
   await appendFile(server.identity + '.pub', await readFile(second + '.pub'));
-  const child = spawn('backend/target/debug/bartizan-ssh', [], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn('backend/target/debug/bartizan-core', [], { stdio: ['pipe', 'pipe', 'inherit'] });
   cleanup(() => child.kill());
   const events = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   function send(message) { child.stdin.write(JSON.stringify(message) + '\n'); }
@@ -97,7 +97,7 @@ await withDirectory('identities', async (root, cleanup) => {
   }
 
   async function login(method, keys, agent) {
-    const child = spawn('backend/target/debug/bartizan-ssh', [], { env: { ...process.env, HOME: root } });
+    const child = spawn('backend/target/debug/bartizan-core', [], { env: { ...process.env, HOME: root } });
     const send = message => child.stdin.write(JSON.stringify(message) + '\n');
     const prompts = [];
     try {

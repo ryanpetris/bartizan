@@ -17,7 +17,7 @@ await withDirectory('quit', async (directory, cleanup) => {
     for (const profileId of profiles) await app.api('connect', { profileId });
     await app.waitState(s => s.connections.filter(c => c.status === 'connected').length === profiles.length, 'connections');
     for (const { id } of (await app.state()).connections) await app.api('newBrowser', id);
-    const children = processes().filter(([, parent, name]) => Number(parent) === app.application.process().pid && name === 'bartizan-ssh').map(([pid]) => pid);
+    const children = processes().filter(([, parent, name]) => Number(parent) === app.application.process().pid && name === 'bartizan-core').map(([pid]) => pid);
     assert.equal(children.length, profiles.length);
     const closed = async () => {
       await waitFor(() => exited, 'the application to exit');

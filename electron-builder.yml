@@ -9,8 +9,8 @@ files:
   - '!out/**/*.map'
   - package.json
 extraResources:
-  - from: backend/target/release/bartizan-ssh
-    to: bartizan-ssh
+  - from: backend/target/release/bartizan-core
+    to: bartizan-core
 npmRebuild: false
 linux:
   target: [AppImage, tar.gz]

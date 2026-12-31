@@ -13,7 +13,7 @@ npm ci
 npm start
 ```
 
-`npm ci` installs the lockfile's dependency versions and downloads the development Electron runtime with `install-electron`. `npm run ssh` builds the Rust SSH client from the Cargo lockfile. `npm start` builds the app and launches it. Pass `--config` to use a separate configuration directory.
+`npm ci` installs the lockfile's dependency versions and downloads the development Electron runtime with `install-electron`. `npm run core` builds the Rust SSH client from the Cargo lockfile. `npm start` builds the app and launches it. Pass `--config` to use a separate configuration directory.
 
 ```sh
 npm start -- --config ./demo-config
@@ -81,7 +81,7 @@ This regenerates `docs/images/bartizan.png`, the animated screenshot in the READ
 make portable
 ```
 
-Portable packaging requires Linux x86-64 and Docker. Dependencies and the application are built inside the pinned Debian 12 image in `packaging/build.Dockerfile`. Electron Builder writes an AppImage and tar archive to `release/`. Packages include the release build of `bartizan-ssh` alongside the application archive.
+Portable packaging requires Linux x86-64 and Docker. Dependencies and the application are built inside the pinned Debian 12 image in `packaging/build.Dockerfile`. Electron Builder writes an AppImage and tar archive to `release/`. Packages include the release build of `bartizan-core` alongside the application archive.
 
 Native packages consume the same validated tar archive. Run these commands on the target distribution with its packaging tools installed:
 
@@ -114,7 +114,7 @@ Electron Builder writes `release/mac-arm64/Bartizan.app` and a `bartizan-<versio
 
 ## Releases
 
-The [release workflow](../.github/workflows/release.yml) validates `vX.Y.Z` tags and passes the version and commit timestamp to each build. Linux portable packages feed Arch and distribution-specific Debian 13, Ubuntu 24.04, and Ubuntu 26.04 package jobs. CI runs type checks, unit tests, and the `ssh-backend` rig. Linux package checks cover archive boundaries, installation, reinstall, removal, system libraries, and starting the bundled `bartizan-ssh` helper. The Apple Silicon job starts the bundled `bartizan-ssh` helper and checks the packaged `serve` command. Browser and desktop rigs run locally, outside CI. The repository's package version is `0.0.0`.
+The [release workflow](../.github/workflows/release.yml) validates `vX.Y.Z` tags and passes the version and commit timestamp to each build. Linux portable packages feed Arch and distribution-specific Debian 13, Ubuntu 24.04, and Ubuntu 26.04 package jobs. CI runs type checks, unit tests, and the `ssh-backend` rig. Linux package checks cover archive boundaries, installation, reinstall, removal, system libraries, and starting the bundled `bartizan-core` helper. The Apple Silicon job starts the bundled `bartizan-core` helper and checks the packaged `serve` command. Browser and desktop rigs run locally, outside CI. The repository's package version is `0.0.0`.
 
 The workflow requires every expected package and verifies `SHA256SUMS` before creating and publishing a GitHub release. Publishing requires pushing a release tag; ordinary local builds do not publish.
 

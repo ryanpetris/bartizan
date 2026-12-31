@@ -308,7 +308,7 @@ await withDirectory('tls', async (directory, cleanup) => {
   console.log('Each browser session approves on its own, and disconnecting ends pending warnings and forgets exceptions while keeping sessions.');
 
   assert.equal(await application.evaluate(() => {
-    const backend = process._getActiveHandles().find(handle => handle.spawnfile?.endsWith('/bartizan-ssh'));
+    const backend = process._getActiveHandles().find(handle => handle.spawnfile?.endsWith('/bartizan-core'));
     return Boolean(backend?.kill('SIGKILL'));
   }), true);
   await waitState(s => s.connections[0].status === 'closed' && s.workspaces.length === 2, 'severed connection');

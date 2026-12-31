@@ -123,7 +123,7 @@ export async function testAuthenticationTransportLoss(app) {
   let backend;
   for (const pid of (await children()).filter(pid => !before.has(pid))) {
     const args = (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).split('\0');
-    if (args[0].endsWith('/bartizan-ssh')) backend = Number(pid);
+    if (args[0].endsWith('/bartizan-core')) backend = Number(pid);
   }
   assert.ok(backend);
   process.kill(backend, 'SIGKILL');
@@ -146,7 +146,7 @@ export async function testBrowserStartupDisconnect(app, url) {
   for (const pid of await children()) {
     if (before.has(pid)) continue;
     const args = (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).split('\0');
-    if (args[0].endsWith('/bartizan-ssh')) backend = Number(pid);
+    if (args[0].endsWith('/bartizan-core')) backend = Number(pid);
   }
   assert.ok(backend);
   await application.evaluate(({ session }) => {
