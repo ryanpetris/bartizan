@@ -83,6 +83,9 @@ async function openWindow() {
   window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => callback(contents === window.webContents && permission === 'local-fonts' && details.isMainFrame && details.requestingUrl === origin));
   const send = (event: Event) => { if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('event', event); };
   let fullscreen: FullscreenMode = false;
+  // With background throttling disabled, document.hidden stays false in a minimized window.
+  const monitorVisibility = () => send({ type: 'monitor-visibility', visible: window.isVisible() && !window.isMinimized() });
+  window.on('hide', monitorVisibility).on('show', monitorVisibility).on('minimize', monitorVisibility).on('restore', monitorVisibility);
   const fullscreenChanged = () => send({ type: 'fullscreen', mode: fullscreen });
   window.on('enter-full-screen', () => { fullscreen ||= 'window'; fullscreenChanged(); });
   window.on('leave-full-screen', () => { fullscreen = false; fullscreenChanged(); });
@@ -333,6 +336,7 @@ async function openWindow() {
         graphicsLog(`terminal-${value.event}`, value.backend ? { renderer: value.backend } : {});
         return undefined;
       }
+      if (method === 'monitor' && (!window.isVisible() || window.isMinimized())) return backend.request(method, [null]);
       return backend.request(method, args);
     });
   });

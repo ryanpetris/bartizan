@@ -245,7 +245,7 @@ export type State = {
   capabilities: Capabilities; settings: Settings; configError?: string; profiles: PublicProfile[]; defaults: PublicSpec; builtins: PublicSpec; configured: ProfileField[]; file: string; connections: Connection[]; terminals: TerminalSession[]; vncs: VncSession[]; files: FilesTab[]; workspaces: Workspace[]; challenges: AuthChallenge[] };
 export type FullscreenMode = false | 'window' | 'content';
 /** `transport` reports the page losing its link to the backend, with `error`, and regaining it, without. */
-export type Event = TransferEvent | { type: 'fullscreen'; mode: FullscreenMode } | { type: 'transport'; error?: string } | { type: 'select-browser'; id: string } | { type: 'state'; state: State } | { type: 'data'; id: string; data: string } | { type: 'errors'; log: ErrorLog; initial?: boolean } | { type: 'browser-shortcut'; id: string; action: PageKeyAction } | { type: 'open-settings' }
+export type Event = { type: 'monitor-visibility'; visible: boolean } | { type: 'monitor'; connectionId: string; sample?: import('./monitor').Sample; error?: string } | TransferEvent | { type: 'fullscreen'; mode: FullscreenMode } | { type: 'transport'; error?: string } | { type: 'select-browser'; id: string } | { type: 'state'; state: State } | { type: 'data'; id: string; data: string } | { type: 'errors'; log: ErrorLog; initial?: boolean } | { type: 'browser-shortcut'; id: string; action: PageKeyAction } | { type: 'open-settings' }
   /**
    * A menu to show at a point of the application page, drawn for the main process or the web client; it closes once
    * connection `connectionId` connects or disconnects. Choosing an item, or closing the menu, is reported with
@@ -295,6 +295,7 @@ export type IconName =
   | 'agent'
   | 'volume'
   | 'volume-off'
+  | 'monitor'
   | 'transfers'
   | 'upload'
   | 'download'
@@ -368,6 +369,7 @@ export interface API {
   answerQuestion(id: string, proceed: boolean): void;
   setFullscreen(mode: FullscreenMode): Promise<void>;
   settings(patch: SettingsPatch): Promise<void>;
+  monitor(id: string | null): Promise<void>;
   details(id: string): Promise<ConnectionInfo>;
   connect(target: ConnectTarget): Promise<string>;
   disconnect(id: string): Promise<void>;

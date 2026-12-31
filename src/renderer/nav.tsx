@@ -706,14 +706,14 @@ export function ConnectionItems({ group: { connection, entries } }: { group: Gro
   );
 }
 /**
- * A connection's own pages: Remote Sessions, while session discovery is on, and Connection Details. A `compact` list
+ * A connection's pinned pages. A `compact` list
  * shows them by their icons and names them in their tooltips.
  */
 export function ConnectionPages({ connection, compact = false }: { connection: Connection; compact?: boolean }) {
   const { count, error, ring } = transferIndicator(connection);
   const compactCount = useContext(LabelTitles) || compact;
   const title = count ? `Transfers (${count})` : pageName.transfers;
-  const page = (kind: 'remote' | 'transfers' | 'details', icon: IconName, open: () => void) => (
+  const page = (kind: 'remote' | 'transfers' | 'monitor' | 'details', icon: IconName, open: () => void) => (
     <li className={`pinned-entry ${kind}-entry`}>
       <Row
         tag="div"
@@ -740,6 +740,7 @@ export function ConnectionPages({ connection, compact = false }: { connection: C
     <ul className="connection-pages">
       {remoteVisible(connection) && page('remote', 'sessions', () => select({ kind: 'remote', id: connection.id }))}
       {page('transfers', 'transfers', () => select({ kind: 'transfers', id: connection.id }))}
+      {page('monitor', 'monitor', () => select({ kind: 'monitor', id: connection.id }))}
       {page('details', 'info', () => openDetails(connection.id))}
     </ul>
   );

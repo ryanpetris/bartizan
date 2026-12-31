@@ -17,7 +17,7 @@ import { themes } from '../themes';
 
 import { createWebAPI } from './web-api';
 export const api = (window.bartizan ??= createWebAPI());
-export type Selection = { kind: 'connect' } | { kind: 'terminal' | 'files' | 'vnc' | 'browser' | 'connection' | 'remote' | 'transfers' | 'details'; id: string } | undefined;
+export type Selection = { kind: 'connect' } | { kind: 'terminal' | 'files' | 'vnc' | 'browser' | 'connection' | 'remote' | 'transfers' | 'monitor' | 'details'; id: string } | undefined;
 /** A terminal, a VNC tab or a browser session, keyed as in the navigation order. */
 type Entry = { key: string; terminal?: TerminalSession; files?: FilesTab; vnc?: VncSession; workspace?: Workspace };
 export type Group = { connection: Connection; entries: Entry[] };
@@ -107,14 +107,14 @@ export const exists = (state: State, selection: NonNullable<Selection>) =>
       : selection.kind === 'files' ? state.files.some(tab => tab.id === selection.id)
       : selection.kind === 'vnc'
         ? state.vncs.some((v) => v.id === selection.id)
-      : selection.kind === 'connection' || selection.kind === 'remote' || selection.kind === 'transfers' || selection.kind === 'details'
+      : selection.kind === 'connection' || selection.kind === 'remote' || selection.kind === 'transfers' || selection.kind === 'monitor' || selection.kind === 'details'
         ? state.connections.some((c) => c.id === selection.id && (selection.kind !== 'remote' || remoteVisible(c)))
         : state.workspaces.some((w) => w.id === selection.id && w.tabs.length > 0);
 /** The connection a selection belongs to. */
 const selectionConnection = (selection: Selection) =>
   !selection || selection.kind === 'connect'
     ? undefined
-    : (selection.kind === 'connection' || selection.kind === 'remote' || selection.kind === 'transfers' || selection.kind === 'details')
+    : (selection.kind === 'connection' || selection.kind === 'remote' || selection.kind === 'transfers' || selection.kind === 'monitor' || selection.kind === 'details')
       ? selection.id
       : selection.kind === 'terminal'
         ? store.state.terminals.find((t) => t.id === selection.id)?.connectionId
@@ -360,7 +360,7 @@ export const activeConnection = (profileId?: string) =>
   profileId ? store.state.connections.find((c) => c.profileId === profileId && c.status !== 'closed') : undefined;
 
 /** A visible navigation row: a connection, a terminal, a VNC tab, or a browser tab. */
-export type Row = { kind: 'connection' | 'terminal' | 'files' | 'vnc' | 'browser' | 'remote' | 'transfers' | 'details'; id: string; tab?: string; connectionId: string };
+export type Row = { kind: 'connection' | 'terminal' | 'files' | 'vnc' | 'browser' | 'remote' | 'transfers' | 'monitor' | 'details'; id: string; tab?: string; connectionId: string };
 export const sameRow = (a: Row, b: Row) => a.kind === b.kind && a.id === b.id && a.tab === b.tab;
 /** Visible rows in navigation order, each connection first; a browser session contributes its tabs in session order. */
 function groupRows({ connection, entries }: Group): Row[] {
@@ -381,6 +381,7 @@ function groupRows({ connection, entries }: Group): Row[] {
     ),
     ...(remoteVisible(connection) ? [{ kind: 'remote' as const, id: connection.id, connectionId: connection.id }] : []),
     { kind: 'transfers' as const, id: connection.id, connectionId: connection.id },
+    { kind: 'monitor' as const, id: connection.id, connectionId: connection.id },
     { kind: 'details' as const, id: connection.id, connectionId: connection.id },
   ];
 }

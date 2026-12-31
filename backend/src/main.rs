@@ -70,7 +70,7 @@ struct Runtime {
     terminals: terminals::Terminals,
     remote: remote::Remote,
     vnc: vnc::Vnc,
-    subscribers: Mutex<Vec<mpsc::UnboundedSender<Value>>>,
+    subscribers: Mutex<Vec<(String, mpsc::UnboundedSender<Value>)>>,
     publish: Mutex<()>,
 }
 
@@ -135,18 +135,24 @@ impl Core {
         self.0.errors.report(self, entry);
     }
     fn subscribe(&self) -> mpsc::UnboundedReceiver<Value> {
+        self.subscribe_as("desktop")
+    }
+    fn subscribe_as(&self, owner: &str) -> mpsc::UnboundedReceiver<Value> {
         let (tx, rx) = mpsc::unbounded_channel();
-        self.0.subscribers.lock().push(tx);
+        self.0.subscribers.lock().push((owner.to_owned(), tx));
         rx
     }
     fn emit(&self, event: Value) {
+        self.emit_to(event, |_| true);
+    }
+    fn emit_to(&self, event: Value, accepts: impl Fn(&str) -> bool) {
         let mut clients = self.0.subscribers.lock();
-        if clients.len() == 1 {
-            if clients[0].send(event).is_err() {
+        if let [(owner, client)] = clients.as_slice() {
+            if accepts(owner) && client.send(event).is_err() {
                 clients.clear();
             }
         } else {
-            clients.retain(|client| client.send(event.clone()).is_ok());
+            clients.retain(|(owner, client)| !accepts(owner) || client.send(event.clone()).is_ok());
         }
     }
     fn state(&self) -> Value {
@@ -175,6 +181,7 @@ impl Core {
     }
     fn detach(&self, owner: &str) {
         self.terminals().detach(owner);
+        let _ = self.remote().monitor(self, owner, None);
         if self.desktop() {
             self.vnc().detach(self);
         }
@@ -238,6 +245,11 @@ impl Core {
             }
             "detach" if self.desktop() => {
                 self.detach(owner);
+                Value::Null
+            }
+            "monitor" => {
+                self.remote()
+                    .monitor(self, owner, args.first().and_then(Value::as_str))?;
                 Value::Null
             }
             "graphics" => Value::Null,

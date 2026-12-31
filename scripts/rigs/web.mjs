@@ -525,6 +525,24 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   assert.equal(browser.contexts().flatMap(context => context.pages()).length, 1, 'Notifications stay in the app page');
   const second = await browser.newPage(); await second.goto(url);
   await second.waitForFunction(() => window.bartizan);
+  for (const client of [page, second]) {
+    await client.evaluate(() => {
+      window.historyLengths = [];
+      window.bartizan.onEvent(event => {
+        if (event.type === 'monitor') window.historyLengths.push(event.sample.history.length);
+      });
+    });
+  }
+  await api('monitor', connection);
+  await page.waitForFunction(() => window.historyLengths.at(-1) >= 2);
+  assert.deepEqual(await second.evaluate(() => window.historyLengths), []);
+  await second.evaluate(id => window.bartizan.monitor(id), connection);
+  await second.waitForFunction(() => window.historyLengths.length > 0);
+  assert.ok(await second.evaluate(() => window.historyLengths[0] >= 3));
+  await api('monitor', null);
+  const samples = await page.evaluate(() => window.historyLengths.length);
+  await second.waitForFunction(() => window.historyLengths.length >= 2);
+  assert.equal(await page.evaluate(() => window.historyLengths.length), samples);
   const firstDraft = await api('profileDraft');
   await second.evaluate(() => window.bartizan.profileDraft());
   const changes = { token: firstDraft.token, values: { host: '127.0.0.1' }, reset: [] };

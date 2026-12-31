@@ -152,6 +152,8 @@ pub(super) struct ApplicationError {
 pub(super) enum Message {
     #[serde(rename = "helper.ready")]
     Ready { pid: u32 },
+    #[serde(rename = "monitor.sample")]
+    Monitor { sample: Box<super::monitor::Sample> },
     #[serde(rename = "sessions.snapshot")]
     Snapshot(Snapshot),
     #[serde(rename = "applications.spawned")]
@@ -320,6 +322,7 @@ impl Message {
                     printable(&mut error.message, 2048)?;
                 }
             }
+            Self::Monitor { .. } => {}
             Self::Snapshot(snapshot) => {
                 ensure!(
                     snapshot.more != Some(false) && snapshot.sources.iter().all(|s| key(s)),

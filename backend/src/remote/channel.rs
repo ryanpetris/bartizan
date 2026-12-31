@@ -35,14 +35,20 @@ pub(super) struct Helper {
 }
 
 impl State {
+    pub(super) fn cancel_unused_retry(&mut self) -> bool {
+        if !self.needed()
+            && let Some(helper) = &self.helper
+            && helper.commands.is_none()
+        {
+            helper.stop.cancel();
+            return self.processes.shift_remove(&helper.id).is_some();
+        }
+        false
+    }
+
     pub(super) fn ensure_helper(&mut self, core: &Core, connection: &str, ssh: Connection) {
         if !self.needed() {
-            if let Some(helper) = &self.helper
-                && helper.commands.is_none()
-            {
-                helper.stop.cancel();
-                self.processes.shift_remove(&helper.id);
-            }
+            self.cancel_unused_retry();
             return;
         }
         if self.helper.as_ref().is_some_and(|h| !h.stop.is_cancelled()) {
@@ -68,11 +74,12 @@ impl State {
         tokio::spawn(task.run(rx));
     }
 
+    pub(super) fn helper_process(&self) -> Option<&Process> {
+        self.helper.as_ref().and_then(|h| self.processes.get(&h.id))
+    }
+
     pub(super) fn ready(&self) -> bool {
-        self.helper
-            .as_ref()
-            .and_then(|h| self.processes.get(&h.id))
-            .is_some_and(|p| p.status == "running")
+        self.helper_process().is_some_and(|p| p.status == "running")
     }
 
     pub(super) fn send(&self, message: Value) -> Result<Receipt> {
@@ -102,6 +109,7 @@ impl State {
     }
 
     fn helper_failed(&mut self, core: &Core, connection: &str, message: &str) {
+        self.monitor.failed(core, connection, message);
         self.fail_applications(core, connection, message);
         if let Some(sessions) = self.sessions.as_mut() {
             sessions.loaded = true;
@@ -263,12 +271,19 @@ impl Supervisor {
                                 process.status = "running";
                                 process.pid = Some(pid);
                                 process.message = None;
+                                if !state.monitor.viewers.is_empty() {
+                                    state.configure_monitor();
+                                }
                                 state.configure()
                             })?;
                             self.core.changed();
                             if let Some(tx) = initialized.take() {
                                 let _ = tx.send(config);
                             }
+                        } else if let Message::Monitor { sample } = message {
+                            self.update(|state| {
+                                state.monitor.update(&self.core, &self.connection, *sample)
+                            })?;
                         } else {
                             self.update(|state| {
                                 state.receive(&message);

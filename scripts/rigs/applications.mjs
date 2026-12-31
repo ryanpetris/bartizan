@@ -238,7 +238,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await api('browser', declined, 'close-workspace');
   await api('settings', { remote_sessions: true });
   await waitState(s => s.connections[0].remoteSessions?.sessions.some(x => x.label === 'application-rig'), 'discovery enabled alongside application');
-  await expect(page.locator('.remote-entry + .transfers-entry + .details-entry')).toBeVisible();
+  await expect(page.locator('.remote-entry + .transfers-entry + .monitor-entry + .details-entry')).toBeVisible();
   await page.locator('.nav-item[data-kind="details"]').click();
   await expect(page.locator('.process-row').filter({ hasText: 'Bartizan Helper' }).locator('.process-status')).toHaveText('Running');
   // Both pinned pages share a connection ID; opening either one marks its own control. Rail reveals its row in the

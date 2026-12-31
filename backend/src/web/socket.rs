@@ -28,7 +28,7 @@ pub(super) struct Page {
 
 pub(super) async fn connect(server: Arc<Server>, owner: String, socket: WebSocket) {
     // Attaching a page can resume a paused terminal.
-    let events = server.core.subscribe();
+    let events = server.core.subscribe_as(&owner);
     {
         let mut pages = server.pages.lock();
         let page = pages.entry(owner.clone()).or_default();

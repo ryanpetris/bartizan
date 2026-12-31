@@ -50,7 +50,9 @@ impl Process {
 
 impl State {
     pub(super) fn needed(&self) -> bool {
-        self.sessions.is_some() || self.processes.values().any(Process::active)
+        !self.monitor.viewers.is_empty()
+            || self.sessions.is_some()
+            || self.processes.values().any(Process::active)
     }
 
     pub(super) fn start_application(&mut self, launch: &str, application: Builtin) -> Phase {

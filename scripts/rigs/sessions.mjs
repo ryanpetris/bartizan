@@ -51,7 +51,7 @@ await withDirectory('sessions', async (directory, cleanup) => {
   assert.equal(new Set(listed.map(s => s.key)).size, 5);
   assert.notEqual(listed.find(s => s.label === 'build').source, listed.find(s => s.label === 'other-server').source);
   for (const theme of ['tabs', 'console', 'rail']) { await api('settings', { ui: { theme } }); await tab().click(); await expect(page.locator('.remote-sessions')).toBeVisible(); }
-  await expect(page.locator('.remote-entry + .transfers-entry + .details-entry')).toBeVisible();
+  await expect(page.locator('.remote-entry + .transfers-entry + .monitor-entry + .details-entry')).toBeVisible();
   await page.locator('.nav-item[data-kind="details"]').click();
   await expect(page.locator('.process-row').filter({ hasText: 'Bartizan Helper' }).locator('.process-status')).toHaveText('Running');
   await tab().click();
@@ -161,8 +161,18 @@ await withDirectory('sessions', async (directory, cleanup) => {
   const lastStartedHelper = await readFile(pidFile, 'utf8');
   await writeFile(failHelper, '');
   process.kill(retainedHelper, 'SIGKILL');
-  await waitState(s => s.connections[0].processes.some(p => p.name === 'Bartizan Helper' && p.status === 'retrying'), 'helper backoff');
+  const retry = await waitState(s => s.connections[0].processes.some(p => p.name === 'Bartizan Helper' && p.status === 'retrying'), 'helper backoff');
+  const error = retry.connections[0].processes.find(p => p.name === 'Bartizan Helper').message;
+  await page.evaluate(() => {
+    window.bartizan.onEvent(event => {
+      if (event.type === 'monitor') window.monitorError = event.error;
+    });
+  });
+  await api('monitor', id);
+  await expect.poll(() => page.evaluate(() => window.monitorError)).toBe(error);
   await api('settings', { remote_sessions: false });
+  await waitState(s => !s.connections[0].remoteSessions && s.connections[0].processes.some(p => p.status === 'retrying'), 'monitor keeps helper');
+  await api('monitor', null);
   await waitState(s => !s.connections[0].processes.some(p => p.name === 'Bartizan Helper'), 'backoff cancelled');
   await new Promise(resolve => setTimeout(resolve, 1500));
   assert.equal(await readFile(pidFile, 'utf8'), lastStartedHelper, 'Releasing integration demand cancels restart');

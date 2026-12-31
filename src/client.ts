@@ -31,6 +31,7 @@ return {
   answerQuestion: (id, proceed) => notify('answer-question', id, proceed),
   setFullscreen: mode => call('set-fullscreen', mode),
   settings: patch => call('settings', patch),
+  monitor: id => call('monitor', id),
   details: id => call('details', id),
   connect: target => call('connect', target),
   disconnect: id => call('disconnect', id),

@@ -160,6 +160,7 @@ def candidates():
 
 
 def monitor(applications):
+    sampling = None
     known, previous = {}, None
     enabled = None
     next_scan = next_snapshot = 0.0
@@ -211,6 +212,11 @@ def monitor(applications):
                 message = json.loads(line)
                 if message.get("type", "").startswith("applications."):
                     applications.request(message)
+                elif message.get("type") == "monitor.configure":
+                    if sampling is None:
+                        from . import system
+                        sampling = system.Sampler()
+                    sampling.configure(message["enabled"])
                 elif message.get("type") == "sessions.configure":
                     enabled = message["enabled"]
                     if not enabled:

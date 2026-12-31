@@ -1,6 +1,7 @@
 mod applications;
 mod channel;
 mod messages;
+mod monitor;
 mod processes;
 #[cfg(test)]
 mod tests;
@@ -24,6 +25,7 @@ pub struct Remote(Mutex<HashMap<String, State>>);
 
 #[derive(Default)]
 struct State {
+    monitor: monitor::Monitor,
     sessions: Option<Sessions>,
     t3_installed: bool,
     detection: Option<CancellationToken>,
@@ -104,6 +106,7 @@ impl State {
     }
 
     fn disconnect(&mut self) {
+        self.monitor = monitor::Monitor::default();
         self.sessions = None;
         self.t3_installed = false;
         if let Some(token) = self.detection.take() {

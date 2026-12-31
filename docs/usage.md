@@ -60,11 +60,19 @@ A small link badge marks symbolic links to files and folders, while a link with 
 
 To copy selected files or folders, drag them into the other pane or onto a folder there. You can also choose **Upload** or **Download** from the context menu or **File actions**. On a name conflict, choose **Keep Both**, **Skip**, or **Replace** when available. **Apply to remaining conflicts** repeats that choice for compatible conflicts in the batch, including nested folders. Replacing a remote file requires the server's atomic rename extension.
 
-Open **Transfers** beside **Connection Details** to see the connection's file transfers and downloads. The badge counts running and queued transfers. The ring shows combined progress and spins when the total size is unknown. The red dot clears when you see the latest failure in **Failed**, unless a filter hides other failures.
+Open **Transfers** beside **System Monitor** and **Connection Details** to see the connection's file transfers and downloads. The badge counts running and queued transfers. The ring shows combined progress and spins when the total size is unknown. The red dot clears when you see the latest failure in **Failed**, unless a filter hides other failures.
 
 Each **Files** transfer row shows the local folder on the left and the remote folder on the right, with both item names when they differ. Search by name, path, or application, filter by status, or collapse a group by clicking its heading. **Completed** includes skipped items. **Clear Finished** removes all finished entries, including those hidden by a filter. You can cancel active transfers and retry failed or cancelled **Files** transfers during the same SSH session. Cancelling a folder transfer leaves completed files in place. On desktop and SFTP destinations, new folders give the owner full access and grant group and other users at most the source permissions. Existing folders keep their permissions.
 
 In the web app, select **Choose Local Folder** to grant access to a folder on your computer. Available local actions depend on the permissions and operations your browser supports. Browsers do not supply Unix permissions, so new uploads are private to your SSH account. To grant access to other users, open **Properties** and edit **Permissions (octal)**.
+
+## System monitor
+
+Open **System Monitor** between **Transfers** and **Connection Details** on desktop or web to inspect a connected Linux host. It collects whole-machine and device metrics readable by your SSH account over the existing Python 3.9+ remote helper, with no process inspection, extra permissions, extra network ports, or required packages.
+
+While at least one viewer has **System Monitor** open on a connection, Bartizan samples once per second and shares that stream across viewers. Monitoring works independently of **Remote Sessions**. When the last viewer leaves, collection stops and Bartizan discards the rolling one-minute chart history, leaving any running helper available.
+
+The page shows CPU utilization overall and per core, CPU frequency, memory, swap, uptime, 1-, 5-, and 15-minute load averages, PSI, network and disk throughput, filesystem capacity, hardware sensors, and multiple GPUs. Readings come from procfs, sysfs, hwmon, PCI and DRM interfaces, and `nvidia-smi` when already installed with the NVIDIA driver. Bartizan omits unavailable readings. Available metrics vary by vendor and driver, with no guaranteed parity across GPUs, and suspended GPUs remain listed without active sensor polling. On some drivers, reading sensors on an awake GPU can delay automatic suspension. CPU utilization and throughput rates appear after the second reading.
 
 ## Use VNC through SSH
 

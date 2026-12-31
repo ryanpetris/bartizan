@@ -51,6 +51,7 @@ import { Challenges } from './challenges';
 import { Settings, openSettings } from './settings';
 import { ModalLayer, Modal, watchOverlays } from './overlay';
 import { Connect } from './connect';
+import { SystemMonitor } from './monitor';
 import { Details } from './details';
 import { Quit, openQuit } from './quit';
 import { Questions, ask, withdraw } from './question';
@@ -150,7 +151,7 @@ function applyState(state: State) {
     const index = before.findIndex((row) => sameRow(row, shown));
     const candidates = [...before.slice(index + 1), ...before.slice(0, index).reverse()];
     const next = candidates.find(
-      (row) => row.kind !== 'transfers' && row.kind !== 'details' && row.kind !== 'remote' && row.connectionId === shown.connectionId && after.some((a) => sameRow(a, row)),
+      (row) => row.kind !== 'transfers' && row.kind !== 'monitor' && row.kind !== 'details' && row.kind !== 'remote' && row.connectionId === shown.connectionId && after.some((a) => sameRow(a, row)),
     );
     store.selection = next && { kind: next.kind, id: next.id };
     if (next?.tab) activateTab(next.id, next.tab);
@@ -433,6 +434,7 @@ function App() {
           <browser.Browser />
           <RemoteSessions />
           {store.selection?.kind === 'transfers' && <Transfers key={store.selection.id} connectionId={store.selection.id} />}
+          {store.selection?.kind === 'monitor' && <SystemMonitor key={store.selection.id} connectionId={store.selection.id} />}
           <Details />
           <Connect />
           <NothingOpen />

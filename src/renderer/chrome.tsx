@@ -9,7 +9,7 @@ import { Overlay } from './overlay';
 import { faviconOf, dropFavicon } from './tab-state';
 
 /** What each page that belongs to no connection's items is called, in the bar over the view and on the page itself. */
-export const pageName = { connect: 'Connect', remote: 'Remote Sessions', transfers: 'Transfers', details: 'Connection Details' } as const;
+export const pageName = { connect: 'Connect', remote: 'Remote Sessions', transfers: 'Transfers', monitor: 'System Monitor', details: 'Connection Details' } as const;
 export function viewContext() {
   const selection = store.selection;
   const terminal =
@@ -19,7 +19,7 @@ export function viewContext() {
   const workspace =
     selection?.kind === 'browser' ? store.state.workspaces.find((w) => w.id === selection.id) : undefined;
   const owner = connectionOf(
-    terminal?.connectionId ?? files?.connectionId ?? vnc?.connectionId ?? workspace?.connectionId ?? (selection?.kind === 'connection' || selection?.kind === 'remote' || selection?.kind === 'transfers' || selection?.kind === 'details' ? selection.id : ''),
+    terminal?.connectionId ?? files?.connectionId ?? vnc?.connectionId ?? workspace?.connectionId ?? (selection?.kind === 'connection' || selection?.kind === 'remote' || selection?.kind === 'transfers' || selection?.kind === 'monitor' || selection?.kind === 'details' ? selection.id : ''),
   );
   const name = terminal
     ? terminalName(terminal)
@@ -28,7 +28,7 @@ export function viewContext() {
       ? vncName(vnc)
     : workspace
       ? activeTab(workspace)?.title || browserSessionName(workspace)
-      : selection?.kind === 'remote' || selection?.kind === 'transfers' || selection?.kind === 'details'
+      : selection?.kind === 'remote' || selection?.kind === 'transfers' || selection?.kind === 'monitor' || selection?.kind === 'details'
         ? pageName[selection.kind]
         : selection?.kind === 'connect'
           ? pageName.connect

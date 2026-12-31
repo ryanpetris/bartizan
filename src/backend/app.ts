@@ -7,7 +7,7 @@ import type { Capabilities, Connection, Event, Settings, State } from '../shared
 // download paths, and VNC credentials stay on their dedicated main-process paths.
 const operations = new Set([
   'capabilities', 'report-error', 'clear-errors', 'reload-config', 'settings', 'profile-draft',
-  'validate-profile', 'profile-connect', 'profile-save', 'details', 'connect', 'disconnect',
+  'validate-profile', 'profile-connect', 'profile-save', 'details', 'monitor', 'connect', 'disconnect',
   'remove-connection', 'reconnect', 'refresh-remote-sessions', 'resume-remote-sessions', 'kill-remote-session',
   'file', 'new-files', 'close-files', 'new-terminal', 'reconnect-terminal', 'close-terminal',
   'input', 'acknowledge', 'resize', 'answer', 'new-vnc', 'reconnect-vnc', 'close-vnc', 'stop-vnc',
