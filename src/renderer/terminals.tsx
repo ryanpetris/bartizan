@@ -1,9 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Terminal, type ITheme, type ILinkProvider } from '@xterm/xterm';
-import { FitAddon } from '@xterm/addon-fit';
-import { WebLinksAddon } from '@xterm/addon-web-links';
-import { createWebgl, drawWithDom, pauseRendering } from './webgl';
-import { SearchAddon, type ISearchOptions } from '@xterm/addon-search';
+import type { ITheme } from '@xterm/xterm';
+import type { ISearchOptions } from '@xterm/addon-search';
+import type { LinkedTerminal, FitAddon, SearchAddon } from './xterm';
 import { shortcutKey, terminalInputInterrupted, type TerminalSession } from '../shared';
 import { api, store, run, render, connectionOf, dialogOpen, onViewActivated, setTerminalTitle, terminalName } from './store';
 import { Icon, IconButton } from './ui';
@@ -14,14 +12,9 @@ import { localErrors } from './errors';
 import { openMenu, connectionChanges } from './menu';
 import { notifyTerminalBell } from './terminal-attention';
 
-// The web links addon registers its provider on activation. The keyboard menu uses the same provider as the pointer.
-class LinkedTerminal extends Terminal {
-  webLinks?: ILinkProvider;
-  override registerLinkProvider(provider: ILinkProvider) {
-    this.webLinks = provider;
-    return super.registerLinkProvider(provider);
-  }
-}
+let xterm: typeof import('./xterm');
+let loading: Promise<void> | undefined;
+let focusPending: { id: string; from: Element | null } | undefined;
 
 /**
  * `link` is the web link under the pointer; `recentLinks` holds recent OSC 8 hyperlink targets, oldest first. `font` is the
@@ -40,7 +33,6 @@ type Entry = {
   font?: string;
   fontRequest: number;
   fontReady: boolean;
-  focusPending?: { from: Element | null };
   /** The registered ligature joiner while ligatures are on for an opened terminal. */
   joiner?: number;
   repaint?: boolean;
@@ -208,7 +200,7 @@ function backendOf(context: WebGL2RenderingContext | undefined): string | undefi
     return undefined;
   }
 }
-let graphics: ReturnType<typeof createWebgl> | undefined;
+let graphics: ReturnType<typeof xterm.createWebgl> | undefined;
 let drawing: { entry: Entry; mode: 'webgl' | 'dom' | 'fallback' } | undefined;
 
 function releaseGraphics() {
@@ -224,13 +216,13 @@ function detachGraphics() {
 function pauseDrawing() {
   if (!drawing) return;
   if (drawing.mode === 'webgl') detachGraphics();
-  pauseRendering(drawing.entry.terminal);
+  xterm.pauseRendering(drawing.entry.terminal);
   drawing = undefined;
 }
 
 function startGraphics(entry: Entry) {
   try {
-    graphics = createWebgl(entry.terminal);
+    graphics = xterm.createWebgl(entry.terminal);
   } catch {
     webglFailed = true;
     for (const terminal of entries.values()) localErrors.setCurrent(graphicsErrorKey(terminal));
@@ -255,7 +247,7 @@ function startGraphics(entry: Entry) {
     if (drawing?.mode !== 'webgl') return;
     const { entry } = drawing;
     detachGraphics();
-    drawWithDom(entry.terminal);
+    xterm.drawWithDom(entry.terminal);
     drawing = { entry, mode: 'fallback' };
     reportGraphicsLoss(entry);
     api.graphics({ event: 'fallback' });
@@ -277,7 +269,7 @@ function draw(entry: Entry) {
   }
   if (drawing?.mode === 'dom') return;
   if (drawing?.mode === 'webgl') detachGraphics();
-  if (drawing?.mode !== 'fallback') drawWithDom(entry.terminal);
+  if (drawing?.mode !== 'fallback') xterm.drawWithDom(entry.terminal);
   drawing = { entry, mode: 'dom' };
 }
 
@@ -360,7 +352,7 @@ function create(session: TerminalSession): Entry {
     entry.link = undefined;
     pressedLink = undefined;
   };
-  const terminal = new LinkedTerminal({
+  const terminal = new xterm.LinkedTerminal({
     scrollback: connectionOf(session.connectionId)?.terminal.scrollback ?? store.state.settings.terminal.scrollback,
     fontSize: effectiveFont(session).size,
     lineHeight: 1,
@@ -370,7 +362,7 @@ function create(session: TerminalSession): Entry {
     linkHandler: { activate: openLink, hover, leave },
     windowOptions: { pushTitle: true, popTitle: true },
   });
-  const fit = new FitAddon();
+  const fit = new xterm.FitAddon();
   terminal.loadAddon(fit);
   // A fresh view needs a full frame even when the remote terminal already has its fitted size.
   const entry: Entry = {
@@ -384,7 +376,7 @@ function create(session: TerminalSession): Entry {
     fontReady: false,
     repaint: true,
     unparsed: 0,
-    search: new SearchAddon({ highlightLimit: findLimit + 1 }),
+    search: new xterm.SearchAddon({ highlightLimit: findLimit + 1 }),
     zoom: 0,
   };
   terminal.loadAddon(entry.search);
@@ -396,7 +388,7 @@ function create(session: TerminalSession): Entry {
   terminal.onBell(() => notifyTerminalBell(session.id));
   /** The link a right press landed on, until its context menu opens or output or scrolling moves it. */
   let pressedLink: string | undefined;
-  terminal.loadAddon(new WebLinksAddon(openLink, { hover, leave }));
+  terminal.loadAddon(new xterm.WebLinksAddon(openLink, { hover, leave }));
   // Output or scrolling can move text away from the pointer, so the hovered link no longer applies.
   terminal.onWriteParsed(leave);
   terminal.onScroll(leave);
@@ -590,9 +582,9 @@ function fitVisible() {
     entry.opened = true;
     drawing = { entry, mode: 'dom' };
     syncLigatures(entry);
-    if (entry.focusPending && entry.focusPending.from === document.activeElement && !dialogOpen())
+    if (focusPending?.id === entry.session.id && focusPending.from === document.activeElement && !dialogOpen())
       entry.terminal.focus();
-    entry.focusPending = undefined;
+    focusPending = undefined;
   }
   const before = [entry.terminal.cols, entry.terminal.rows];
   draw(entry);
@@ -749,11 +741,12 @@ const current = () => {
 
 new ResizeObserver(() => requestAnimationFrame(fitVisible)).observe(host);
 onViewActivated(() => {
-  const entry = visibleEntry();
-  if (!entry) return;
+  const session = current();
+  if (!session) return;
   fitVisible();
-  if (entry.opened) entry.terminal.focus();
-  else entry.focusPending = { from: document.activeElement };
+  const entry = entries.get(session.id);
+  if (entry?.opened) entry.terminal.focus();
+  else focusPending = { id: session.id, from: document.activeElement };
 });
 
 /**
@@ -778,21 +771,35 @@ window.addEventListener('mouseup', (event) => {
   if (text.trim()) void run('clipboard', api.copy(text), session.connectionId);
 });
 
+export function syncSessions(previous: TerminalSession[]) {
+  // A tab can close while xterm loads, before its buffered output has an entry.
+  const live = new Set(store.state.terminals.map(t => t.id));
+  for (const { id } of previous) {
+    if (live.has(id)) continue;
+    retired.add(id);
+    pending.delete(id);
+    processed.delete(id);
+  }
+  if (live.size) {
+    loading ??= run('terminal', import('./xterm').then(module => {
+      xterm = module;
+      render();
+    }));
+  }
+}
+
 function update() {
   const session = current();
+  if (focusPending?.id !== session?.id) focusPending = undefined;
+  if (!xterm) return;
   if (drawing && drawing.entry.session.id !== session?.id) pauseDrawing();
-  const live = new Set(store.state.terminals.map((t) => t.id));
   for (const [id, entry] of entries)
-    if (!live.has(id)) {
+    if (retired.has(id)) {
       localErrors.setCurrent(graphicsErrorKey(entry));
       entry.terminal.dispose();
       entry.element.remove();
       entries.delete(id);
-      retired.add(id);
-      pending.delete(id);
-      processed.delete(id);
     }
-  for (const id of pending.keys()) if (retired.has(id)) pending.delete(id);
   for (const session of store.state.terminals) {
     const entry = entries.get(session.id) ?? create(session);
     entry.session = session;
@@ -815,10 +822,7 @@ function update() {
     ? { source: 'webgl', label: 'App', message: 'WebGL rendering is disabled.' } : undefined);
   for (const [id, entry] of entries) {
     const shown = id === session?.id;
-    if (!shown) {
-      entry.link = undefined;
-      entry.focusPending = undefined;
-    }
+    if (!shown) entry.link = undefined;
     entry.element.hidden = !shown;
   }
   if (session) requestAnimationFrame(fitVisible);

@@ -126,6 +126,7 @@ function applyState(state: State) {
   }
   updateNavigation();
   renumber();
+  terminals.syncSessions(earlier.terminals);
   tabState.prune(state);
   recordVisits(state);
   for (const [workspaceId, tabId] of tabIntents) {

@@ -22,7 +22,7 @@ export default defineConfig(({ mode }) => ({
         if (!this.meta.watchMode) return;
         for (const file of globSync(['backend/src/**/*.rs', 'backend/build.rs', 'backend/archive.py', 'backend/Cargo.{toml,lock}', 'src/main/remote-helper/**/*.py']))
           this.addWatchFile(resolve(file));
-        execFileSync('npm', ['run', 'core'], { stdio: 'inherit' });
+        execFileSync('cargo', ['build', '--locked', '--manifest-path', 'backend/Cargo.toml'], { stdio: 'inherit' });
       },
     }],
   },
@@ -37,7 +37,7 @@ export default defineConfig(({ mode }) => ({
     publicDir: resolve('assets'),
     base: './',
     build: { sourcemap: mode === 'development' },
-    server: { host: '127.0.0.1' },
+    server: { host: '127.0.0.1', warmup: { clientFiles: ['./app.tsx'] } },
     plugins: [
       // The entry mounts a root and overlays own native child windows; both need a page reload.
       react({ exclude: [/node_modules/, /\/(app|overlay)\.tsx$/] }),

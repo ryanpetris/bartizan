@@ -275,9 +275,21 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   });
   await start.click();
   if (runtime === 'node') await checkDelayedValidation(page);
-  // Choosing a profile in Connect connects it, and its terminal takes focus.
-  await fixture.click();
+  // Let the shell produce output before the browser finishes loading xterm.
+  const xterm = Promise.withResolvers();
+  const chunk = '**/assets/xterm-*.js';
+  await page.route(chunk, async route => {
+    await xterm.promise;
+    await route.continue();
+  }, { times: 1 });
+  await Promise.all([page.waitForRequest(chunk), fixture.click()]);
   await page.waitForFunction(() => window.rigState?.terminals[0]?.status === 'connected');
+  const terminal = await page.evaluate(() => window.rigState.terminals[0].id);
+  await api('input', terminal, "printf 'WEB_%s\\n' READY\n");
+  await page.waitForFunction(() => window.rigOutput.includes('WEB_READY'));
+  xterm.resolve();
+  await expect(page.locator('.xterm-rows')).toContainText('WEB_READY');
+  await expect(page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea')).toBeFocused();
   const connection = await page.evaluate(() => window.rigState.connections[0].id);
   await assert.rejects(api('file', null, { action: 'list', path: '.' }), /desktop app/);
   const roundTrip = await page.evaluate(async path => {
@@ -299,8 +311,6 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   }, join(directory, 'binary'));
   assert.equal(roundTrip, 65536);
   console.log('Web clients can exchange binary files over SFTP and cannot browse the server disk.');
-  const terminal = await page.evaluate(() => window.rigState.terminals[0].id);
-  await expect(page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea')).toBeFocused();
   await page.setViewportSize({ width: 390, height: 600 });
   await home.click();
   await expect(homeView.getByRole('button', { name: 'Show fixture', exact: true })).toBeInViewport();
@@ -311,8 +321,6 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   console.log(`${runtime}: Home fits a narrow window, opens the selected terminal, and opens the full Connect list.`);
   await page.locator(`.connection-chip[data-id="${connection}"] .connection-titles`).click();
   await page.locator(`[data-kind="terminal"][data-id="${terminal}"]`).click();
-  await api('input', terminal, "printf 'WEB_%s\\n' READY\n");
-  await page.waitForFunction(() => window.rigOutput.includes('WEB_READY'));
   await api('resize', terminal, 1201, 1301);
   await api('input', terminal, 'stty size\n');
   await page.waitForFunction(() => window.rigOutput.includes('1301 1201'));

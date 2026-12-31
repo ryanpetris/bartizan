@@ -96,7 +96,7 @@ async function openWindow() {
     clearAttention = undefined;
   });
   const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) => event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === origin;
-  const backend = await createBackend({
+  const starting = createBackend({
     config,
     capabilities: { embeddedBrowser: true, localFiles: true, externalBrowser: externalBrowserAvailable(), vnc: true }, send,
     appearance(value) { settings = value; nativeTheme.themeSource = settings.ui.color_mode; updateTitleBar(); },
@@ -306,7 +306,7 @@ async function openWindow() {
       send({ type: 'confirm-quit' });
       return;
     }
-    clearTimeout(recoveryTimer); closing = backend.close();
+    clearTimeout(recoveryTimer); closing = starting.then(backend => backend.close());
   });
   return {
     create(info, request, changed) {
@@ -324,6 +324,7 @@ async function openWindow() {
   };
     },
   });
+  const [backend] = await Promise.all([starting, developmentURL ? window.loadURL(origin) : window.loadFile(html)]);
   const { configError } = backend.state();
   if (configError) {
     const { response } = await dialog.showMessageBox({
@@ -368,14 +369,14 @@ async function openWindow() {
   // A page that has gone, or been replaced and is still loading, holds no terminal back; once loaded it attaches.
   window.webContents.on('render-process-gone', () => backend.detach());
   window.webContents.on('did-navigate', () => backend.detach());
-  window.webContents.on('did-finish-load', () => { void backend.attach().then(fullscreenChanged).catch(console.error); });
+  const attach = () => { void backend.attach().then(fullscreenChanged).catch(console.error); };
+  window.webContents.on('did-finish-load', attach);
   window.webContents.ipc.once('interface-ready', event => {
     if (!trusted(event)) return;
     window.show();
     onInstance = () => { if (!window.isDestroyed()) reveal(); };
   });
-  if (developmentURL) await window.loadURL(origin);
-  else await window.loadFile(html);
+  attach();
 }
 app.on('window-all-closed', () => app.quit());
 // Quitting waits a few seconds at most for SSH and browser sessions to close.

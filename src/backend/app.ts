@@ -132,8 +132,9 @@ export async function createBackend(options: BackendOptions) {
     }
     send(event);
   };
-  const core = await Core.start(config, capabilities, receive);
+  const starting = Core.start(config, capabilities, receive);
   const extension = options.extend?.({ connections, handle: (name, handler) => handlers.set(name, handler), serialize, terminalConnection, reportError });
+  const core = await starting;
   const initial = (await core.snapshot()).find(event => event.type === 'state')!.state;
   sync(initial);
   return {

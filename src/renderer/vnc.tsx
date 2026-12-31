@@ -68,7 +68,7 @@ function controlsOf(id: string) {
   }
   return found;
 }
-// noVNC waits at load for a hardware decoder probe, so it loads apart from the page, once the app offers VNC.
+// noVNC waits at load for a hardware decoder probe, so it loads apart from the page, when the first VNC tab opens.
 let loading: Promise<void> | undefined, loaded: typeof RFB | undefined, loadFailed = false;
 const load = () =>
   (loading ??= import('@novnc/novnc').then(
@@ -262,7 +262,7 @@ let shownBefore: string | undefined;
  * When noVNC fails to load, open attempts are stopped instead, which releases their channels.
  */
 function update() {
-  if (store.state.capabilities.vnc) void load();
+  if (store.state.vncs.length) void load();
   for (const [id, viewer] of viewers)
     if (store.state.vncs.find((v) => v.id === id)?.attempt !== viewer.attempt) dispose(id, viewer);
   for (const vnc of store.state.vncs) {

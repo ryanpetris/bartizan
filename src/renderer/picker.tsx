@@ -90,7 +90,7 @@ export function Picker({
   useLayoutEffect(() => {
     if (!position) return;
     const results = body.current!;
-    results.scrollTop = position.top;
+    if (position.top) results.scrollTop = position.top;
     return () => { position.top = results.scrollTop; };
   }, [position]);
   useLayoutEffect(() => {
