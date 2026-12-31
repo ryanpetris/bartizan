@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BrowserWindow, ContextMenuParams } from 'electron';
 import { applications, type ApplicationId, type Connection, type Download, type PageKeyAction, type Event, type Workspace, type SavedTabRef } from '../shared';
-import type { SavedTab } from '../core/config-schema';
+import type { SavedTab } from '../config-schema';
 import type { HelperMessage } from '../helper-messages';
 import { ApplicationSession } from './application-session';
 import type { BrowserWindowController } from './browser-window';

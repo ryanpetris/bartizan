@@ -62,9 +62,6 @@ export class Errors {
     if (input) this.current.set(key, this.add(input, 'current'));
     this.notify();
   }
-  sync(configError: string | undefined) {
-    this.setCurrent('config', configError ? { source: 'config', message: configError, label: 'App' } : undefined);
-  }
   clear() {
     this.history = [];
     this.notify();

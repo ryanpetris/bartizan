@@ -276,7 +276,7 @@ function NothingOpen() {
 let tabNavigation = false;
 function updateFocusOutlines() {
   const root = document.documentElement;
-  if (store.state.settings.ui.focus_outlines === 'always') root.dataset.focusOutlines = 'always';
+  if (store.state.settings?.ui.focus_outlines === 'always') root.dataset.focusOutlines = 'always';
   else if (tabNavigation) root.dataset.focusOutlines = 'tab';
   else delete root.dataset.focusOutlines;
 }
@@ -299,22 +299,23 @@ watchOverlays(watchNavigation);
 
 function App() {
   useStore();
-  useInsertionEffect(updateFocusOutlines, [store.state.settings.ui.focus_outlines === 'always']);
-  const { ui: { color_mode: appearance, theme }, terminal: { color_mode: terminalAppearance } } = store.state.settings;
-  const { Chrome } = activeTheme();
+  const settings = loaded ? store.state.settings : undefined;
+  useInsertionEffect(updateFocusOutlines, [settings?.ui.focus_outlines === 'always']);
+  const appearance = settings?.ui.color_mode ?? 'system', theme = settings?.ui.theme,
+    terminalAppearance = settings?.terminal.color_mode;
   // Apply both palettes before the views measure themselves.
   useInsertionEffect(() => {
     const system = matchMedia('(prefers-color-scheme: dark)');
     const update = () => {
       const mode = appearance === 'system' ? (system.matches ? 'dark' : 'light') : appearance;
       document.documentElement.dataset.appearance = mode;
-      terminals.applyTheme(mode, terminalAppearance === 'match' ? mode : terminalAppearance);
+      if (terminalAppearance) terminals.applyTheme(mode, terminalAppearance === 'match' ? mode : terminalAppearance);
     };
-    if (loaded) document.documentElement.dataset.theme = theme;
+    if (theme) document.documentElement.dataset.theme = theme;
     update();
     system.addEventListener('change', update);
     return () => system.removeEventListener('change', update);
-  }, [appearance, terminalAppearance, theme, loaded]);
+  }, [appearance, terminalAppearance, theme]);
   useInsertionEffect(() => {
     document.documentElement.dataset.fullscreen = store.fullscreen || '';
   }, [store.fullscreen]);
@@ -415,6 +416,7 @@ function App() {
   }, []);
   if (!loaded && startupError) return <main className="startup-error" role="alert">{startupError}</main>;
   if (!loaded) return null;
+  const { Chrome } = activeTheme();
   return (
     <ModalLayer>
       <FocusRecovery>

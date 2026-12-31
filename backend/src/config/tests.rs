@@ -216,6 +216,24 @@ fn layers_replace_lists_and_reset_to_builtins_without_inheriting_unrelated_field
     assert_eq!(direct["terminal"]["scrollback"], 0);
     assert_eq!(direct["remote_sessions"], false);
     assert_eq!(catalog.settings["terminal"]["color_mode"], "light");
+    let snapshot = catalog.public(true);
+    assert_eq!(snapshot["builtins"], builtins());
+    assert_eq!(
+        snapshot["defaults"],
+        redact(&catalog.settings_for(None, &json!({})))
+    );
+    assert_eq!(
+        snapshot["defaults"]["auth"]["password"],
+        json!({"literal":true})
+    );
+    assert_eq!(
+        snapshot["profiles"][0]["spec"].get("port"),
+        Some(&Value::Null)
+    );
+    assert_eq!(
+        snapshot["profiles"][0]["endpoint"],
+        json!({"user":null, "port":builtins()["port"]})
+    );
     assert!(
         catalog
             .resolve(None, &json!({}))

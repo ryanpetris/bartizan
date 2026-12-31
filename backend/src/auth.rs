@@ -415,6 +415,17 @@ impl Client {
     }
 }
 
+#[derive(Debug)]
+pub struct HostKeyMismatch;
+
+impl std::fmt::Display for HostKeyMismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Host key does not match any configured public key")
+    }
+}
+
+impl std::error::Error for HostKeyMismatch {}
+
 impl client::Handler for Client {
     type Error = anyhow::Error;
     async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> Result<bool> {
@@ -427,7 +438,7 @@ impl client::Handler for Client {
                     return Ok(true);
                 }
             }
-            bail!("Host key does not match any configured public key")
+            bail!(HostKeyMismatch)
         }
         match self.options.trust.as_str() {
             "ignore" => Ok(true),

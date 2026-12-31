@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { browserSessionName, hostKeyMismatch } from '../shared';
+import { browserSessionName } from '../shared';
 import { Brand } from './chrome';
 import { Button, Icon, keyHint, colorStyle } from './ui';
 import {
@@ -215,8 +215,8 @@ function Card({ group }: { group: Group }) {
           <span className="status-dot" data-status={connection.status} data-failed={failure ? '' : undefined} />
           {statusText(connection)}
         </span>
-        {connection.profileId && connection.failure === hostKeyMismatch && (
-          <Button onClick={() => openConnection(connection.profileId, { fields: { 'trust.pinned': hostKeyMismatch } })}>
+        {connection.profileId && connection.failureCode === 'host-key-mismatch' && (
+          <Button onClick={() => openConnection(connection.profileId, { fields: { 'trust.pinned': connection.failure! } })}>
             Edit Host Keys
           </Button>
         )}

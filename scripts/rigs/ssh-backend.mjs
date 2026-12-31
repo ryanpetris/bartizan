@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'node:net';
+import { createConnection, createServer } from 'node:net';
 import { once } from 'node:events';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -91,6 +91,21 @@ await withDirectory('backend', async (root, cleanup) => {
   assert.ok(attempts.every(id => id === tab.attempt));
   await terminal(other.id, 'closed');
   assert.ok(output.get(tab.id).includes('received ' + text), output.get(tab.id));
+  const proxy = () => createConnection(other.proxyPort, '127.0.0.1');
+  const socket = proxy();
+  socket.write(Buffer.from([5, 1, 0]));
+  assert.deepEqual((await once(socket, 'data'))[0], Buffer.from([5, 0]));
+  const closed = once(socket, 'close');
+  await request('disconnect', [other.id]);
+  await closed;
+  await once(proxy(), 'close');
+  await request('reconnect', [other.id]);
+  const reconnected = await waitState(state => state.connections.find(c => c.id === other.id && c.status === 'connected'), 'SSH reconnect');
+  assert.equal(reconnected.proxyPort, other.proxyPort);
+  const fresh = proxy();
+  fresh.write(Buffer.from([5, 1, 0]));
+  assert.deepEqual((await once(fresh, 'data'))[0], Buffer.from([5, 0]));
+  fresh.destroy();
   await request('disconnect', [other.id]);
 
   const bytes = Buffer.from([255]);

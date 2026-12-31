@@ -1,4 +1,4 @@
-import type { ApplicationId, Settings } from '../shared';
+import type { ApplicationId, Settings } from './shared';
 
 type Secret = 'prompt' | { literal: string; file?: never } | { file: string; literal?: never };
 type PublicSecret = 'prompt' | { file: string } | { literal: true };
@@ -36,4 +36,4 @@ export type SavedTab = { name?: string } & (
   | { type: 'application'; url?: string; builtin?: ApplicationId }
 );
 export type TabSummary = { id: string; name: string; type: SavedTab['type']; builtin?: ApplicationId };
-export type PublicProfile = { id: string; tags: string[]; spec: PublicSpec; tabs?: TabSummary[]; default_tab?: string };
+export type PublicProfile = { endpoint: { user: string | null; port: number }; id: string; tags: string[]; spec: PublicSpec; tabs?: TabSummary[]; default_tab?: string };

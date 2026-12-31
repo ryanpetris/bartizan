@@ -76,6 +76,7 @@ await withDirectory('connect', async (directory, cleanup) => {
   const failedConnection = refused.connections.find(c => c.id === mismatched);
   assert.equal(failedConnection?.exitCode, 1);
   assert.ok(failedConnection.failure);
+  assert.equal(failedConnection.failureCode, 'host-key-mismatch');
   const refusedTerminal = refused.terminals.find(t => t.connectionId === mismatched);
   await waitFor(async () => /Host key does not match any configured public key/.test(await output(refusedTerminal.id)), 'host key mismatch diagnostic');
   assert.equal(await page.evaluate(() => { window.rigStopWatchingPins(); return window.rigSawPinPrompt; }), false);
@@ -109,7 +110,8 @@ await withDirectory('connect', async (directory, cleanup) => {
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor).toBeHidden();
   await homeView.getByRole('button', { name: 'Reconnect', exact: true }).click();
-  await waitState(s => s.connections.find(c => c.id === mismatched)?.status === 'connected', 'connection with the edited public key');
+  const corrected = await waitState(s => s.connections.find(c => c.id === mismatched)?.status === 'connected', 'connection with the edited public key');
+  assert.equal(corrected.connections.find(c => c.id === mismatched).failureCode, undefined);
   await openConnect();
   await api('disconnect', mismatched);
   await api('removeConnection', mismatched);

@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { cut, errorMessageLimit } from '../core/errors';
+import { cut, errorMessageLimit } from './error-log';
 import {
-  defaultSettings,
   type State,
   type FullscreenMode,
   type Connection,
@@ -14,7 +13,7 @@ import {
   type RemoteSession,
   type ApplicationId,
 } from '../shared';
-import type { PublicProfile as Profile, TabSummary } from '../core/config';
+import type { PublicProfile as Profile, TabSummary } from '../config-schema';
 import { themes } from '../themes';
 
 import { createWebAPI } from './web-api';
@@ -24,19 +23,18 @@ export type Selection = { kind: 'connect' } | { kind: 'terminal' | 'files' | 'vn
 type Entry = { key: string; terminal?: TerminalSession; files?: FilesTab; vnc?: VncSession; workspace?: Workspace };
 export type Group = { connection: Connection; entries: Entry[] };
 
+// Navigation compares the first snapshot with an empty set of open items.
+const initial: Partial<State> = {
+  capabilities: { embeddedBrowser: false, localFiles: false, externalBrowser: false, vnc: false },
+  profiles: [],
+  connections: [],
+  terminals: [],
+  files: [], vncs: [],
+  workspaces: [],
+  challenges: [],
+};
 export const store = {
-  state: {
-    capabilities: { embeddedBrowser: false, localFiles: false, externalBrowser: false, vnc: false },
-    settings: defaultSettings,
-    profiles: [],
-    defaults: {},
-    file: '',
-    connections: [],
-    terminals: [],
-    files: [], vncs: [],
-    workspaces: [],
-    challenges: [],
-  } as State,
+  state: initial as State,
   selection: undefined as Selection,
   fullscreen: false as FullscreenMode,
 };
@@ -254,18 +252,12 @@ export const profileName = (profile: Profile) => profile.spec.name ?? profile.id
 const names = new Intl.Collator(undefined, { numeric: true });
 /** An endpoint as SSH will use it, with an IPv6 host in brackets where a port follows it. */
 export function endpointParts(host: string, username: string | undefined, port: number | undefined, explicitPort = false) {
-  const shown = port === 22 && !explicitPort ? undefined : port;
+  const shown = port === store.state.builtins.port && !explicitPort ? undefined : port;
   const address = shown !== undefined && host.includes(':') ? `[${host}]` : host;
   return { username, address, port: shown, text: `${username ? `${username}@` : ''}${address}${shown !== undefined ? `:${shown}` : ''}` };
 }
-const profileUser = ({ spec }: Profile) => (spec.user === undefined ? store.state.defaults.user : spec.user) ?? undefined;
-export function profileEndpoint(profile: Profile) {
-  const spec = profile.spec,
-    defaults = store.state.defaults;
-  const host = spec.host,
-    username = profileUser(profile),
-    port = (spec.port === undefined ? defaults.port : spec.port) ?? undefined;
-  return host ? endpointParts(host, username, port) : undefined;
+export function profileEndpoint({ spec, endpoint }: Profile) {
+  return spec.host ? endpointParts(spec.host, endpoint.user ?? undefined, endpoint.port) : undefined;
 }
 export const tabType = { files: 'Files', terminal: 'Terminal', vnc: 'VNC', browser: 'Browser', application: 'Application' };
 export const savedTabIcon = (tab: TabSummary) => tab.type === 'files' ? 'folder' : tab.type === 'terminal' ? 'terminal' : tab.type === 'vnc' ? 'display'
@@ -275,7 +267,7 @@ export function matchProfiles(query: string) {
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const sorted = [...store.state.profiles].sort((a, b) => names.compare(profileName(a), profileName(b)) || names.compare(a.id, b.id));
   return sorted.flatMap(profile => {
-    const fields = [profileName(profile), profile.id, profileEndpoint(profile)?.text ?? '', profileUser(profile) ?? '', ...profile.tags]
+    const fields = [profileName(profile), profile.id, profileEndpoint(profile)?.text ?? '', profile.endpoint.user ?? '', ...profile.tags]
       .map(value => value.toLowerCase());
     const remaining = terms.filter(term => !fields.some(field => field.includes(term)));
     const matches = profile.tabs?.filter(tab => {

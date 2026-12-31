@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { configurationDirectory } from '../src/core/config';
+import { configurationDirectory } from '../src/main/config';
 
 test('configuration arguments select one path relative to the launching directory', () => {
   const cwd = join(tmpdir(), 'config-arguments'), fallback = join(cwd, 'config');

@@ -5,13 +5,13 @@ import { createBackend } from '../src/backend/app';
 import { Core } from '../src/main/core';
 import { Browsers } from '../src/main/browser';
 import { BrowserWindowController } from '../src/main/browser-window';
-import { defaultSettings, type Event, type State } from '../src/shared';
+import type { Event, State } from '../src/shared';
 import { dispatch } from '../src/transport';
 
 test('the desktop bridge keeps browser operations private and merges local state on reload', async t => {
   const id = 'connection';
   const state = {
-    settings: defaultSettings, vncs: [], challenges: [{ id: 'ssh' }],
+    settings: { ui: { theme: 'tabs', color_mode: 'dark' } }, vncs: [], challenges: [{ id: 'ssh' }],
     connections: [{ id, status: 'connected', proxyPort: 1234 }],
   } as unknown as State;
   const events: Event[] = [];

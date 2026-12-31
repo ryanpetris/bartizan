@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
-import { configurationDirectory } from '../core/config';
+import { configurationDirectory } from './config';
 import { createBackend } from '../backend/app';
 import { serve } from './serve';
 import { dispatch, type Request } from '../transport';
@@ -15,8 +15,8 @@ import { BrowserWindowController } from './browser-window';
 import { LinkMenus, externalBrowserAvailable, linkURL } from './link-menu';
 import { Overlays } from './overlays';
 import { Menus } from './menus';
-import { themes } from '../themes';
-import { applications, defaultSettings, browserActions, overlayNames, type ApplicationId, type PageShortcut, type FullscreenMode, type Event } from '../shared';
+import { themes, type ThemeId } from '../themes';
+import { applications, browserActions, overlayNames, type ApplicationId, type PageShortcut, type FullscreenMode, type Event } from '../shared';
 
 const args = process.argv.slice(process.defaultApp ? 2 : 1);
 if (args[0] === 'serve') {
@@ -59,11 +59,10 @@ async function openWindow() {
   let config: string;
   try { config = configurationDirectory(args, process.cwd(), directory); }
   catch (error) { console.error(String(error)); app.exit(1); return; }
-  let settings = { ...defaultSettings };
-  nativeTheme.themeSource = settings.ui.color_mode;
+  let theme: ThemeId = 'rail';
   // The native window controls follow the theme's title bar and the appearance.
   const titleBarOverlay = (modal = false) => {
-    const { height, dark, light } = themes[settings.ui.theme].controls;
+    const { height, dark, light } = themes[theme].controls;
     const { color, symbolColor, modalSymbolColor } = nativeTheme.shouldUseDarkColors ? dark : light;
     // Let the header backdrop show through the native button strip.
     return { height, color: modal ? '#00000000' : color, symbolColor: modal ? modalSymbolColor : symbolColor };
@@ -99,7 +98,7 @@ async function openWindow() {
   const starting = createBackend({
     config,
     capabilities: { embeddedBrowser: true, localFiles: true, externalBrowser: externalBrowserAvailable(), vnc: true }, send,
-    appearance(value) { settings = value; nativeTheme.themeSource = settings.ui.color_mode; updateTitleBar(); },
+    appearance(value) { theme = value.ui.theme; nativeTheme.themeSource = value.ui.color_mode; updateTitleBar(); },
     extend({ connections, handle, serialize, terminalConnection, reportError }) {
   const browsers = new BrowserWindowController();
   // Each question settles with the user's answer. It settles unanswered if withdrawn, if the renderer navigates or

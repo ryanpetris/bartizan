@@ -2,7 +2,7 @@ import type { ProfileField } from './profile-fields';
 import type { ApplicationState } from './helper-messages';
 import type { RemoteSession, SessionFailure, HelperMessage, HelperRequest, HelperListener } from './helper-messages';
 export type { RemoteSession } from './helper-messages';
-import type { Spec, PublicSpec, PublicProfile } from './core/config';
+import type { Spec, PublicSpec, PublicProfile } from './config-schema';
 import type { ConnectionInfo } from './main/connection-info';
 import type { ThemeId } from './themes';
 export function shortcutKey({ key, code }: { key: string; code: string }): string {
@@ -125,7 +125,7 @@ export type RemoteProcess = {
 };
 export type RemoteSessions = { sessions: RemoteSession[]; loading: boolean; errors: SessionFailure[] };
 /** `installed` lists the optional applications found on the host since it connected; it is absent until they have been looked for. */
-export type Connection = { id: string; fileSession?: string; downloads?: Download[]; profileId?: string; label: string; host: string; username?: string; port?: number; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; failure?: string; lost?: boolean; terminal: NonNullable<Spec['terminal']>; processes: RemoteProcess[]; remoteSessions?: RemoteSessions; installed?: ApplicationId[] };
+export type Connection = { id: string; fileSession?: string; downloads?: Download[]; profileId?: string; label: string; host: string; username?: string; port?: number; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; failure?: string; failureCode?: 'host-key-mismatch'; lost?: boolean; terminal: NonNullable<Spec['terminal']>; processes: RemoteProcess[]; remoteSessions?: RemoteSessions; installed?: ApplicationId[] };
 export type FilesTab = { id: string; connectionId: string; saved?: { id: string; name?: string }; directory?: string; localDirectory?: string };
 export type SavedTabRef = { id: string; name: string };
 export type TerminalSession = { manual?: boolean; saved?: SavedTabRef; remoteSession?: RemoteSession; id: string; connectionId: string; status: 'connecting' | 'connected' | 'closed'; attempt?: string; exitCode?: number; failure?: string };
@@ -239,7 +239,7 @@ export type AuthAnswer = string | null | { username: string; password: string };
 /** `externalBrowser` is whether links can open in the system browser. */
 export type Capabilities = { embeddedBrowser: boolean; localFiles: boolean; externalBrowser: boolean; vnc: boolean };
 export type State = {
-  capabilities: Capabilities; settings: Settings; configError?: string; profiles: PublicProfile[]; defaults: PublicSpec; file: string; connections: Connection[]; terminals: TerminalSession[]; vncs: VncSession[]; files: FilesTab[]; workspaces: Workspace[]; challenges: AuthChallenge[] };
+  capabilities: Capabilities; settings: Settings; configError?: string; profiles: PublicProfile[]; defaults: PublicSpec; builtins: PublicSpec; configured: ProfileField[]; file: string; connections: Connection[]; terminals: TerminalSession[]; vncs: VncSession[]; files: FilesTab[]; workspaces: Workspace[]; challenges: AuthChallenge[] };
 export type FullscreenMode = false | 'window' | 'content';
 /** `transport` reports the page losing its link to the backend, with `error`, and regaining it, without. */
 export type Event = TransferEvent | { type: 'fullscreen'; mode: FullscreenMode } | { type: 'helper'; connectionId: string; message: HelperMessage } | { type: 'transport'; error?: string } | { type: 'select-browser'; id: string } | { type: 'state'; state: State } | { type: 'data'; id: string; data: string } | { type: 'errors'; log: ErrorLog; initial?: boolean } | { type: 'browser-shortcut'; id: string; action: PageKeyAction } | { type: 'open-settings' }
@@ -325,12 +325,6 @@ export type Settings = {
   remote_sessions: boolean;
 };
 export type SettingsPatch = { ui?: Partial<Settings['ui']>; terminal?: Partial<Settings['terminal']>; remote_sessions?: boolean };
-export const defaultSettings: Settings = {
-  ui: { theme: 'rail', color_mode: 'system', font: 'Inter', focus_outlines: 'auto' },
-  terminal: { color_mode: 'dark', font: 'JetBrains Mono', font_size: 13, ligatures: true, webgl: true, scrollback: 5000 },
-  remote_sessions: true,
-};
-
 export function withSettings(base: Settings, patch: SettingsPatch): Settings {
   return {
     ui: { ...base.ui, ...patch.ui },
@@ -340,12 +334,6 @@ export function withSettings(base: Settings, patch: SettingsPatch): Settings {
 }
 
 export type ConnectTarget = { profileId: string; tab?: string } | { host: string; user?: string; port?: number };
-export const hostKeyMismatch = 'Host key does not match any configured public key';
-export function connectionDefaults({ terminal: { color_mode, ...terminal }, remote_sessions }: Settings) {
-  return { terminal, remote_sessions };
-}
-
-export const builtins: Spec = { port: 22, auth: { method: 'auto', key_files: [], agent: true, password: 'prompt', passphrase: 'prompt' }, trust: { on_unknown: 'ask' }, ...connectionDefaults(defaultSettings), ssh: { tcp_timeout: 15, keepalive_interval: 30, keepalive_max: 3, forward_agent: false } };
 export type ProfileDraft = { token: string; id?: string; file: string; spec: PublicSpec; tags: string[] };
 export type ProfileChanges = { token: string; values: Spec; reset: ProfileField[]; tags?: string[] };
 export type ProfileSaveResult = { profileId: string; connectionId?: string; connectionError?: string };

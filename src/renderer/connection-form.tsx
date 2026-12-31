@@ -1,8 +1,8 @@
 import { chooseLocalFile } from './files';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { settings, setting, type SectionId, type Method, type ProfileField } from '../profile-fields';
-import type { Spec } from '../core/config';
-import { builtins, profileIdPattern, type ProfileDraft, type ProfileChanges } from '../shared';
+import type { Spec } from '../config-schema';
+import { profileIdPattern, type ProfileDraft, type ProfileChanges } from '../shared';
 import { Icon, IconButton, Button, NumberField, wholeNumber, useUnsavedNotice } from './ui';
 import { api, store, render, describeError, report, profileName, focusConnection, connectTarget } from './store';
 import { openModal } from './dialogs';
@@ -312,7 +312,7 @@ function Control({
   const host = useRef<HTMLDivElement>(null);
   const focusDetail = () =>
     requestAnimationFrame(() => host.current?.querySelector<HTMLInputElement>('input:not([hidden])')?.focus());
-  const builtin = get(builtins, path);
+  const builtin = get(store.state.builtins, path);
   const builtinLabel = builtin === undefined ? 'Built-in' : `Built-in (${format(path, builtin)})`;
   const select = (options: [string, string][], extra?: (mode: string) => void) => (
     <Select
@@ -328,9 +328,7 @@ function Control({
     />
   );
   if (!def.kind) {
-    // A number shows what it takes without a value of its own: the default's, or the built-in one.
-    const fallback = inherited ?? (def.number || def.numeric ? get(builtins, path) : undefined);
-    const placeholder = value.mode === 'builtin' ? builtinLabel : def.empty !== undefined && value.defined ? def.empty : format(path, fallback) || def.empty;
+    const placeholder = value.mode === 'builtin' ? builtinLabel : def.empty !== undefined && value.defined ? def.empty : format(path, inherited) || def.empty;
     const input = def.number ? (
       <NumberField
         {...validity}
@@ -492,14 +490,13 @@ function Editor({ draft, initialError }: { draft: ProfileDraft; initialError?: u
     [busy, setBusy] = useState<string>();
   const [unsavedNotice, hold] = useUnsavedNotice(),
     unsaved = useRef(false);
-  const inherited = (path: string) => get(store.state.defaults, path) ?? get(store.state.settings, path);
+  const { defaults, builtins, configured } = store.state;
+  const inherited = (path: string) => get(defaults, path);
   const selected = read('auth.method', values['auth.method'], undefined);
-  const method = ((selected === undefined ? inherited('auth.method') : selected) ?? 'auto') as Method;
+  const method = ((selected === undefined ? inherited('auth.method') : selected) ?? builtins.auth?.method) as Method;
   const relevant = (path: string) => path === 'id' || (setting(path)[3].methods?.includes(method) ?? true);
-  const inheritLabel = (path: string) => {
-    const value = inherited(path);
-    return value === undefined ? 'Inherit' : `Inherit (${format(path, value)})`;
-  };
+  const inheritLabel = (path: ProfileField) =>
+    configured.includes(path) ? `Inherit (${format(path, inherited(path))})` : 'Inherit';
   const update = (path: string, patch: Partial<FieldValue>) => {
     setValues((previous) => ({ ...previous, [path]: { ...previous[path], ...patch } }));
     setTouched((previous) => new Set([...previous, path]));

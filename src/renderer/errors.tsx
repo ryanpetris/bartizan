@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties } from 'react';
 import { Toaster, toast } from 'sonner';
 import type { ErrorEntry, ErrorLog } from '../shared';
-import { Errors as ErrorStore, newestErrorFirst } from '../core/errors';
+import { Errors as ErrorStore, newestErrorFirst } from './error-log';
 import { Button, Icon } from './ui';
 import { Select } from './select';
 import { api, render, run, activeManifest, dialogOpen, store } from './store';

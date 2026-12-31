@@ -4,7 +4,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
-import { Relay } from '../core/relay';
 import { browserSessionName, pagePermitted, type Workspace, type BrowserChallenge, type Download, type SaveDestination, type PageShortcut } from '../shared';
 import { Certificates } from './certificates';
 import { BrowserTabController, type TabOptions } from './browser-tab';
@@ -29,7 +28,6 @@ type Transfer = {
 export class BrowserSession {
   readonly tabs = new Map<string, BrowserTabController>();
   readonly contents = new Map<number, BrowserTabController>();
-  readonly relay = new Relay();
   readonly session;
   readonly certificates;
   private readonly transfers = new Map<string, Transfer>();
@@ -85,69 +83,63 @@ export class BrowserSession {
     return true;
   }
   async start() {
-    const relay = this.relay;
-    const port = await relay.start();
-    relay.route(this.owner.port);
-    const ses = this.session;
-    try {
-      await ses.setProxy({ mode: 'fixed_servers', proxyRules: `socks5://127.0.0.1:${port}`, proxyBypassRules: '<-loopback>' });
-      await ses.closeAllConnections();
-      const allowCapture = (contents: Electron.WebContents | null, permission: string) => {
-        const tab = contents && this.contents.get(contents.id);
-        return Boolean(tab && this.display.visible === this.info.id && this.info.activeTab === tab.info.id
-          && this.window.isFocused() && tab.view.getVisible() && pagePermitted(permission, Boolean(this.application)));
-      };
-      ses.setPermissionRequestHandler((contents, permission, callback) => {
-        const allowed = allowCapture(contents, permission);
-        if (allowed && permission === 'fullscreen') this.contents.get(contents.id)!.prepareFullscreen();
-        callback(allowed);
+    const ses = this.session, port = this.port;
+    await ses.setProxy({ mode: 'fixed_servers', proxyRules: `socks5://127.0.0.1:${port}`, proxyBypassRules: '<-loopback>' });
+    await ses.closeAllConnections();
+    const allowCapture = (contents: Electron.WebContents | null, permission: string) => {
+      const tab = contents && this.contents.get(contents.id);
+      return Boolean(tab && this.display.visible === this.info.id && this.info.activeTab === tab.info.id
+        && this.window.isFocused() && tab.view.getVisible() && pagePermitted(permission, Boolean(this.application)));
+    };
+    ses.setPermissionRequestHandler((contents, permission, callback) => {
+      const allowed = allowCapture(contents, permission);
+      if (allowed && permission === 'fullscreen') this.contents.get(contents.id)!.prepareFullscreen();
+      callback(allowed);
+    });
+    ses.setPermissionCheckHandler((contents, permission) => allowCapture(contents, permission));
+    // Progress reaches the application at most four times a second.
+    let progressTimer: ReturnType<typeof setTimeout> | undefined;
+    this.progress = () => { progressTimer ??= setTimeout(() => { progressTimer = undefined; this.changed(); }, 250); };
+    // A download the session starts itself has no page.
+    const onDownload = (event: Event, item: DownloadItem, contents: Electron.WebContents | null) => {
+      const tab = contents ? this.contents.get(contents.id)?.info.id : undefined;
+      if (this.closed || (tab && this.muted.has(tab)) || this.hasDownloadDialog()) {
+        event.preventDefault(); return;
+      }
+      let path: string;
+      try { path = stage(); } catch { event.preventDefault(); return; }
+      item.setSavePath(path);
+      item.pause();
+      const transfer = this.addDownload(path, basename(item.getFilename()), item.getTotalBytes(), item, tab);
+      const { info } = transfer;
+      let interrupted = false;
+      const update = () => { info.received = item.getReceivedBytes(); info.total = item.getTotalBytes(); };
+      item.once('done', (_event, state) => {
+        update();
+        transfer.item = undefined;
+        if (state === 'completed' && !transfer.cancelled) {
+          if (info.destination) void this.publish(transfer);
+        } else this.finish(transfer, interrupted || state === 'interrupted' ? 'failed' : 'cancelled');
       });
-      ses.setPermissionCheckHandler((contents, permission) => allowCapture(contents, permission));
-      // Progress reaches the application at most four times a second.
-      let progressTimer: ReturnType<typeof setTimeout> | undefined;
-      this.progress = () => { progressTimer ??= setTimeout(() => { progressTimer = undefined; this.changed(); }, 250); };
-      // A download the session starts itself has no page.
-      const onDownload = (event: Event, item: DownloadItem, contents: Electron.WebContents | null) => {
-        const tab = contents ? this.contents.get(contents.id)?.info.id : undefined;
-        if (this.closed || (tab && this.muted.has(tab)) || this.hasDownloadDialog()) {
-          event.preventDefault(); return;
-        }
-        let path: string;
-        try { path = stage(); } catch { event.preventDefault(); return; }
-        item.setSavePath(path);
-        item.pause();
-        const transfer = this.addDownload(path, basename(item.getFilename()), item.getTotalBytes(), item, tab);
-        const { info } = transfer;
-        let interrupted = false;
-        const update = () => { info.received = item.getReceivedBytes(); info.total = item.getTotalBytes(); };
-        item.once('done', (_event, state) => {
-          update();
-          transfer.item = undefined;
-          if (state === 'completed' && !transfer.cancelled) {
-            if (info.destination) void this.publish(transfer);
-          } else this.finish(transfer, interrupted || state === 'interrupted' ? 'failed' : 'cancelled');
-        });
-        item.on('updated', (_event, state) => {
-          if (state === 'interrupted') { interrupted = true; item.cancel(); return; }
-          update(); this.progress();
-        });
-      };
-      ses.off('will-download', rejectDownload);
-      ses.on('will-download', onDownload);
-      const cancelDownloads = () => {
-        for (const { info } of this.transfers.values()) this.download('cancel', info.id);
-      };
-      const stopDownloads = () => { ses.off('will-download', rejectDownload); ses.on('will-download', rejectDownload); ses.off('will-download', onDownload); cancelDownloads(); };
-      this.stopDownloads = () => { clearTimeout(progressTimer); stopDownloads(); };
-      this.cancelDownloads = cancelDownloads;
-    } catch (error) { relay.close(); throw error; }
+      item.on('updated', (_event, state) => {
+        if (state === 'interrupted') { interrupted = true; item.cancel(); return; }
+        update(); this.progress();
+      });
+    };
+    ses.off('will-download', rejectDownload);
+    ses.on('will-download', onDownload);
+    const cancelDownloads = () => {
+      for (const { info } of this.transfers.values()) this.download('cancel', info.id);
+    };
+    const stopDownloads = () => { ses.off('will-download', rejectDownload); ses.on('will-download', rejectDownload); ses.off('will-download', onDownload); cancelDownloads(); };
+    this.stopDownloads = () => { clearTimeout(progressTimer); stopDownloads(); };
+    this.cancelDownloads = cancelDownloads;
   }
   sync() {
     const port = this.owner.info.status === 'connected' ? this.owner.port : undefined;
     if (this.port === port) return;
     this.port = port;
     if (port === undefined) {
-      this.relay.route(undefined);
       this.session.enableNetworkEmulation({ offline: true });
       this.certificates.close(); this.cancelDownloads();
       this.finishLogins([...this.logins.keys()]);
@@ -155,7 +147,6 @@ export class BrowserSession {
     } else {
       this.network = this.network.then(async () => {
         if (this.port !== port || this.closed) return;
-        this.relay.route(port);
         this.session.disableNetworkEmulation();
         // An application's launch loads its own tabs again.
         if (!this.application) for (const tab of this.tabs.values()) tab.reconnected();
@@ -323,7 +314,7 @@ export class BrowserSession {
       this.finishLogins([...this.logins.keys()]);
       this.port = undefined;
       await this.network;
-      this.stopDownloads(); this.relay.close();
+      this.stopDownloads();
       await Promise.all([...this.tabs.values()].map(tab => tab.close()));
       await this.session.closeAllConnections();
       await this.session.clearAuthCache();

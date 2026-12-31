@@ -1,4 +1,4 @@
-import type { Spec } from './core/config';
+import type { Spec } from './config-schema';
 
 export type SectionId = 'connection' | 'authentication' | 'host-keys' | 'terminal' | 'ssh';
 export type Method = NonNullable<NonNullable<Spec['auth']>['method']>;
@@ -22,6 +22,8 @@ type Definition = {
 
 type Field = readonly [path: string, label: string, section: SectionId, editor: Definition];
 
+export const terminalRanges = { font_size: [8, 32], scrollback: [0, 100000] } as const;
+
 /** Editable profile fields in display order. */
 export const settings = [
   ['host', 'Host', 'connection', { mono: true }],
@@ -37,10 +39,10 @@ export const settings = [
   ['trust.pinned', 'Public Keys', 'host-keys', { kind: 'list', placeholder: 'Public key', required: 'Add at least one public key' }],
   ['remote_sessions', 'Remote Sessions', 'terminal', { kind: 'choice', boolean: true }],
   ['terminal.font', 'Font', 'terminal', { kind: 'font' }],
-  ['terminal.font_size', 'Font Size', 'terminal', { number: [8, 32], unit: 'px' }],
+  ['terminal.font_size', 'Font Size', 'terminal', { number: terminalRanges.font_size, unit: 'px' }],
   ['terminal.ligatures', 'Ligatures', 'terminal', { kind: 'choice', boolean: true }],
   ['terminal.webgl', 'WebGL Rendering', 'terminal', { kind: 'choice', boolean: true }],
-  ['terminal.scrollback', 'Scrollback', 'terminal', { number: [0, 100000], unit: 'lines' }],
+  ['terminal.scrollback', 'Scrollback', 'terminal', { number: terminalRanges.scrollback, unit: 'lines' }],
   ['ssh.tcp_timeout', 'TCP Timeout (seconds)', 'ssh', { numeric: true }],
   ['ssh.keepalive_interval', 'Keepalive Interval (seconds)', 'ssh', { numeric: true }],
   ['ssh.keepalive_max', 'Max Unanswered Keepalives', 'ssh', { numeric: true }],

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { withSettings, type SettingsPatch } from '../shared';
+import { terminalRanges } from '../profile-fields';
 import { NumberField, moveFocus, wholeNumber } from './ui';
 import { themeIds, themes } from '../themes';
 import { registry } from './themes';
@@ -33,13 +34,11 @@ const sections: readonly (readonly [SectionId, string])[] = [
   ['terminal', 'Terminal'],
   ['general', 'General'],
 ];
-/** Text typed into a field that is saved once confirmed. */
-const ranges = { font_size: [8, 32], scrollback: [0, 100000] } as const;
-type Numeric = keyof typeof ranges;
+type Numeric = keyof typeof terminalRanges;
 type Drafts = Partial<Record<'ui' | 'terminal' | Numeric, string>>;
 function valid(key: Numeric, text: string) {
   const value = wholeNumber(text);
-  const [min, max] = ranges[key];
+  const [min, max] = terminalRanges[key];
   return value >= min && value <= max;
 }
 /** The arrow keys, Home and End move a radio group's choice, as they move a group of radio buttons'. */
@@ -149,7 +148,7 @@ function SettingsDialog() {
   const numeric = (key: Numeric, label: string, id: string, unit: string) => {
     const value = drafts[key] ?? String(settings.terminal[key]);
     const invalid = !valid(key, value);
-    const [min, max] = ranges[key];
+    const [min, max] = terminalRanges[key];
     return (
       <Field label={label} id={id} className={invalid ? 'invalid' : ''}>
         <div className="with-unit">

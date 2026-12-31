@@ -176,6 +176,21 @@ const FIELDS: &[&str] = &[
     "ssh.compression",
 ];
 
+// The editor names inherited values only where settings or defaults supply one.
+pub(crate) fn configured_fields(catalog: &Catalog) -> Vec<&'static str> {
+    FIELDS
+        .iter()
+        .copied()
+        .filter(|path| {
+            let supplied = |spec: &Value| match path.split_once('.') {
+                Some((section, key)) => !spec[section][key].is_null(),
+                None => !spec[*path].is_null(),
+            };
+            supplied(&catalog.defaults) || supplied(&catalog.settings)
+        })
+        .collect()
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Changes<'a> {

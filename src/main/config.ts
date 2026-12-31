@@ -2,8 +2,6 @@ import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-export type { Spec, PublicSpec, PublicProfile, TabSummary } from './config-schema';
-
 export function configurationDirectory(args: string[], cwd: string, defaultDirectory: string): string {
   const { values } = parseArgs({ args, options: { config: { type: 'string', multiple: true } }, strict: false, allowPositionals: true });
   const [path, ...extra] = values.config ?? [];

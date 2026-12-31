@@ -159,9 +159,15 @@ pub fn tab_available(tab: &Value, desktop: bool) -> bool {
     !tab.is_null() && (desktop || matches!(tab["type"].as_str(), Some("terminal" | "files")))
 }
 
-fn public_profile(profile: &Value, desktop: bool) -> Value {
+fn public_profile(profile: &Value, desktop: bool, defaults: &Value, builtins: &Value) -> Value {
+    let endpoint = |key: &str| match profile["spec"].get(key) {
+        None => &defaults[key],
+        Some(Value::Null) => &builtins[key],
+        Some(value) => value,
+    };
     let mut summary = json!({
-        "id": profile["id"], "tags": profile["tags"], "spec": redact(&profile["spec"])
+        "id": profile["id"], "tags": profile["tags"], "spec": redact(&profile["spec"]),
+        "endpoint": {"user": endpoint("user"), "port": endpoint("port")}
     });
     let Some(tabs) = profile["tabs"].as_object() else {
         return summary;
@@ -187,27 +193,35 @@ fn public_profile(profile: &Value, desktop: bool) -> Value {
 }
 
 impl Catalog {
+    fn inherited(&self, builtins: &Value) -> Value {
+        let mut spec = builtins.clone();
+        apply(&mut spec, &self.defaults, Some(builtins));
+        apply(
+            &mut spec,
+            &connection_defaults(&self.settings),
+            Some(builtins),
+        );
+        spec
+    }
+
     pub fn public(&self, desktop: bool) -> Value {
+        let builtins = builtins();
+        let defaults = self.inherited(&builtins);
         let profiles: Vec<_> = self
             .profiles
             .iter()
-            .map(|p| public_profile(p, desktop))
+            .map(|p| public_profile(p, desktop, &defaults, &builtins))
             .collect();
         json!({
             "file": self.root.join("settings.yaml"), "settings": self.settings,
-            "defaults": redact(&self.defaults), "profiles": profiles
+            "defaults": redact(&defaults), "builtins": builtins, "profiles": profiles,
+            "configured": crate::profiles::configured_fields(self)
         })
     }
 
     pub fn settings_for(&self, profile: Option<&str>, overrides: &Value) -> Value {
         let defaults = builtins();
-        let mut spec = defaults.clone();
-        apply(&mut spec, &self.defaults, Some(&defaults));
-        apply(
-            &mut spec,
-            &connection_defaults(&self.settings),
-            Some(&defaults),
-        );
+        let mut spec = self.inherited(&defaults);
         if let Some(saved) = self.profiles.iter().find(|p| p["id"].as_str() == profile) {
             apply(&mut spec, &saved["spec"], Some(&defaults));
         }

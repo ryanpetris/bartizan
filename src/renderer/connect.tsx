@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { PublicProfile as Profile } from '../core/config';
+import type { PublicProfile as Profile } from '../config-schema';
 import { parseDestination } from '../shared';
 import { Button, Icon, IconButton, Tags } from './ui';
 import { Notice, Picker, type PickerPosition, type PickerRow } from './picker';

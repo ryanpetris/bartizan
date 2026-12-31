@@ -32,7 +32,7 @@ struct Entry {
     ssh: Option<Connection>,
     client: Option<auth::Client>,
     worker: Option<JoinHandle<()>>,
-    proxy: Option<JoinHandle<()>>,
+    proxy: Option<proxy::Proxy>,
     files_only: bool,
     files: IndexMap<String, Value>,
     pending: IndexMap<String, Value>,
@@ -501,7 +501,14 @@ impl Core {
             e.active = spec;
             e.credentials.clear();
             e.files_only = files_only.unwrap_or(e.files_only) && !terminals && !e.browser_tabs;
-            for k in ["exitCode", "failure", "lost", "username", "port"] {
+            for k in [
+                "exitCode",
+                "failure",
+                "failureCode",
+                "lost",
+                "username",
+                "port",
+            ] {
                 e.info.as_object_mut().unwrap().remove(k);
             }
             e.info["status"] = json!("connecting");
@@ -528,19 +535,18 @@ impl Core {
             if !self.current(&client) {
                 return Ok::<_, anyhow::Error>(());
             }
-            let proxy = if self.desktop() {
-                Some(proxy::start(ssh.clone()).await?)
-            } else {
-                None
-            };
+            if self.desktop() && self.entries()[cid].proxy.is_none() {
+                let proxy = proxy::Proxy::bind().await?;
+                self.entries().get_mut(cid).unwrap().proxy = Some(proxy);
+            }
             let (enabled, detect, pending) = {
                 let mut entries = self.entries();
                 let e = entries.get_mut(cid).unwrap();
-                e.ssh = Some(ssh);
-                if let Some((port, task)) = proxy {
-                    e.info["proxyPort"] = json!(port);
-                    e.proxy = Some(task);
+                if let Some(proxy) = &e.proxy {
+                    proxy.route(Some(ssh.clone()));
+                    e.info["proxyPort"] = json!(proxy.port);
                 }
+                e.ssh = Some(ssh.clone());
                 e.started = Some(Instant::now());
                 e.info["fileSession"] = json!(id());
                 e.info["status"] = json!("connected");
@@ -566,19 +572,20 @@ impl Core {
             Ok(())
         }
         .await;
-        let message = match result {
+        let error = match result {
             Ok(()) => {
                 client.closed.notified().await;
-                "SSH connection closed".into()
+                anyhow::anyhow!("SSH connection closed")
             }
-            Err(e) => e.to_string(),
+            Err(e) => e,
         };
         let _guard = gate.lock().await;
         if self.current(&client) {
-            self.stop(cid, Some(message)).await;
+            self.stop(cid, Some(error)).await;
         }
     }
-    async fn stop(&self, cid: &str, failure: Option<String>) {
+    async fn stop(&self, cid: &str, error: Option<anyhow::Error>) {
+        let failure = error.as_ref().map(ToString::to_string);
         let (session, label, connecting) = {
             let mut entries = self.entries();
             let Some(e) = entries.get_mut(cid) else {
@@ -589,8 +596,8 @@ impl Core {
             {
                 worker.abort();
             }
-            if let Some(proxy) = e.proxy.take() {
-                proxy.abort();
+            if let Some(proxy) = &e.proxy {
+                proxy.route(None);
             }
             e.client = None;
             e.started = None;
@@ -603,10 +610,13 @@ impl Core {
             info.insert("status".into(), json!("closed"));
             if let Some(message) = &failure {
                 info.insert("failure".into(), json!(message));
+                if error.is_some_and(|e| e.is::<auth::HostKeyMismatch>()) {
+                    info.insert("failureCode".into(), json!("host-key-mismatch"));
+                }
                 info.insert("exitCode".into(), json!(1));
                 info.insert("lost".into(), json!(!connecting));
             } else {
-                for key in ["exitCode", "failure", "lost"] {
+                for key in ["exitCode", "failure", "failureCode", "lost"] {
                     info.remove(key);
                 }
             }
