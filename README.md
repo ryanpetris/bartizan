@@ -49,7 +49,7 @@ See [Using Bartizan](docs/usage.md) for browsers, terminal controls, and keyboar
 
 ## Develop
 
-With Node.js 24 or newer, npm, Rust, Cargo, CMake, make, Python, and a C/C++ compiler installed:
+With Node.js 24 or newer, npm, Rust, Cargo, make, Python, and a C/C++ compiler installed:
 
 ```sh
 npm install

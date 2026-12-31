@@ -4,7 +4,7 @@
 
 ## Run From Source
 
-Use Linux or macOS with Node.js 24 or newer, npm, stable Rust with Cargo, CMake, Python, make, and a C/C++ compiler. On macOS, install Xcode Command Line Tools with `xcode-select --install`. On Linux, Electron needs the desktop libraries listed in [the rig image](../packaging/rig.Dockerfile) and a working Chromium sandbox.
+Use Linux or macOS with Node.js 24 or newer, npm, stable Rust with Cargo, Python, make, and a C/C++ compiler. On macOS, install Xcode Command Line Tools with `xcode-select --install`. On Linux, Electron needs the desktop libraries listed in [the rig image](../packaging/rig.Dockerfile) and a working Chromium sandbox.
 
 From a checkout:
 
@@ -32,6 +32,8 @@ Pass application arguments after an extra separator, for example `npm run dev --
 The app uses one instance per application data directory. For an isolated development instance, set `BARTIZAN_DATA_DIR` to a separate directory before launching. `--config` selects only the configuration directory, leaving the single-instance lock tied to the data directory.
 
 ## Checks
+
+`npm test` and `make check` require OpenSSH's `ssh-keygen` and an `openssl` command that can generate Ed25519 keys.
 
 ```sh
 npm run typecheck
