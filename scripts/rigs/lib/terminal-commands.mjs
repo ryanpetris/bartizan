@@ -181,11 +181,12 @@ export async function checkTerminalCommands({ page, send, clipboard, menuPage, f
       await findInput.fill('NO_SUCH_TEXT');
       await expect(findInput).toHaveValue('NO_SUCH_TEXT');
       await expect(count).toHaveText('0/0');
-      const room = await findInput.evaluate(input => {
+      const { room, textSize } = await findInput.evaluate(input => {
         const style = getComputedStyle(input);
-        return input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const width = input.getBoundingClientRect().width - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
+        return { room: width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight), textSize: parseFloat(style.fontSize) };
       });
-      assert.ok(room >= 2 * parseFloat(await findInput.evaluate(input => getComputedStyle(input).fontSize)), `The find field has room for its text ${where}`);
+      assert.ok(room >= 2 * textSize, `The find field has room for its text ${where}`);
       assert.ok(await bar.evaluate(node => node.scrollWidth <= node.clientWidth), `The find bar does not scroll sideways ${where}`);
       // Each part lies within the terminal's view and takes the pointer at its centre, rather than sitting under the sidebar.
       const area = await view.boundingBox();

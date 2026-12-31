@@ -335,7 +335,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: window.rigClipboard.original }));
   // Output keeps pace with the page, so Ctrl+C during a flood of output returns the prompt promptly.
   const rows = page.locator('.terminal-surface:not([hidden]) .xterm-rows');
-  await api('input', terminal, "PS1='WEB''_PROMPT$ '\n");
+  await api('input', terminal, "exec env -u ENV HISTFILE=/dev/null PS1='WEB''_PROMPT$ ' /bin/sh -i\n");
   await expect(rows).toContainText('WEB_PROMPT$');
   await api('input', terminal, 'yes\n');
   await expect(rows).not.toContainText('WEB_PROMPT$');
