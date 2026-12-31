@@ -20,6 +20,11 @@ interface Renderer extends IDisposable {
   clear(): void;
 }
 
+interface WebglRenderer extends Renderer {
+  _model: object;
+  _rectangleRenderer: { value: { updateBackgrounds(model: object): void } };
+}
+
 type Color = { rgba: number };
 interface Core {
   screenElement: HTMLElement;
@@ -49,7 +54,7 @@ const coreOf = (terminal: Terminal) => (terminal as Terminal & { _core: Core }).
 
 // xterm owns and disposes this binding. A hidden terminal keeps its cell metrics for
 // scrolling, but even a selection refresh during output must never draw hidden rows.
-function bind(terminal: Terminal, renderer?: Renderer) {
+function bind(terminal: Terminal, renderer?: WebglRenderer) {
   const service = coreOf(terminal)._renderService;
   let redraw: IDisposable | undefined;
   service.setRenderer({
@@ -58,7 +63,12 @@ function bind(terminal: Terminal, renderer?: Renderer) {
       redraw = renderer?.onRequestRedraw(listener);
       return { dispose: () => redraw?.dispose() };
     },
-    handleResize: (cols, rows) => renderer?.handleResize(cols, rows),
+    handleResize(cols, rows) {
+      if (!renderer) return;
+      renderer.handleResize(cols, rows);
+      // If a prompt takes focus before the next paint, the old block cursor stretches with the canvas.
+      renderer._rectangleRenderer.value.updateBackgrounds(renderer._model);
+    },
     handleDevicePixelRatioChange: () => renderer?.handleDevicePixelRatioChange(),
     handleCharSizeChanged: () => renderer?.handleCharSizeChanged(),
     handleBlur: () => renderer?.handleBlur(),
@@ -109,10 +119,7 @@ export function createWebgl(initial: Terminal) {
   let active: Terminal | undefined = initial;
   let previous: ReturnType<typeof surface> | undefined;
   const core = () => coreOf(active!);
-  let renderer!: Renderer & {
-    _model: object;
-    _rectangleRenderer: { value: { updateBackgrounds(model: object): void } };
-  };
+  let renderer!: WebglRenderer;
   let subscriptions: IDisposable[] = [];
   const view = {
     get element() { return active!.element; },

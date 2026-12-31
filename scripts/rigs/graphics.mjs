@@ -30,6 +30,32 @@ await withDirectory('graphics', async (directory, cleanup) => {
   const canvas = page.locator(canvasSelector);
   await select(first);
   await expect(canvas, 'WebGL is required; set BARTIZAN_RIG_SOFTWARE_GL=1 without a graphics driver').toHaveCount(1);
+  // Reproduce a prompt taking focus between the grid resize and the next paint on a blank screen.
+  await api('input', first, "printf '\\033[0m\\033[2J\\033[H\\033]2;BLANK_SCREEN\\007'; sleep 600\n");
+  await expect(page.locator(`[data-kind="terminal"][data-id="${first}"]`)).toContainText('BLANK_SCREEN');
+  await page.locator('.terminal-surface:not([hidden]) textarea').focus();
+  const cursorShape = async () => {
+    const { x, y } = await canvas.boundingBox();
+    return application.evaluate(async ({ BrowserWindow }, [x, y]) => {
+      const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage({ x, y, width: 24, height: 1 });
+      const pixels = image.toBitmap();
+      const background = pixels.subarray(-4, -1);
+      if (pixels.subarray(0, 3).equals(background)) return 'hidden';
+      const center = Math.round(pixels.length / 4 / 8) * 4;
+      return pixels.subarray(center, center + 3).equals(background) ? 'outline' : 'block';
+    }, [Math.round(x), Math.round(y) + 4]);
+  };
+  await expect.poll(cursorShape).toBe('block');
+  await canvas.evaluate(node => {
+    new MutationObserver((_, observer) => {
+      observer.disconnect();
+      document.activeElement.blur();
+    }).observe(node, { attributeFilter: ['height'] });
+    node.closest('.terminal-host').style.maxHeight = '50%';
+  });
+  await expect.poll(cursorShape).toBe('outline');
+  await canvas.evaluate(node => { node.closest('.terminal-host').style.maxHeight = ''; });
+  await api('input', first, '\u0003');
   await select(second);
   await expect(canvas).toHaveCount(1);
   const settingsDialog = await showSection(await openSettings(page), 'Terminal');
