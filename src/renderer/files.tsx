@@ -1,13 +1,13 @@
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { childPath, parentPath, type FileEntry, type Listing } from '../file-operations';
-import { formatBytes, type FilesTab, type Download, type Connection } from '../shared';
+import { formatBytes, type FilesTab, type FileTransfer, type Connection } from '../shared';
 import { api, connectionOf, remotePaths, render, store, useStore } from './store';
 import { Button, Icon, IconButton } from './ui';
 import { openMenu, type MenuItem } from './menu';
 import { askFile, FileDialog } from './file-dialogs';
 import { browserFolder } from './browser-folder';
-import { list, remove, stat, type FileSystem } from '../file-system';
-import { queue, refresh, onRefresh, type Side } from './transfers';
+import { list, stat, type FileSystem } from '../file-system';
+import { pendingDownload, queue, refresh, onRefresh, type Side } from './transfers';
 import './files.css';
 
 const names = new Intl.Collator(undefined, { numeric: true });
@@ -118,12 +118,12 @@ function Pane({ fs, start, target, location, transfer, picker, choose }: {
   async function action(kind: string, entries: FileEntry[]) {
     const entry = entries[0];
     const full = entry && childPath(path, entry.name);
-    const paths = entries.map(file => childPath(path, file.name));
+    const names = entries.map(file => file.name);
     setError('');
     try {
       if (kind === 'Delete') {
         if (!await askFile({ title: 'Delete permanently?', detail: entries.length === 1 ? full : entries.length + ' items', actions: ['Delete'] })) return;
-        for (const value of paths) await remove(fs, value);
+        await fs.run({ action: 'delete', path, names });
       } else if (kind === 'Properties') {
         const mode = entry.mode == null || entry.kind === 'link' ? undefined : entry.mode.toString(8).padStart(3, '0');
         const answer = await askFile({ title: 'Properties', detail: <><strong>{entry.name}</strong><div className="mono">{full}</div>
@@ -143,7 +143,7 @@ function Pane({ fs, start, target, location, transfer, picker, choose }: {
           if (!answer.value.startsWith('/')) throw new Error('Enter an absolute path');
           const destination = answer.value.replace(/\/+$/, '') || '/';
           try {
-            for (const file of entries) await fs.run({ action: 'rename', path: childPath(path, file.name), to: childPath(destination, file.name), replace: false });
+            await fs.run({ action: 'move', path, names, to: destination });
           } finally {
             select([]); refresh(fs, destination); refresh(fs, path);
           }
@@ -302,11 +302,11 @@ export function chooseLocalFile() {
   return new Promise<string | undefined>(resolve => { choose = resolve; render(); });
 }
 
-type Save = { connection: Connection; item: Download };
+type Save = { connection: Connection; item: FileTransfer };
 export function FilePickers() {
   if (choose) return <FilePicker done={path => { choose?.(path); choose = undefined; render(); }} />;
   for (const connection of store.state.connections) {
-    const item = connection.downloads?.find(download => download.state === 'progressing' && !download.destination);
+    const item = pendingDownload(connection.id);
     if (item) return <FilePicker key={item.id} save={{ connection, item }} />;
   }
   return null;
@@ -317,10 +317,12 @@ function FilePicker({ done, save }: { done?(path?: string): void; save?: Save })
   const id = remote ? save!.connection.id : null;
   const fs = useEndpoint(id);
   const [folder, setFolder] = useState('');
-  const [name, setName] = useState(save?.item.name ?? '');
+  const [name, setName] = useState(save?.item.entry.name ?? '');
   const [error, setError] = useState('');
+  const [confirmation] = useState(() => new AbortController());
+  useEffect(() => () => confirmation.abort(), [confirmation]);
   const cancel = () => {
-    if (save) void api.download(save.connection.id, 'cancel', save.item.id);
+    if (save) void api.cancelTransfer(save.connection.id, save.item.id);
     else done?.();
   };
   const accept = async (path: string) => {
@@ -329,8 +331,8 @@ function FilePicker({ done, save }: { done?(path?: string): void; save?: Save })
     try {
       const existing = await stat(fs, path);
       if (existing && existing.kind !== 'file') throw new Error('Destination already exists');
-      if (existing && !await askFile({ title: 'Replace file?', detail: existing.name, actions: ['Replace'] })) return;
-      await api.download(save.connection.id, 'save', save.item.id, { path, remote, replace: !!existing });
+      if (existing && !await askFile({ title: 'Replace file?', detail: existing.name, actions: ['Replace'] }, confirmation.signal)) return;
+      await api.saveDownload(save.item.workspaceId!, save.item.id, { path, remote, replace: !!existing });
     } catch (error) { setError(message(error)); }
   };
   function submit() {

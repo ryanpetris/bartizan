@@ -328,10 +328,15 @@ await withDirectory('browsing', async (directory, cleanup) => {
   await mouse('#field', 'right');
   await choose('Paste');
   await expect.poll(() => inPage(contents => contents.executeJavaScript('document.querySelector("#field").value'))).toBe('editable');
+  const files = await api('newFiles', connection, directory, directory);
+  const panes = page.locator('.files-view');
+  await expect(panes.locator('.file-list[aria-busy="false"]')).toHaveCount(2);
   await mouse('p', 'right');
   await expect.poll(menuLabels).toEqual(['Back', 'Forward (disabled)', 'Reload', '-', 'Copy Page Address', ...external ? ['Open Page in External Browser'] : [], '-', 'Save as PDF…', 'Print…', '-', 'View Page Source', 'Inspect Element']);
   await choose('Save as PDF…');
   await saveFile(app, directory, 'page.pdf', true);
+  await expect(panes.locator('[aria-label="Remote files"]').getByText('page.pdf', { exact: true })).toHaveCount(1);
+  await expect(panes.locator('[aria-label="Local files"]').getByText('page.pdf', { exact: true })).toHaveCount(0);
   await waitFor(async () => (await readFile(pdf).catch(() => Buffer.alloc(0))).subarray(0, 5).toString() === '%PDF-', 'saved PDF');
   console.log('A page menu offers what applies to the image, field or page under the pointer, cuts and pastes in a field, and saves the page as a PDF.');
 
@@ -524,18 +529,16 @@ await withDirectory('browsing', async (directory, cleanup) => {
   console.log('The address of a hovered link shows over the corner of the page and goes when the pointer leaves the link.');
 
   const transfers = page.locator('.nav-item[data-kind="transfers"]');
-  const history = s => s.connections.find(c => c.id === connection).downloads;
-  assert.equal(history(await app.state()).filter(item => item.destination?.path === pdf && item.destination.remote).length, 1);
   await mouse('#file', 'left');
   await saveFile(app, directory, 'fixture.bin');
   startDownload();
-  await waitState(s => history(s)[0]?.received >= 1024, 'running download');
   await expect(transfers.locator('.nav-meta')).toHaveText('1');
   await transfers.click();
   const list = page.getByRole('region', { name: 'Transfers' });
   const running = list.getByRole('region', { name: 'In progress' });
   const completed = list.getByRole('region', { name: 'Completed' });
-  await expect(completed).toContainText('page.pdf');
+  await expect(completed.locator('.transfer-name')).toHaveText(['page.pdf']);
+  await expect(completed.locator('.transfer-path')).toContainText((await app.state()).connections.find(c => c.id === connection).label + ' ' + directory);
   await expect(running.locator('.transfer-name')).toHaveText('fixture.bin');
   await expect(running.locator('.transfer-size')).toHaveText('1.0 KB / 2.0 KB');
   await expect(running.locator('.transfer-body strong')).toHaveText('50%');
@@ -550,16 +553,17 @@ await withDirectory('browsing', async (directory, cleanup) => {
   }
   await api('settings', { ui: { theme: 'rail' } });
   release();
-  await waitState(s => history(s)[0]?.state === 'completed', 'completed download');
-  assert.equal((await readFile(saved)).length, 2048);
   await expect(running).toHaveCount(0);
+  assert.equal((await readFile(saved)).length, 2048);
+  await expect(panes.locator('[aria-label="Local files"]').getByText('fixture.bin', { exact: true })).toHaveCount(1);
+  await api('closeFiles', connection, files);
   await expect(completed.locator('.transfer-name')).toHaveText(['fixture.bin', 'page.pdf']);
   await list.getByRole('button', { name: 'Show fixture.bin in Folder', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Local files' }).getByRole('option').filter({ hasText: 'fixture.bin' })).toBeVisible();
   await api('closeFiles', connection, (await app.state()).files[0].id);
   await transfers.click();
   await list.getByRole('button', { name: 'Clear Finished' }).click();
-  await waitState(s => history(s).length === 0, 'cleared downloads');
+  await expect(list.getByText('No transfers yet')).toBeVisible();
   await row.click();
   await expect.poll(() => inPage(contents => contents.isFocused())).toBe(true);
   console.log('Transfers tracks browser downloads, opens the destination folder, and clears completed downloads.');

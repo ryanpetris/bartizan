@@ -1,25 +1,20 @@
-import { z } from 'zod';
-
 export type FileEntry = {
   name: string; kind: 'file' | 'directory' | 'link' | 'other'; size?: number; modified?: number;
   linkTarget?: 'file' | 'directory'; mode?: number; uid?: number; gid?: number;
 };
 export type Listing = { path: string; entries: FileEntry[] };
-const path = z.string().min(1).refine(value => !value.includes('\0'));
-const handle = z.uuid();
-export const fileRequest = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('list'), path }),
-  z.object({ action: z.literal('stat'), path }),
-  z.object({ action: z.literal('mkdir'), path, mode: z.int().min(0).max(0o777).optional() }),
-  z.object({ action: z.literal('delete'), path, directory: z.boolean() }),
-  z.object({ action: z.literal('rename'), path, to: path, replace: z.boolean() }),
-  z.object({ action: z.literal('chmod'), path, mode: z.int().min(0).max(0o7777) }),
-  z.object({ action: z.literal('open'), path, write: z.boolean(), replace: z.boolean().optional() }),
-  z.object({ action: z.literal('read'), handle }),
-  z.object({ action: z.literal('write'), handle, data: z.instanceof(Uint8Array) }),
-  z.object({ action: z.literal('close'), handle, commit: z.boolean().optional(), mode: z.int().min(0).max(0o777).optional() }),
-]);
-export type FileRequest = z.infer<typeof fileRequest>;
+export type FileRequest =
+  | { action: 'list'; path: string }
+  | { action: 'stat'; path: string }
+  | { action: 'mkdir'; path: string; mode?: number }
+  | { action: 'delete'; path: string; names: string[] }
+  | { action: 'move'; path: string; names: string[]; to: string }
+  | { action: 'rename'; path: string; to: string; replace: boolean }
+  | { action: 'chmod'; path: string; mode: number }
+  | { action: 'open'; path: string; write: boolean; replace?: boolean }
+  | { action: 'read'; handle: string }
+  | { action: 'write'; handle: string; data: Uint8Array<ArrayBuffer> }
+  | { action: 'close'; handle: string; commit?: boolean; mode?: number };
 export type FileResult = Listing | FileEntry | Uint8Array | string | null | void;
 
 export function childPath(directory: string, name: string) {

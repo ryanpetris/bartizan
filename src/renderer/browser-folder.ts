@@ -48,10 +48,17 @@ export function browserFolder(root: FileSystemDirectoryHandle): FileSystem {
         for await (const handle of folder.values()) entries.push(await stat(handle));
         return { path, entries };
       }
+      if (request.action === 'delete') {
+        const folder = await directory(path);
+        for (const name of request.names) {
+          try { await folder.removeEntry(name, { recursive: true }); }
+          catch (error) { if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error; }
+        }
+        return;
+      }
       const parent = await directory(parentPath(path));
       const name = path.split('/').pop()!;
       switch (request.action) {
-        case 'delete': return parent.removeEntry(name);
         case 'mkdir':
           if (await lookup(parent, name)) throw new Error('Destination already exists');
           await parent.getDirectoryHandle(name, { create: true });

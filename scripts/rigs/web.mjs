@@ -292,7 +292,8 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await expect(page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea')).toBeFocused();
   const connection = await page.evaluate(() => window.rigState.connections[0].id);
   await assert.rejects(api('file', null, { action: 'list', path: '.' }), /desktop app/);
-  const roundTrip = await page.evaluate(async path => {
+  const roundTrip = await page.evaluate(async directory => {
+    const path = directory + '/binary';
     const file = request => window.bartizan.file(window.rigState.connections[0].fileSession, request);
     const handle = await file({ action: 'open', path, write: true });
     const bytes = crypto.getRandomValues(new Uint8Array(65536));
@@ -306,9 +307,9 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
       if (!data.every(byte => byte === bytes[received++])) throw new Error('Binary content changed');
     }
     await file({ action: 'close', handle: reader });
-    await file({ action: 'delete', path, directory: false });
+    await file({ action: 'delete', path: directory, names: ['binary'] });
     return received;
-  }, join(directory, 'binary'));
+  }, directory);
   assert.equal(roundTrip, 65536);
   console.log('Web clients can exchange binary files over SFTP and cannot browse the server disk.');
   await page.setViewportSize({ width: 390, height: 600 });

@@ -78,7 +78,7 @@ return {
   answer: (id, value) => call('answer', id, value),
   browser: (id, action, tab, url) => call('browser', id, action, tab, url),
   find: (id, tab, request) => call('find', id, tab, request),
-  download: (id, action, download, destination) => call('download', id, action, download, destination),
+  saveDownload: (workspace, id, destination) => call('save-download', workspace, id, destination),
   showBrowser: (id, bounds, tools) => notify('show-browser', id, bounds, tools),
   overlay: (name, bounds) => notify('overlay', name, bounds),
   onEvent: transport.onEvent,

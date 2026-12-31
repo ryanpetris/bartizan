@@ -123,7 +123,7 @@ export type RemoteSession = {
 export type SessionFailure = { source?: string; message: string };
 export type RemoteSessions = { sessions: RemoteSession[]; loading: boolean; refreshing: boolean; errors: SessionFailure[] };
 /** `installed` lists the optional applications found on the host since it connected; it is absent until they have been looked for. */
-export type Connection = { id: string; fileSession?: string; downloads?: Download[]; profileId?: string; label: string; host: string; username?: string; port?: number; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; failure?: string; failureCode?: 'host-key-mismatch'; lost?: boolean; terminal: NonNullable<Spec['terminal']>; processes: RemoteProcess[]; remoteSessions?: RemoteSessions; installed?: ApplicationId[] };
+export type Connection = { id: string; fileSession?: string; profileId?: string; label: string; host: string; username?: string; port?: number; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; failure?: string; failureCode?: 'host-key-mismatch'; lost?: boolean; terminal: NonNullable<Spec['terminal']>; processes: RemoteProcess[]; remoteSessions?: RemoteSessions; installed?: ApplicationId[] };
 export type FilesTab = { id: string; connectionId: string; saved?: { id: string; name?: string }; directory?: string; localDirectory?: string };
 export type SavedTabRef = { id: string; name: string };
 export type TerminalSession = { manual?: boolean; saved?: SavedTabRef; remoteSession?: RemoteSession; id: string; connectionId: string; status: 'connecting' | 'connected' | 'closed'; attempt?: string; exitCode?: number; failure?: string };
@@ -148,22 +148,19 @@ export type CertificateChallenge = { id: string; url: string; origin: string; er
 export type BrowserTab = { saved?: SavedTabRef; id: string; title: string; url: string; loading: boolean; canBack: boolean; canForward: boolean; error?: string; certificate?: CertificateChallenge; blockedCertificate?: CertificateChallenge; audible: boolean; muted: boolean; zoom: number; devtools: boolean };
 export type SaveDestination = { remote: boolean; path: string; replace: boolean };
 export type FileTransfer = {
-  id: string; upload: boolean; viaLink?: boolean; path: string; to: string;
+  id: string; upload: boolean; path: string; to: string;
   entry: import('./file-operations').FileEntry;
-  status: 'Queued' | 'Transferring' | 'Completed' | 'Cancelled' | 'Skipped' | 'Failed';
-  bytes: number; started: number; finished?: number; error?: string; expired?: boolean;
+  workspaceId?: string;
+  status: 'Queued' | 'Choosing' | 'Downloading' | 'Uploading' | 'Saving' | 'Completed' | 'Cancelled' | 'Skipped' | 'Failed';
+  bytes: number; rate: number; canRetry: boolean; finished?: number; error?: string; expired?: boolean;
   conflict?: { name: string; replace: boolean };
 };
+export type TransferSummary = { bytes: number; total: number | null; up: number; down: number };
 export type TransferEvent =
-  | { type: 'transfer-update'; connectionId: string; items: FileTransfer[]; completedBytes: number }
-  | { type: 'transfer-progress'; connectionId: string; id: string; bytes: number }
+  | { type: 'transfer-update'; connectionId: string; items: FileTransfer[]; summary: TransferSummary;
+      refresh?: { connectionId: string | null; directory?: string; subtree?: string } }
+  | { type: 'transfer-progress'; connectionId: string; id: string; bytes: number; rate: number; summary: TransferSummary }
   | { type: 'transfer-clear'; connectionId: string };
-export type Download = {
-  id: string; workspaceId: string; source: string; name: string;
-  state: 'progressing' | 'completed' | 'cancelled' | 'failed';
-  received: number; total: number; started: number; finished?: number; error?: string;
-  destination?: SaveDestination; publishing?: boolean;
-};
 export type ApplicationPhase = 'checking' | 'downloading' | 'extracting' | 'starting' | 'loading';
 export type ApplicationMessage =
   | { type: 'applications.progress'; launchId: string; phase: ApplicationPhase; component?: string; release?: string; usingCachedRelease?: boolean; transfer?: { receivedBytes: number; totalBytes?: number } }
@@ -428,7 +425,7 @@ export interface API {
   browser(workspaceId: string, action: BrowserAction, tabId?: string, url?: string): Promise<void>;
   /** Finds text in a tab, or the next or previous match of the same text; `null` ends the search. */
   find(workspaceId: string, tabId: string, request: { text: string; forward: boolean; next: boolean } | null): Promise<void>;
-  download(connectionId: string, action: 'cancel' | 'save' | 'clear', downloadId?: string, destination?: SaveDestination): Promise<void>;
+  saveDownload(workspaceId: string, id: string, destination: SaveDestination): Promise<void>;
   /** Places the selected tab's page, and its developer tools when they are open. */
   showBrowser(workspaceId: string | null, bounds?: Bounds, tools?: Bounds): void;
   /** Places a view for floating interface above the pages, or hides it. */

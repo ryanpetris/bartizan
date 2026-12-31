@@ -37,7 +37,7 @@ const rigs = {
   flow: ['sshd'],
   profiles: ['sshd'],
   tls: ['sshd', 'openssl'],
-  downloads: [],
+  downloads: ['sshd'],
   titlebar: ['sshd', 'openbox', 'xdotool', 'xprop'],
   quit: ['sshd'],
   dismiss: ['sshd'],

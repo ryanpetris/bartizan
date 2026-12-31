@@ -1,10 +1,11 @@
 import { app, session, type WebContents, type WebContentsView, type DownloadItem, type Event } from 'electron';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
-import { browserSessionName, pagePermitted, type Workspace, type BrowserChallenge, type Download, type SaveDestination, type PageShortcut } from '../shared';
+import { browserSessionName, pagePermitted, type Workspace, type BrowserChallenge, type SaveDestination, type PageShortcut } from '../shared';
 import { Certificates } from './certificates';
 import { BrowserTabController, type TabOptions } from './browser-tab';
 import { webAddress } from './link-menu';
@@ -20,17 +21,14 @@ type PendingLogin = { info: BrowserChallenge; callbacks: ((username?: string, pa
 const credentialField = z.string().max(4096).regex(/^[^\0\r\n]*$/, 'Credentials must be a single line');
 const browserCredentials = z.strictObject({ username: credentialField, password: credentialField });
 
-type Transfer = {
-  info: Download; path: string; item?: DownloadItem; tab?: string;
-  cancelled?: boolean;
-};
+type Download = { item?: DownloadItem; choosing: boolean; done: Promise<void> };
 
 export class BrowserSession {
   readonly tabs = new Map<string, BrowserTabController>();
   readonly contents = new Map<number, BrowserTabController>();
   readonly session;
   readonly certificates;
-  private readonly transfers = new Map<string, Transfer>();
+  private readonly downloads = new Map<string, Download>();
   application?: ApplicationSession;
   /** The tab to give the keyboard once it is selected. */
   focusing?: string;
@@ -42,10 +40,8 @@ export class BrowserSession {
   private readonly held = new Set<WebContents>();
   /** Addresses of closed tabs, the most recent last. */
   private closedTabs: string[] = [];
-  private progress = () => {};
   private stopDownloads = () => {};
-  private cancelDownloads = () => {};
-  hasDownloadDialog = () => [...this.transfers.values()].some(({ info }) => !info.destination);
+  hasDownloadDialog = () => [...this.downloads.values()].some(download => download.choosing);
   get window() { return this.owner.window; }
   get display() { return this.owner.host.display; }
   get send() { return this.owner.send; }
@@ -97,43 +93,23 @@ export class BrowserSession {
       callback(allowed);
     });
     ses.setPermissionCheckHandler((contents, permission) => allowCapture(contents, permission));
-    // Progress reaches the application at most four times a second.
-    let progressTimer: ReturnType<typeof setTimeout> | undefined;
-    this.progress = () => { progressTimer ??= setTimeout(() => { progressTimer = undefined; this.changed(); }, 250); };
-    // A download the session starts itself has no page.
     const onDownload = (event: Event, item: DownloadItem, contents: Electron.WebContents | null) => {
       const tab = contents ? this.contents.get(contents.id)?.info.id : undefined;
-      if (this.closed || (tab && this.muted.has(tab)) || this.hasDownloadDialog()) {
+      if (this.closed || !this.port || (tab && this.muted.has(tab)) || this.hasDownloadDialog()) {
         event.preventDefault(); return;
       }
       let path: string;
       try { path = stage(); } catch { event.preventDefault(); return; }
       item.setSavePath(path);
       item.pause();
-      const transfer = this.addDownload(path, basename(item.getFilename()), item.getTotalBytes(), item, tab);
-      const { info } = transfer;
-      let interrupted = false;
-      const update = () => { info.received = item.getReceivedBytes(); info.total = item.getTotalBytes(); };
-      item.once('done', (_event, state) => {
-        update();
-        transfer.item = undefined;
-        if (state === 'completed' && !transfer.cancelled) {
-          if (info.destination) void this.publish(transfer);
-        } else this.finish(transfer, interrupted || state === 'interrupted' ? 'failed' : 'cancelled');
-      });
-      item.on('updated', (_event, state) => {
-        if (state === 'interrupted') { interrupted = true; item.cancel(); return; }
-        update(); this.progress();
-      });
+      this.addDownload(path, basename(item.getFilename()), item.getTotalBytes(), item, tab);
     };
     ses.off('will-download', rejectDownload);
     ses.on('will-download', onDownload);
-    const cancelDownloads = () => {
-      for (const { info } of this.transfers.values()) this.download('cancel', info.id);
+    this.stopDownloads = () => {
+      ses.off('will-download', onDownload);
+      ses.on('will-download', rejectDownload);
     };
-    const stopDownloads = () => { ses.off('will-download', rejectDownload); ses.on('will-download', rejectDownload); ses.off('will-download', onDownload); cancelDownloads(); };
-    this.stopDownloads = () => { clearTimeout(progressTimer); stopDownloads(); };
-    this.cancelDownloads = cancelDownloads;
   }
   sync() {
     const port = this.owner.info.status === 'connected' ? this.owner.port : undefined;
@@ -141,7 +117,7 @@ export class BrowserSession {
     this.port = port;
     if (port === undefined) {
       this.session.enableNetworkEmulation({ offline: true });
-      this.certificates.close(); this.cancelDownloads();
+      this.certificates.close();
       this.finishLogins([...this.logins.keys()]);
       this.network = this.network.then(async () => { await this.session.closeAllConnections(); await this.session.clearAuthCache(); });
     } else {
@@ -156,46 +132,42 @@ export class BrowserSession {
   }
 
   private addDownload(path: string, name: string, total: number, item?: DownloadItem, tab?: string) {
-    const info: Download = {
-      id: randomUUID(), workspaceId: this.info.id, source: browserSessionName(this.info),
-      name, total, received: 0, state: 'progressing', started: Date.now(),
+    const id = randomUUID();
+    let interrupted = false;
+    const done = this.owner.request('transfer-download', id, {
+      workspaceId: this.info.id, source: browserSessionName(this.info), name, total: total || undefined,
+      staged: item ? undefined : path,
+    }).then(() => {
+      if (tab && download.choosing && !interrupted) this.muted.add(tab);
+    }, console.error).finally(async () => {
+      this.downloads.delete(id);
+      if (download.item) {
+        const stopped = once(download.item, 'done');
+        download.item.cancel();
+        await stopped;
+      }
+      discard(path);
+    });
+    const download: Download = { item, choosing: true, done };
+    this.downloads.set(id, download);
+    if (!item) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const report = (state: 'progressing' | 'cancelled' | 'interrupted' | { completed: string }) => {
+      void this.owner.request('transfer-report', id, {
+        state, bytes: item.getReceivedBytes(), total: item.getTotalBytes() || undefined,
+      }).catch(console.error);
     };
-    const transfer: Transfer = { info, item, path, tab };
-    this.transfers.set(info.id, transfer);
-    (this.owner.downloads ??= []).unshift(info);
-    this.changed();
-    return transfer;
-  }
-  private finish({ info, path }: Transfer, state: Download['state']) {
-    this.transfers.delete(info.id);
-    discard(path);
-    info.finished = Date.now();
-    info.state = state;
-    this.changed();
-  }
-  published(id: string, bytes: number) {
-    const transfer = this.transfers.get(id);
-    if (!transfer) return false;
-    transfer.info.received = bytes;
-    this.progress();
-    return true;
-  }
-  private async publish(transfer: Transfer) {
-    const { info, path } = transfer;
-    info.publishing = true;
-    info.started = Date.now();
-    info.total = info.received || info.total;
-    info.received = 0;
-    this.changed();
-    try {
-      await this.owner.request('transfer-publish', info.id, path, info.destination);
-      this.finish(transfer, 'completed');
-    } catch (error) {
-      const message = (error as Error).message;
-      const cancelled = transfer.cancelled || message === 'Cancelled';
-      if (!cancelled) info.error = message;
-      this.finish(transfer, cancelled ? 'cancelled' : 'failed');
-    }
+    item.once('done', (_event, state) => {
+      clearTimeout(timer);
+      download.item = undefined;
+      if (!this.downloads.has(id)) return;
+      interrupted ||= state === 'interrupted';
+      report(interrupted ? 'interrupted' : state === 'completed' ? { completed: path } : state);
+    });
+    item.on('updated', (_event, state) => {
+      if (state === 'interrupted') { interrupted = true; item.cancel(); return; }
+      timer ??= setTimeout(() => { timer = undefined; report('progressing'); }, 250);
+    });
   }
   async save(name: string, data: Buffer) {
     const path = stage();
@@ -204,24 +176,12 @@ export class BrowserSession {
     if (this.closed) { discard(path); return; }
     this.addDownload(path, name, data.length);
   }
-  download(action: 'cancel' | 'save', downloadId: string, destination?: SaveDestination) {
-    const transfer = this.transfers.get(downloadId);
-    if (!transfer) return;
-    const { info, item, tab } = transfer;
-    if (action === 'cancel') {
-      if (tab && !info.destination) this.muted.add(tab);
-      transfer.cancelled = true;
-      if (item) item.cancel();
-      else if (info.publishing) void this.owner.request('transfer-cancel', info.id).catch(console.error);
-      else this.finish(transfer, 'cancelled');
-    } else if (!info.destination && destination) {
-      info.started = Date.now();
-      info.name = basename(destination.path);
-      info.destination = destination;
-      if (item) item.resume();
-      else void this.publish(transfer);
-      this.changed();
-    }
+  async saveDownload(id: string, destination: SaveDestination) {
+    const download = this.downloads.get(id);
+    if (!download?.choosing) return;
+    await this.owner.request('transfer-save', id, destination);
+    download.choosing = false;
+    download.item?.resume();
   }
   disposeView(view: WebContentsView) {
     const contents = view.webContents;
@@ -315,6 +275,10 @@ export class BrowserSession {
       this.port = undefined;
       await this.network;
       this.stopDownloads();
+      await Promise.all([...this.downloads].map(async ([id, download]) => {
+        await this.owner.request('transfer-cancel', id).catch(console.error);
+        await download.done;
+      }));
       await Promise.all([...this.tabs.values()].map(tab => tab.close()));
       await this.session.closeAllConnections();
       await this.session.clearAuthCache();

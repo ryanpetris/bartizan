@@ -16,6 +16,7 @@ import { connectSearch, testProfileLaunch } from './lib/profile-launch.mjs';
 import { testProfileTags } from './lib/tags.mjs';
 import { testSessionUI } from './lib/session-ui.mjs';
 import { testBrowserInteractions } from './lib/browser-interaction.mjs';
+import { submitSaveFile } from './lib/save-file.mjs';
 
 async function checkSandbox(application) {
   const processes = await application.evaluate(({ app, webContents }) => ({ disabled: app.commandLine.hasSwitch('no-sandbox'), main: process.pid, renderers: webContents.getAllWebContents().map(contents => contents.getOSProcessId()) }));
@@ -300,5 +301,14 @@ await withDirectory('integration', async (directory, cleanup) => {
   assert.equal(await app.application.evaluate(({ webContents }) => webContents.getAllWebContents().find(w => w.getURL().includes('tab=restart')).executeJavaScript('localStorage.getItem("account")')), null);
   assert.deepEqual(app.errors, []);
   console.log('A restarted application starts without connections, and its browser sessions start empty.');
+  await app.api('disconnect', again);
+  await writeFile(join(directory, 'existing.pdf'), 'original');
+  await app.api('browser', id, 'pdf', tab);
+  const picker = await submitSaveFile(app, directory, 'existing.pdf');
+  const replace = (await app.modal()).getByRole('dialog', { name: 'Replace file?' });
+  await expect(replace).toBeVisible();
   await testAuthenticationTransportLoss(app);
+  await expect(picker).toBeHidden();
+  await expect(replace).toBeHidden();
+  assert.equal(await readFile(join(directory, 'existing.pdf'), 'utf8'), 'original');
 });

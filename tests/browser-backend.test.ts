@@ -8,6 +8,8 @@ import { BrowserWindowController } from '../src/main/browser-window';
 import type { Event, State } from '../src/shared';
 import { dispatch } from '../src/transport';
 
+const summary = { bytes: 0, total: 0, up: 0, down: 0 };
+
 test('the desktop bridge keeps browser operations private and merges local state on reload', async t => {
   const id = 'connection';
   const state = {
@@ -25,7 +27,7 @@ test('the desktop bridge keeps browser operations private and merges local state
         calls.push([method, args]);
         if (method === 'attach') {
           emit({ type: 'state', state });
-          emit({ type: 'transfer-update', connectionId: id, items: [], completedBytes: 1 });
+          emit({ type: 'transfer-update', connectionId: id, items: [], summary });
         }
         if (method === 'profile-save') throw Object.assign(new Error('Enter a host'), { fields: { host: 'Enter a host' } });
       },
@@ -47,7 +49,7 @@ test('the desktop bridge keeps browser operations private and merges local state
   });
   t.after(() => backend.close());
   for (const method of ['attach', 'detach', 'snapshot', 'browser-tabs', 'enable-integration', 'application-start',
-    'application-stop', 'application-respond', 'application-retry', 'application-navigation', 'read-vnc', 'write-vnc', 'transfer-publish']) {
+    'application-stop', 'application-respond', 'application-retry', 'application-navigation', 'read-vnc', 'write-vnc', 'transfer-download', 'transfer-report', 'transfer-save']) {
     await assert.rejects(backend.request(method, []), /Unsupported operation/);
   }
   await backend.request('answer', ['browser', null]);
@@ -56,21 +58,18 @@ test('the desktop bridge keeps browser operations private and merges local state
   assert.deepEqual(calls, [['answer', ['ssh', null]]]);
   const response = await dispatch({ id: 1, method: 'profile-save', args: [] }, backend.request);
   assert.deepEqual(response.fields, { host: 'Enter a host' });
-  browser.downloads = [];
   await backend.attach();
   assert.deepEqual(events.map(event => event.type), ['state', 'transfer-update']);
   const loaded = events.find(event => event.type === 'state')!.state;
   assert.deepEqual(loaded.challenges.map(entry => entry.id), ['ssh', 'browser']);
-  assert.deepEqual(loaded.connections, [{ id, status: 'connected', downloads: [] }]);
+  assert.deepEqual(loaded.connections, [{ id, status: 'connected' }]);
   assert.equal(browser.port, 1234);
   const open = t.mock.method(browser, 'open', async () => 'workspace');
-  emit({ type: 'publish-progress', id: 'download', bytes: 10 });
   emit({ type: 'open-saved', connectionId: id, action: 'open', saved: { id: 'wiki', name: 'wiki' }, url: 'https://example.invalid/' });
-  emit({ type: 'transfer-progress', connectionId: id, id: 'file', bytes: 50 });
+  emit({ type: 'transfer-progress', connectionId: id, id: 'file', bytes: 50, rate: 0, summary });
   await Promise.resolve();
   assert.deepEqual(open.mock.calls[0].arguments.at(-1), { id: 'wiki', name: 'wiki' });
   assert.deepEqual(events.map(event => event.type), ['state', 'transfer-update', 'transfer-progress']);
   emit({ type: 'state', state: { ...state, connections: [{ ...loaded.connections[0], status: 'closed' }] } });
   assert.equal(browser.port, undefined);
-  assert.deepEqual(backend.state().connections[0].downloads, []);
 });

@@ -1,4 +1,4 @@
-use super::{Choice, Destination, child};
+use super::{Choice, Destination, Queue, Status, child};
 use crate::{
     Core,
     files::{Reader, Writer, list, mkdir, stat},
@@ -19,7 +19,6 @@ pub(super) struct CopyJob<'a> {
     id: &'a str,
     source: Option<Arc<SftpSession>>,
     destination: Option<Arc<SftpSession>>,
-    publishing: bool,
     progress: Instant,
     pub cancel: CancellationToken,
     pub choice: Option<Choice>,
@@ -46,7 +45,6 @@ impl<'a> CopyJob<'a> {
             cancel,
             source: None,
             destination: None,
-            publishing: false,
             progress: Instant::now(),
             bytes: 0,
             committed: 0,
@@ -77,7 +75,6 @@ impl<'a> CopyJob<'a> {
 
     pub async fn publish(&mut self, path: &str, target: Destination) -> Result<()> {
         self.check()?;
-        self.publishing = true;
         if target.remote {
             self.destination = Some(
                 self.core
@@ -98,9 +95,7 @@ impl<'a> CopyJob<'a> {
             existing.is_null() || (target.replace && existing["kind"] == "file"),
             "Destination already exists"
         );
-        self.file(path, &target.path, &entry, &existing).await?;
-        self.report();
-        Ok(())
+        self.file(path, &target.path, &entry, &existing).await
     }
 
     async fn copy(&mut self, path: &str, to: &str) -> Result<bool> {
@@ -273,15 +268,52 @@ impl<'a> CopyJob<'a> {
         }
     }
 
-    fn report(&self) {
-        if self.publishing {
-            self.core
-                .emit(json!({"type":"publish-progress","id":self.id,"bytes":self.bytes}));
-        } else {
-            let mut queues = self.core.transfers().queues.lock();
-            queues.get_mut(self.connection).unwrap().history[self.id].bytes = self.bytes;
-            self.core.emit(json!({"type":"transfer-progress","connectionId":self.connection,"id":self.id,"bytes":self.bytes}));
+    pub fn finish(self, queue: &mut Queue, result: Result<bool>) {
+        let item = &mut queue.history[self.id];
+        item.conflict = None;
+        item.bytes = self.bytes;
+        let status = match result {
+            Ok(true) => {
+                if self.skipped > 0 {
+                    item.error = Some(format!("{} skipped", self.skipped));
+                }
+                Status::Completed
+            }
+            Ok(false) => Status::Skipped,
+            Err(_) if self.cancel.is_cancelled() => Status::Cancelled,
+            Err(error) => {
+                item.error = Some(error.to_string());
+                Status::Failed
+            }
+        };
+        if item.download.is_none() {
+            queue.completed_bytes += self.committed;
         }
+        item.finish(status);
+        let item = &queue.history[self.id];
+        let mut event = queue.event(self.connection, std::iter::once(item));
+        // Interrupted copies can leave published children or remove a visible temporary file.
+        if status != Status::Skipped {
+            let mut refresh = json!({"connectionId":item.upload.then_some(self.connection)});
+            if !item.via_link {
+                refresh["directory"] = json!(std::path::Path::new(&item.to).parent());
+            }
+            if item.entry["kind"] == "directory" {
+                refresh["subtree"] = json!(item.to);
+            }
+            event["refresh"] = refresh;
+        }
+        self.core.emit(event);
+    }
+
+    fn report(&self) {
+        let mut queues = self.core.transfers().queues.lock();
+        queues.get_mut(self.connection).unwrap().progress(
+            self.core,
+            self.connection,
+            self.id,
+            self.bytes,
+        );
     }
 }
 

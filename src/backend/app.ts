@@ -64,10 +64,6 @@ export async function createBackend(options: BackendOptions) {
     const desktop = extension?.state();
     return {
       ...current,
-      connections: current.connections.map(info => {
-        const downloads = connections.get(info.id)?.downloads;
-        return downloads ? { ...info, downloads } : info;
-      }),
       workspaces: desktop?.workspaces ?? [],
       challenges: [...current.challenges, ...(desktop?.challenges ?? [])],
     };
@@ -114,9 +110,6 @@ export async function createBackend(options: BackendOptions) {
           .catch(error => reportError('session', String(error), connectionId));
         return;
       }
-      case 'publish-progress':
-        for (const browser of connections.values()) if (browser.progress(event.id, event.bytes)) break;
-        return;
       case 'transport':
         if (event.error && current) {
           for (const browser of connections.values()) {

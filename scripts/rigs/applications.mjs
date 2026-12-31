@@ -379,7 +379,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await application.evaluate(({ webContents }) => webContents.getAllWebContents().find(w => w.getTitle() === 'T3 fixture')
     .executeJavaScript(`const link = document.createElement('a'); link.href = 'data:text/plain,instant'; link.download = 'instant.txt'; link.click()`, true));
   await saveFile(app, directory, 'instant.txt');
-  await waitState(s => s.connections[0].downloads?.[0].state === 'completed', 'T3 Code download');
+  await expect.poll(() => readFile(join(directory, 'instant.txt'), 'utf8').catch(() => '')).toBe('instant');
   await expect(page.locator('.nav-item[aria-current="page"]')).toHaveAttribute('data-workspace', t3.id);
   // Choosing T3 Code again opens another session, which is shown and signs in to the same server with a link of its own.
   await openT3();
@@ -406,7 +406,6 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await expect(download.locator('.transfer-path')).toContainText('T3 Code');
   await page.getByRole('searchbox', { name: 'Search transfers' }).fill('t3 code');
   await expect(download).toBeVisible();
-  assert.equal(await readFile(join(directory, 'instant.txt'), 'utf8'), 'instant');
   assert.ok(alive((await starts())[0].pid));
   await expect.poll(t3Pages).toEqual([`${port} paired`]);
   await openT3();

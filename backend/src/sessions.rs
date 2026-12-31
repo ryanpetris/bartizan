@@ -688,7 +688,7 @@ impl Core {
             .set_current(self, &format!("ssh:{cid}"), diagnostic);
         self.changed();
         if let Some(session) = session.and_then(|s| s.as_str().map(str::to_owned)) {
-            self.transfers().disconnect(cid).await;
+            self.transfers().disconnect(self, cid).await;
             self.files().disconnect(&session).await;
         }
         let ssh = self.entries().get_mut(cid).unwrap().ssh.take();
@@ -720,6 +720,8 @@ impl Core {
             );
             entries.shift_remove(cid);
         }
+        // Local exports can start after SSH disconnects.
+        self.transfers().disconnect(self, cid).await;
         self.transfers().remove(cid);
         self.terminals().remove(cid);
         self.vnc().remove(self, cid);

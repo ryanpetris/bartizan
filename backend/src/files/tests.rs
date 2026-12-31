@@ -223,7 +223,7 @@ async fn browser_actions_preserve_links_and_unlink_only_the_link() -> Result<()>
     );
     local(
         &files,
-        json!({"action":"delete","path":link,"directory":false}),
+        json!({"action":"delete","path":root.path(),"names":["alias"]}),
     )
     .await?;
     assert!(
@@ -242,16 +242,68 @@ async fn browser_actions_preserve_links_and_unlink_only_the_link() -> Result<()>
         local(&files, json!({"action":"stat","path":to})).await?["mode"],
         0o1750
     );
+    fs::create_dir(to.join("nested"))?;
+    fs::write(to.join("nested/file"), "data")?;
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        fs::write(to.join(std::ffi::OsStr::from_bytes(b"raw-\xff")), "data")?;
+    }
+    symlink(root.path(), to.join("nested/parent"))?;
     local(
         &files,
-        json!({"action":"delete","path":to,"directory":true}),
+        json!({"action":"delete","path":root.path(),"names":["missing","renamed","broken"]}),
     )
     .await?;
+    assert!(root.path().read_dir()?.next().is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalid_selections_leave_earlier_files_in_place() -> Result<()> {
+    let files = Files::default();
+    let root = tempdir()?;
+    let path = root.path();
+    let to = path.join("target");
+    fs::create_dir(&to)?;
+    fs::write(path.join("first"), "original")?;
+    for request in [
+        json!({"action":"delete","path":path,"names":["first",".."]}),
+        json!({"action":"move","path":path,"names":["first","a/b"],"to":to}),
+    ] {
+        let error = local(&files, request).await.unwrap_err();
+        assert_eq!(error.to_string(), "Invalid file name");
+        assert_eq!(fs::read_to_string(path.join("first"))?, "original");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn moves_stop_at_the_first_conflict_without_replacing_files() -> Result<()> {
+    let files = Files::default();
+    let root = tempdir()?;
+    let path = root.path();
+    let to = path.join("target");
+    fs::create_dir(&to)?;
+    fs::write(to.join("existing"), "original")?;
+    let names = ["first", "existing", "last"];
+    for name in names {
+        fs::write(path.join(name), "new")?;
+    }
+    let request = json!({"action":"move","path":path,"names":names,"to":to});
+    assert!(local(&files, request).await.is_err());
+    assert!(!path.join("first").exists());
+    assert_eq!(fs::read_to_string(to.join("first"))?, "new");
+    assert_eq!(fs::read_to_string(to.join("existing"))?, "original");
+    assert!(path.join("existing").exists() && path.join("last").exists());
     Ok(())
 }
 
 #[test]
 fn reject_invalid_paths_and_modes_before_opening_a_session() {
+    for name in ["", ".", "..", "target/existing", "/file", "bad\0name"] {
+        assert!(child("folder", name).is_err());
+    }
     for request in [
         json!({"action":"list","path":""}),
         json!({"action":"rename","path":"a","to":"b\u{0}","replace":true}),

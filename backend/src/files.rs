@@ -13,7 +13,7 @@ use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 
 pub use operations::{Reader, Writer, fs_error, list, mkdir, stat};
-use operations::{chmod, delete, rename};
+use operations::{chmod, remove, rename};
 
 type Session = Arc<SftpSession>;
 type Slot = Arc<AsyncMutex<Option<OpenFile>>>;
@@ -65,9 +65,14 @@ enum Request {
         to: String,
         replace: bool,
     },
+    Move {
+        path: String,
+        names: Vec<String>,
+        to: String,
+    },
     Delete {
         path: String,
-        directory: bool,
+        names: Vec<String>,
     },
     Chmod {
         path: String,
@@ -91,6 +96,18 @@ enum Request {
         commit: bool,
         mode: Option<u32>,
     },
+}
+
+pub fn child(directory: &str, name: &str) -> Result<String> {
+    ensure!(
+        !matches!(name, "" | "." | "..") && !name.contains(['/', '\0']),
+        "Invalid file name"
+    );
+    Ok(format!("{}/{name}", directory.trim_end_matches('/')))
+}
+
+fn children(directory: &str, names: &[String]) -> Result<Vec<String>> {
+    names.iter().map(|name| child(directory, name)).collect()
 }
 
 impl Request {
@@ -287,8 +304,20 @@ impl Files {
                 return Ok((stat(remote.await?.as_deref(), &path).await?, None));
             }
             Request::Mkdir { path, mode } => mkdir(remote.await?.as_deref(), &path, mode).await?,
-            Request::Delete { path, directory } => {
-                delete(remote.await?.as_deref(), &path, directory).await?
+            Request::Delete { path, names } => {
+                let paths = children(&path, &names)?;
+                let session = remote.await?;
+                for path in paths {
+                    remove(session.as_deref(), path).await?;
+                }
+            }
+            Request::Move { path, names, to } => {
+                let sources = children(&path, &names)?;
+                let targets = children(&to, &names)?;
+                let session = remote.await?;
+                for (from, to) in sources.iter().zip(targets) {
+                    rename(session.as_deref(), from, &to, false).await?;
+                }
             }
             Request::Chmod { path, mode } => {
                 chmod(remote.await?.as_deref(), &path, mode, false).await?

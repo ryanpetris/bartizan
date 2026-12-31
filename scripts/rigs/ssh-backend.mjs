@@ -3,7 +3,7 @@ import { createConnection, createServer } from 'node:net';
 import { once } from 'node:events';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFile, mkdir, readFile, unlink } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, symlink, unlink } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { require } from 'tsx/cjs/api';
@@ -134,8 +134,16 @@ await withDirectory('backend', async (root, cleanup) => {
   }
   await file('close', { handle });
   assert.deepEqual(Buffer.concat(chunks), data);
-  await file('delete', { path, directory: false });
+  const target = join(root, 'target');
+  await mkdir(target);
+  await mkdir(join(root, 'tree', 'nested'), { recursive: true });
+  await symlink(root, join(root, 'tree', 'nested', 'link'));
+  await file('move', { path: root, names: ['sample', 'tree'], to: target });
   assert.equal(await file('stat', { path }), null);
+  assert.deepEqual(await readFile(join(target, 'sample')), data);
+  assert.equal((await file('stat', { path: join(target, 'tree/nested/link') })).kind, 'link');
+  await file('delete', { path: target, names: ['tree', 'sample'] });
+  assert.deepEqual((await file('list', { path: target })).entries, []);
   await request('detach');
 });
 

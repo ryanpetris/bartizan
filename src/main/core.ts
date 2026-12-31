@@ -6,8 +6,7 @@ import type { ApplicationUpdate } from './application-session';
 import { coreBinary } from './serve';
 
 export type CoreEvent = Event
-  | SavedPage | ApplicationUpdate
-  | { type: 'publish-progress'; id: string; bytes: number };
+  | SavedPage | ApplicationUpdate;
 
 type Header = (Response | { event: CoreEvent }) & { binary?: number };
 

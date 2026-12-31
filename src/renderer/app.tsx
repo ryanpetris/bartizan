@@ -122,7 +122,7 @@ function applyState(state: State) {
   store.state = state;
   for (const previous of earlier.connections) {
     const current = connectionOf(previous.id);
-    if (!current || previous.fileSession && previous.fileSession !== current.fileSession) endTransfers(previous.id, !current);
+    if (!current || !state.capabilities.localFiles && previous.fileSession && previous.fileSession !== current.fileSession) endTransfers(previous.id, !current);
   }
   updateNavigation();
   renumber();
@@ -336,6 +336,10 @@ function App() {
           if (event.error) {
             dismissPopups();
             terminals.detached();
+            if (store.state.capabilities.localFiles) {
+              for (const connection of store.state.connections) endTransfers(connection.id, false);
+              render();
+            }
           } else terminals.reattached();
           if (!loaded) { startupError = event.error; render(); }
           else errors.transportError(event.error);

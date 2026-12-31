@@ -10,8 +10,11 @@ import { require } from 'tsx/cjs/api';
 const { app, BrowserWindow } = electron;
 
 if (typeof electron === 'string') {
-  const { withDirectory } = await import('./lib/harness.mjs');
-  await withDirectory('downloads', async directory => {
+  const { withDirectory, startSshd, sshProfile, writeConfig } = await import('./lib/harness.mjs');
+  await withDirectory('downloads', async (directory, cleanup) => {
+    const sshd = await startSshd(directory);
+    cleanup(sshd.stop);
+    await writeConfig(directory, { fixture: sshProfile(sshd) }, { remote_sessions: false });
     const home = name => { mkdirSync(join(directory, name)); return join(directory, name); };
     const child = spawn(electron, [fileURLToPath(import.meta.url)], {
       env: { ...process.env, BARTIZAN_DOWNLOADS_RIG: directory, XDG_CONFIG_HOME: home('config'), XDG_CACHE_HOME: home('cache'), XDG_DATA_HOME: home('data'), LC_ALL: 'C' },
@@ -40,12 +43,15 @@ async function run() {
   const until = async (predicate, message) => {
     for (const deadline = Date.now() + 20000; !predicate(); await sleep(50)) if (Date.now() > deadline) throw new Error(`Timed out waiting for ${message}`);
   };
-  const pending = () => [...browsers.entries.values()].find(entry => entry.hasDownloadDialog());
+  const history = new Map();
+  const items = () => [...history.values()];
+  const pending = () => items().find(item => item.status === 'Choosing');
   const answer = async save => {
-    const entry = pending();
-    const info = browsers.downloads.find(item => item.workspaceId === entry.info.id && item.state === 'progressing' && !item.destination);
-    entry.download(save ? 'save' : 'cancel', info.id, save ? { remote: false, path: join(downloads, info.name), replace: false } : undefined);
-    await until(() => !pending(), 'the picker to close');
+    const info = pending();
+    const entry = browsers.entries.get(info.workspaceId);
+    if (save) await entry.saveDownload(info.id, { remote: false, path: join(downloads, info.entry.name), replace: false });
+    else await request('transfer-cancel', info.id);
+    await until(() => !pending() && !entry.hasDownloadDialog(), 'the picker to close');
   };
 
   const server = createServer((request, response) => {
@@ -68,20 +74,25 @@ async function run() {
   const window = new BrowserWindow({ width: 900, height: 700, webPreferences: { sandbox: true } });
   await window.loadURL('data:text/html,Host');
   const host = new BrowserWindowController();
-  const connection = { id: 'fixture', profileId: 'fixture', status: 'connected' };
-  const core = await Core.start(app.getPath('userData'), { embeddedBrowser: true, localFiles: true, externalBrowser: false, vnc: true }, event => {
-    if (event.type === 'publish-progress') browsers.progress(event.id, event.bytes);
+  let connection, browsers;
+  const config = join(process.env.BARTIZAN_DOWNLOADS_RIG, 'configuration');
+  const core = await Core.start(config, { embeddedBrowser: true, localFiles: true, externalBrowser: false, vnc: true }, event => {
+    if (event.type === 'state') {
+      connection = event.state.connections[0];
+      if (connection) browsers?.sync(connection, connection.proxyPort);
+    }
+    if (event.type === 'transfer-update') for (const item of event.items) history.set(item.id, item);
+    if (event.type === 'transfer-progress') history.get(event.id).bytes = event.bytes;
   });
-  const request = async (method, ...args) => {
-    if (method === 'enable-integration' || method === 'browser-tabs') return;
-    return core.request(method, [connection.id, ...args]);
-  };
+  await core.request('connect', [{ profileId: 'fixture' }]);
+  await until(() => connection?.status === 'connected', 'the SSH connection');
+  const request = (method, ...args) => core.request(method, [connection.id, ...args]);
   const create = () => {
     const owner = new Browsers(connection, request, () => {}, host, window, () => {}, () => {});
-    owner.sync(connection, 1);
+    owner.sync(connection, connection.proxyPort);
     return owner;
   };
-  let browsers = create();
+  browsers = create();
 
   const counts = { accepted: 0, rejected: 0, cancelled: 0, completed: 0 };
   const total = () => counts.accepted + counts.rejected;
@@ -95,10 +106,7 @@ async function run() {
   const tab = async session => {
     const id = await browsers.open(undefined, session ?? 'new');
     const entry = browsers.entries.get(id);
-    if (!session) {
-      await entry.session.setProxy({ mode: 'direct' });
-      entry.session.on('will-download', observe);
-    }
+    if (!session) entry.session.on('will-download', observe);
     const [tabId, controller] = [...entry.tabs].at(-1);
     const view = controller.view;
     await view.webContents.loadURL(`${origin}/`);
@@ -124,7 +132,7 @@ async function run() {
   console.log('A browser session shows one save dialog at a time and keeps its tabs while it is open.');
 
   await answer(false);
-  await until(() => browsers.downloads[0].state === 'cancelled', 'the cancelled download');
+  await until(() => items().at(-1).status === 'Cancelled', 'the cancelled download');
   await burst(a.view);
   await until(() => total() === 30, 'the burst after cancelling');
   assert.equal(counts.accepted, 1);
@@ -139,7 +147,7 @@ async function run() {
   await until(() => total() === 50 && pending(), 'the dialog after a click');
   assert.equal(counts.accepted, 3);
   await answer(false);
-  await until(() => browsers.downloads.filter(item => item.state === 'cancelled').length === 3, 'the cancelled downloads');
+  await until(() => items().filter(item => item.status === 'Cancelled').length === 3, 'the cancelled downloads');
   a.entry.session.off('will-download', observe);
   await a.entry.close();
   const late = new Promise(resolve => a.entry.session.once('will-download', event => resolve(event.defaultPrevented)));
@@ -155,9 +163,9 @@ async function run() {
   await until(() => d.entry.tabs.size === 0, 'the page to close');
   assert.deepEqual(d.entry.info.tabs, []);
   await answer(true);
-  await until(() => browsers.downloads[0].state === 'completed', 'the saved download');
+  await until(() => items().at(-1).status === 'Completed', 'the saved download');
   assert.ok(browsers.entries.has(d.id));
-  assert.equal(browsers.downloads[0].received, Buffer.byteLength('fixture'));
+  assert.equal(items().at(-1).bytes, Buffer.byteLength('fixture'));
   const saved = join(downloads, 'fixture.txt');
   assert.equal(readFileSync(saved, 'utf8'), 'fixture');
   rmSync(saved);
@@ -196,16 +204,27 @@ async function run() {
   await inPage(f.view, 'const frame = document.createElement("iframe"); frame.src = "/slow2"; document.body.append(frame)');
   await until(() => pending(), 'the dialog before disconnecting');
   await answer(true);
-  await until(() => counts.last.getReceivedBytes() > 0, 'the transfer before disconnecting');
+  await until(() => items().at(-1).bytes > 0, 'download progress in Core');
   assert.equal(counts.last.getState(), 'progressing');
   cancelled = counts.cancelled;
-  browsers.sync({ ...connection, status: 'closed' });
+  await request('disconnect');
+  assert.equal(items().at(-1).status, 'Cancelled');
   await until(() => counts.last.getState() === 'cancelled', 'the transfer to stop on disconnect');
   assert.equal(counts.cancelled, cancelled + 1);
   assert.ok(browsers.entries.has(f.id));
+  await f.entry.save('offline.pdf', Buffer.from('offline export'));
+  await until(() => pending(), 'the local export picker after disconnect');
+  await answer(true);
+  await until(() => items().at(-1).status === 'Completed', 'the offline local export');
+  assert.equal(readFileSync(join(downloads, 'offline.pdf'), 'utf8'), 'offline export');
+  rmSync(join(downloads, 'offline.pdf'));
   await f.entry.close();
   await until(downloadsClean, 'the cancelled transfers to remove their files');
   console.log('Disconnecting cancels running downloads and keeps the session.');
+  history.clear();
+  await core.request('attach');
+  assert.equal(history.size, counts.accepted + 1);
+  assert.equal(items().filter(item => item.status === 'Completed').length, 2);
   await core.close();
   server.close();
 }

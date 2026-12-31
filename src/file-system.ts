@@ -9,16 +9,6 @@ export type FileSystem = {
 export const list = (fs: FileSystem, path: string) => fs.run({ action: 'list', path }) as Promise<Listing>;
 export const stat = (fs: FileSystem, path: string) => fs.run({ action: 'stat', path }) as Promise<FileEntry | null>;
 
-export async function remove(fs: FileSystem, path: string) {
-  const entry = await stat(fs, path);
-  if (!entry) return;
-  const directory = entry.kind === 'directory';
-  if (directory) {
-    for (const child of (await list(fs, path)).entries) await remove(fs, childPath(path, child.name));
-  }
-  await fs.run({ action: 'delete', path, directory });
-}
-
 export type Conflict = 'replace' | 'skip' | 'keep';
 export type Copy = {
   source: FileSystem; destination: FileSystem; signal: AbortSignal;

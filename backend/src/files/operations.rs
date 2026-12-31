@@ -211,15 +211,34 @@ pub(super) async fn chmod(
     Ok(())
 }
 
-pub(super) async fn delete(
-    session: Option<&SftpSession>,
-    path: &str,
-    directory: bool,
-) -> Result<()> {
+pub(super) async fn remove(session: Option<&SftpSession>, path: String) -> Result<()> {
+    let mut pending = vec![(path, false)];
+    while let Some((path, visited)) = pending.pop() {
+        if visited {
+            delete(session, &path, true).await?;
+            continue;
+        }
+        let entry = stat(session, &path).await?;
+        let directory = entry["kind"] == "directory";
+        if directory && session.is_some() {
+            let listing = list(session, &path).await?;
+            pending.push((path.clone(), true));
+            for item in listing["entries"].as_array().unwrap().iter().rev() {
+                pending.push((super::child(&path, item["name"].as_str().unwrap())?, false));
+            }
+        } else if !entry.is_null() {
+            delete(session, &path, directory).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn delete(session: Option<&SftpSession>, path: &str, directory: bool) -> Result<()> {
     match (session, directory) {
         (Some(session), true) => session.remove_dir(path).await?,
         (Some(session), false) => session.remove_file(path).await?,
-        (None, true) => fs::remove_dir(path)
+        // Keep local descendants relative to open directories, even during renames.
+        (None, true) => fs::remove_dir_all(path)
             .await
             .map_err(|e| fs_error(e, "rmdir", path))?,
         (None, false) => fs::remove_file(path)

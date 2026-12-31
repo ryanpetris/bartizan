@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { startCore } from './config-fixture';
 import { browserFolder } from '../src/renderer/browser-folder';
 import { childPath } from '../src/file-operations';
-import { copy, remove, type FileSystem } from '../src/file-system';
+import { copy, type FileSystem } from '../src/file-system';
 
 async function localFiles(t: test.TestContext) {
   const { core, root } = await startCore(t);
@@ -30,7 +30,7 @@ test('copy aborts mid-file and publishes only complete replacements', async t =>
   assert.deepEqual(await readFile(to), data);
   assert.equal((await stat(to)).mode & 0o777, 0o750);
   await symlink(to, join(root, 'link'));
-  await remove(fs, join(root, 'link'));
+  await fs.run({ action: 'delete', path: root, names: ['link'] });
   assert.deepEqual((await readdir(root)).sort(), ['input', 'output']);
 });
 
@@ -56,6 +56,19 @@ test('folder copies skip links and keep the mode of new files', async t => {
   assert.equal((await stat(to)).mode & 0o777, 0o750);
   assert.deepEqual(await readdir(to), ['script']);
   assert.equal((await stat(join(to, 'script'))).mode & 0o777, 0o755);
+});
+
+test('browser-local deletion removes selected trees and skips missing entries', async () => {
+  const removed: string[] = [];
+  const folder = browserFolder({
+    async removeEntry(name: string, options: FileSystemRemoveOptions) {
+      assert.equal(options.recursive, true);
+      if (name === 'missing') throw new DOMException('Missing', 'NotFoundError');
+      removed.push(name);
+    },
+  } as unknown as FileSystemDirectoryHandle);
+  await folder.run({ action: 'delete', path: '/', names: ['tree', 'missing', 'file'] });
+  assert.deepEqual(removed, ['tree', 'file']);
 });
 
 test('a failed browser save cleans up only its newly created empty file', async () => {

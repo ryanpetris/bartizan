@@ -1,8 +1,10 @@
 mod copy;
+mod download;
 
-use crate::{Core, id, now};
+use crate::{Core, files::child, id, now};
 use anyhow::{Context, Result, bail, ensure};
 use copy::CopyJob;
+use download::{Destination, Download, NewDownload, Report};
 use indexmap::IndexMap;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -23,7 +25,6 @@ struct Queue {
     worker_done: Option<CancellationToken>,
     active: Option<Active>,
     completed_bytes: u64,
-    publications: HashMap<String, Publication>,
 }
 
 struct Batch {
@@ -37,33 +38,37 @@ struct Active {
     answer: Option<oneshot::Sender<Answer>>,
 }
 
-#[derive(Default, Clone)]
-struct Publication {
-    cancel: CancellationToken,
-    done: CancellationToken,
-}
-
-#[derive(Serialize, PartialEq, Eq, Clone, Copy)]
+#[derive(Default, Serialize, PartialEq, Eq, Clone, Copy)]
 enum Status {
+    #[default]
     Queued,
-    Transferring,
+    Choosing,
+    Downloading,
+    Uploading,
+    Saving,
     Completed,
     Skipped,
     Cancelled,
     Failed,
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Transfer {
+    #[serde(skip)]
+    download: Option<Download>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    workspace_id: Option<String>,
     id: String,
     upload: bool,
+    #[serde(skip)]
     via_link: bool,
     path: String,
     to: String,
     entry: Value,
     status: Status,
     bytes: u64,
+    #[serde(skip)]
     started: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     finished: Option<u64>,
@@ -94,14 +99,6 @@ struct Entry {
     size: Option<u64>,
 }
 
-#[derive(Deserialize)]
-struct Destination {
-    remote: bool,
-    path: String,
-    #[serde(default)]
-    replace: bool,
-}
-
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 enum Choice {
@@ -116,12 +113,47 @@ struct Answer {
     apply: bool,
 }
 
-fn child(directory: &str, name: &str) -> Result<String> {
-    ensure!(
-        !matches!(name, "" | "." | "..") && !name.contains(['/', '\0']),
-        "Invalid file name"
-    );
-    Ok(format!("{}/{name}", directory.trim_end_matches('/')))
+impl Transfer {
+    fn can_retry(&self) -> bool {
+        !self.expired
+            && self.workspace_id.is_none()
+            && matches!(self.status, Status::Cancelled | Status::Failed)
+    }
+
+    fn rate(&self, at: u64) -> f64 {
+        if self.finished.is_some() || at <= self.started {
+            return 0.0;
+        }
+        self.bytes as f64 * 1000.0 / (at - self.started) as f64
+    }
+
+    fn snapshot(&self, at: u64) -> Value {
+        let mut item = json!(self);
+        item["canRetry"] = json!(self.can_retry());
+        item["rate"] = json!(self.rate(at));
+        item
+    }
+
+    fn finish(&mut self, status: Status) {
+        self.status = status;
+        self.finished = Some(now());
+        if let Some(download) = self.download.take() {
+            download.done.cancel();
+        }
+    }
+
+    fn cancel(&mut self) -> Option<CancellationToken> {
+        if let Some(download) = &self.download
+            && matches!(self.status, Status::Uploading | Status::Saving)
+        {
+            download.cancel.cancel();
+            return Some(download.done.clone());
+        }
+        if self.status == Status::Queued || self.download.is_some() {
+            self.finish(Status::Cancelled);
+        }
+        None
+    }
 }
 
 impl Selection {
@@ -143,13 +175,7 @@ impl Selection {
                     path: child(&self.source, &entry.name)?,
                     to: child(&self.target, &entry.name)?,
                     entry: json!(entry),
-                    status: Status::Queued,
-                    bytes: 0,
-                    started: 0,
-                    finished: None,
-                    error: None,
-                    conflict: None,
-                    expired: false,
+                    ..Transfer::default()
                 })
             })
             .collect()
@@ -157,13 +183,59 @@ impl Selection {
 }
 
 impl Queue {
+    fn summary(&self, at: u64) -> Value {
+        let mut bytes = 0;
+        let mut total = Some(0);
+        let mut up = 0.0;
+        let mut down = 0.0;
+        let mut files = false;
+        for item in self.history.values().filter(|item| item.finished.is_none()) {
+            let browser = item.workspace_id.is_some();
+            files |= !browser;
+            bytes += item.bytes;
+            let size = item.entry["size"]
+                .as_u64()
+                .filter(|_| item.entry["kind"] == "file");
+            // A remote browser save downloads to staging before uploading the same bytes.
+            let remote_save = browser && item.upload;
+            if remote_save && item.status == Status::Uploading {
+                bytes += size.unwrap_or_default();
+            }
+            total = total
+                .zip(size)
+                .map(|(sum, size)| sum + if remote_save { 2 * size } else { size });
+            match item.status {
+                Status::Downloading => down += item.rate(at),
+                Status::Uploading => up += item.rate(at),
+                _ => {}
+            }
+        }
+        if files {
+            bytes += self.completed_bytes;
+            total = total.map(|sum| sum + self.completed_bytes);
+        }
+        json!({"bytes":bytes,"total":total,"up":up,"down":down})
+    }
+
     fn event<'a>(&self, connection: &str, items: impl Iterator<Item = &'a Transfer>) -> Value {
-        json!({"type":"transfer-update","connectionId":connection,"completedBytes":self.completed_bytes,
-               "items":items.collect::<Vec<_>>()})
+        let at = now();
+        let items = items.map(|item| item.snapshot(at)).collect::<Vec<_>>();
+        json!({"type":"transfer-update","connectionId":connection,"summary":self.summary(at),"items":items})
     }
 
     fn update(&self, core: &Core, connection: &str, id: &str) {
         core.emit(self.event(connection, std::iter::once(&self.history[id])));
+    }
+
+    fn progress(&mut self, core: &Core, connection: &str, id: &str, bytes: u64) {
+        let at = now();
+        let item = &mut self.history[id];
+        item.bytes = bytes;
+        let rate = item.rate(at);
+        core.emit(
+            json!({"type":"transfer-progress","connectionId":connection,"id":id,
+                         "bytes":bytes,"rate":rate,"summary":self.summary(at)}),
+        );
     }
 
     fn enqueue(&mut self, core: &Core, connection: &str, ids: VecDeque<String>) {
@@ -180,41 +252,38 @@ impl Queue {
     }
 
     fn cancel(&mut self, core: &Core, connection: &str, id: &str) {
-        if let Some(browser) = self.publications.get(id) {
-            browser.cancel.cancel();
-        } else if let Some(active) = &self.active
+        if let Some(active) = &self.active
             && active.id == id
         {
             active.cancel.cancel();
-        } else if let Some(item) = self.history.get_mut(id)
-            && item.status == Status::Queued
-        {
+            return;
+        }
+        let Some(item) = self.history.get_mut(id) else {
+            return;
+        };
+        if item.status == Status::Queued {
             for batch in &mut self.pending {
                 batch.ids.retain(|queued| queued != id);
             }
-            item.status = Status::Cancelled;
-            item.finished = Some(now());
+        }
+        if item.finished.is_none() && item.cancel().is_none() {
             self.update(core, connection, id);
         }
     }
 
-    fn stop(&mut self) -> Vec<CancellationToken> {
+    fn stop(&mut self, core: &Core, connection: &str) -> Vec<CancellationToken> {
         self.pending.clear();
+        let mut draining = Vec::from_iter(self.worker_done.clone());
         for item in self.history.values_mut() {
             item.expired = true;
-            if item.status == Status::Queued {
-                item.status = Status::Cancelled;
-                item.finished = Some(now());
+            if let Some(done) = item.cancel() {
+                draining.push(done);
             }
         }
         if let Some(active) = &self.active {
             active.cancel.cancel();
         }
-        let mut draining = Vec::from_iter(self.worker_done.clone());
-        for publication in self.publications.values() {
-            publication.cancel.cancel();
-            draining.push(publication.done.clone());
-        }
+        core.emit(self.event(connection, self.history.values()));
         draining
     }
 }
@@ -229,12 +298,12 @@ impl Transfers {
         }
     }
 
-    pub async fn disconnect(&self, connection: &str) {
+    pub async fn disconnect(&self, core: &Core, connection: &str) {
         let draining = self
             .queues
             .lock()
             .get_mut(connection)
-            .map(Queue::stop)
+            .map(|queue| queue.stop(core, connection))
             .unwrap_or_default();
         for done in draining {
             done.cancelled().await;
@@ -260,38 +329,36 @@ impl Transfers {
                 .context("Missing transfer")
         };
         match method {
-            "transfer-publish" => {
-                let download = key()?;
-                let path = args
-                    .get(2)
-                    .and_then(Value::as_str)
-                    .context("Missing path")?;
-                let destination =
-                    Destination::deserialize(args.get(3).context("Missing destination")?)?;
-                let publication = Publication::default();
-                self.queues
-                    .lock()
-                    .entry(connection.to_owned())
-                    .or_default()
-                    .publications
-                    .insert(download.to_owned(), publication.clone());
-                // A dropped desktop request must still finish or discard its staged writer.
-                let core = core.clone();
-                let (connection, download, path) =
-                    (connection.to_owned(), download.to_owned(), path.to_owned());
-                tokio::spawn(async move {
-                    let _done = publication.done.drop_guard();
-                    let mut job = CopyJob::new(&core, &connection, &download, publication.cancel);
-                    let result = job.publish(&path, destination).await;
-                    if let Some(queue) = core.transfers().queues.lock().get_mut(&connection) {
-                        queue.publications.remove(&download);
+            "transfer-download" => {
+                let id = key()?;
+                let download = NewDownload::deserialize(&args[2])?;
+                let done = {
+                    let mut queues = self.queues.lock();
+                    if download.staged.is_some() {
+                        // A loaded page can still export a screenshot or PDF while offline.
+                        core.spec(connection)?;
+                    } else {
+                        core.file_session(connection)?;
                     }
-                    if result.is_err() && job.cancel.is_cancelled() {
-                        bail!("Cancelled");
-                    }
-                    result
-                })
-                .await??;
+                    queues
+                        .entry(connection.to_owned())
+                        .or_default()
+                        .start_download(core, connection, id, download)
+                };
+                // Electron owns the staged file until Core stops reading it.
+                done.cancelled().await;
+            }
+            "transfer-report" | "transfer-save" => {
+                let id = key()?;
+                let mut queues = self.queues.lock();
+                let Some(queue) = queues.get_mut(connection) else {
+                    return Ok(Value::Null);
+                };
+                if method == "transfer-report" {
+                    queue.report(core, connection, id, Report::deserialize(&args[2])?);
+                } else {
+                    queue.save(core, connection, id, Destination::deserialize(&args[2])?);
+                }
             }
             "transfer-queue" => {
                 let selection = Selection::deserialize(args.get(1).context("Missing selection")?)?;
@@ -318,11 +385,7 @@ impl Transfers {
                     "transfer-retry" => {
                         let id = key()?;
                         let item = queue.history.get_mut(id).context("Missing transfer")?;
-                        ensure!(
-                            !item.expired
-                                && matches!(item.status, Status::Cancelled | Status::Failed),
-                            "Cannot retry transfer"
-                        );
+                        ensure!(item.can_retry(), "Cannot retry transfer");
                         item.status = Status::Queued;
                         item.bytes = 0;
                         item.started = 0;
@@ -377,7 +440,11 @@ async fn worker(core: Core, connection: String) {
                 answer: None,
             });
             let item = &mut queue.history[&id];
-            item.status = Status::Transferring;
+            item.status = if item.upload {
+                Status::Uploading
+            } else {
+                Status::Downloading
+            };
             item.started = now();
             let job = (
                 id.clone(),
@@ -399,25 +466,6 @@ async fn worker(core: Core, connection: String) {
         if let Some(batch) = queue.pending.front_mut() {
             batch.choice = job.choice;
         }
-        let item = &mut queue.history[&id];
-        item.conflict = None;
-        item.bytes = job.bytes;
-        item.finished = Some(now());
-        item.status = match result {
-            Ok(true) => {
-                if job.skipped > 0 {
-                    item.error = Some(format!("{} skipped", job.skipped));
-                }
-                Status::Completed
-            }
-            Ok(false) => Status::Skipped,
-            Err(_) if job.cancel.is_cancelled() => Status::Cancelled,
-            Err(error) => {
-                item.error = Some(error.to_string());
-                Status::Failed
-            }
-        };
-        queue.completed_bytes += job.committed;
-        queue.update(&core, &connection, &id);
+        job.finish(queue, result);
     }
 }

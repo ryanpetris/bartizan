@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { BrowserWindow, ContextMenuParams } from 'electron';
-import { applications, type ApplicationId, type Connection, type Download, type PageKeyAction, type Event, type SavedTabRef } from '../shared';
+import { applications, type ApplicationId, type Connection, type PageKeyAction, type Event, type SavedTabRef } from '../shared';
 import { ApplicationSession } from './application-session';
 import type { BrowserWindowController } from './browser-window';
 import { BrowserSession } from './browser-session';
@@ -20,7 +20,6 @@ export class Browsers {
   openExternal?: (connectionId: string, url: string) => void;
   pageMenu?: (workspaceId: string, tabId: string, params: ContextMenuParams) => void;
   added?: () => void;
-  downloads?: Download[];
   port?: number;
   private count = 0;
   private saved = {};
@@ -103,10 +102,6 @@ export class Browsers {
     const { application, url, saved } = command;
     try { await this.open(url, application ? 'new' : undefined, false, application, saved); }
     catch (error) { this.reportTabs(saved.id); throw error; }
-  }
-  progress(id: string, bytes: number) {
-    for (const entry of this.entries.values()) if (entry.published(id, bytes)) return true;
-    return false;
   }
   async closeConnection() {
     this.closed = true;
