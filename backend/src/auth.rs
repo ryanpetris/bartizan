@@ -130,7 +130,7 @@ impl Client {
         };
         self.core()?.observe(
             self,
-            json!({"endpoints":format!("{} -> {}",stream.local_addr()?,stream.peer_addr()?)}),
+            json!({"localAddress":stream.local_addr()?, "remoteAddress":stream.peer_addr()?}),
         );
         let mut config = client::Config::default();
         if !o.pins.is_empty() {
@@ -224,6 +224,11 @@ impl Client {
                 bail!("Authentication failed")
             }
         }
+        let method = tried.last().unwrap_or(&MethodKind::None);
+        self.core()?.observe(
+            self,
+            json!({"authentication":String::from(method), "multiStep":partial}),
+        );
         Ok(())
     }
     fn next_identity(mut result: AuthResult, last: &mut Option<AuthResult>) -> bool {
@@ -432,6 +437,10 @@ impl client::Handler for Client {
         let PublicKeyOrCertificate::PublicKey { key, .. } = key else {
             bail!("Host certificates are unsupported")
         };
+        self.core()?.observe(
+            self,
+            json!({"fingerprint":key.fingerprint(keys::HashAlg::Sha256).to_string()}),
+        );
         if !self.options.pins.is_empty() {
             for pin in &self.options.pins {
                 if keys::PublicKey::from_openssh(pin)?.key_data() == key.key_data() {
@@ -454,13 +463,19 @@ impl client::Handler for Client {
         &mut self,
         _: Option<&[u8]>,
         n: &russh::Names,
-        _: &mut client::Session,
+        session: &mut client::Session,
     ) -> Result<()> {
+        use russh::cipher::{AES_128_GCM, AES_256_GCM, CHACHA20_POLY1305};
+        let mac = match n.client_cipher {
+            AES_128_GCM | AES_256_GCM | CHACHA20_POLY1305 => None,
+            _ => Some(n.client_mac.as_ref()),
+        };
         self.core()?.observe(
             self,
             json!({
+                "server": String::from_utf8_lossy(session.remote_sshid()),
                 "kex": n.kex.as_ref(), "hostKey": n.key.to_string(),
-                "cipher": n.client_cipher.as_ref(), "mac": n.client_mac.as_ref(),
+                "cipher": n.client_cipher.as_ref(), "mac": mac,
                 "compression": format!("{:?}", n.client_compression)
             }),
         );

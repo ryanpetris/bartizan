@@ -484,8 +484,9 @@
   .command { padding: 10px 16px; }
   .command.error { font-family: var(--font-mono); font-size: 12px; }
   .form-notice { padding: 8px 16px 0; }
-  .details-list dt, .details-list dd, .process-row { padding: 5px 0; }
-  .details-content { --details-gap: 4ch; }
+  .process-row { padding: 5px 0; }
+  .details-content { padding-inline: 0; }
+  .details-header h2 { font-size: 16px; }
   .errors h3 { margin: 10px 16px 2px; }
   .error-row { padding: 6px 16px; }
   .theme-option { gap: 5px; padding: 6px 6px 5px; font-size: 11px; font-weight: 400; }

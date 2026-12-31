@@ -788,7 +788,7 @@ impl Core {
                 let mut details = entry.details.clone();
                 details["status"] = entry.info["status"].clone();
                 if let Some(started) = entry.started {
-                    details["duration"] = json!(format!("{}s", started.elapsed().as_secs()));
+                    details["duration"] = json!(started.elapsed().as_secs());
                 }
                 if let Some(code) = entry.info.get("exitCode") {
                     details["exitCode"] = code.clone();
