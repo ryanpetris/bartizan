@@ -2,10 +2,11 @@ import { spawn } from 'node:child_process';
 import type { Capabilities, Event } from '../shared';
 import type { Response } from '../transport';
 import type { SavedPage } from './browser';
+import type { ApplicationUpdate } from './application-session';
 import { coreBinary } from './serve';
 
 export type CoreEvent = Event
-  | { type: 'open-saved'; connectionId: string; key: string; tab: SavedPage }
+  | SavedPage | ApplicationUpdate
   | { type: 'publish-progress'; id: string; bytes: number };
 
 type Header = (Response | { event: CoreEvent }) & { binary?: number };

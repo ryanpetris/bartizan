@@ -1,8 +1,9 @@
 use super::{
     State,
-    messages::{Message, Phase, Reason, Transfer, valid_launch},
+    applications::Builtin,
+    messages::{Message, Phase, Reason, Transfer},
 };
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, bail};
 use serde::Serialize;
 
 pub(super) const HELPER_NAME: &str = "Bartizan Helper";
@@ -19,7 +20,7 @@ pub(super) struct Process {
     #[serde(skip)]
     consent: Option<String>,
     #[serde(skip)]
-    declined: bool,
+    pub(super) declined: bool,
 }
 
 impl Process {
@@ -52,19 +53,14 @@ impl State {
         self.sessions.is_some() || self.processes.values().any(Process::active)
     }
 
-    pub(super) fn start_application(&mut self, launch: &str, application: &str) -> Result<()> {
-        ensure!(
-            valid_launch(launch) && !self.processes.contains_key(launch),
-            "Invalid application launch"
-        );
-        let name = match application {
-            "vscode" => "Visual Studio Code Server",
-            "t3" => "T3 Code Launcher",
-            _ => bail!("Unknown application"),
+    pub(super) fn start_application(&mut self, launch: &str, application: Builtin) -> Phase {
+        let (name, phase) = match application {
+            Builtin::Vscode => ("Visual Studio Code Server", Phase::Checking),
+            Builtin::T3 => ("T3 Code Launcher", Phase::Starting),
         };
         self.processes
             .insert(launch.to_owned(), Process::new(launch, name));
-        Ok(())
+        phase
     }
 
     pub(super) fn stop_application(&mut self, launch: &str, navigation_failed: bool) -> bool {
@@ -79,7 +75,7 @@ impl State {
             return false;
         }
         if navigation_failed {
-            process.fail("Could not open application");
+            process.fail(super::applications::NAVIGATION_FAILED);
         } else {
             process.status = "stopping";
             process.message = None;
@@ -103,7 +99,7 @@ impl State {
         Ok(())
     }
 
-    pub(super) fn fail_applications(&mut self, message: &str) {
+    pub(super) fn fail_processes(&mut self, message: &str) {
         self.processes.retain(|_, process| {
             if !process.active() {
                 return true;

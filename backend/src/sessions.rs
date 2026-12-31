@@ -18,6 +18,14 @@ struct Question {
     info: Value,
     answer: oneshot::Sender<String>,
 }
+#[derive(Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedPage {
+    workspace_id: String,
+    tab_id: String,
+    failed: bool,
+}
+
 #[derive(Default)]
 struct Entry {
     gate: Arc<Gate<()>>,
@@ -37,7 +45,7 @@ struct Entry {
     files: IndexMap<String, Value>,
     pending: IndexMap<String, Value>,
     browser_tabs: bool,
-    saved_browser: bool,
+    saved_browser: IndexMap<String, SavedPage>,
     question: Option<Question>,
     credentials: Vec<String>,
 }
@@ -326,6 +334,13 @@ impl Core {
         Ok(json!(key))
     }
     fn launch(&self, cid: &str, key: &str, tab: &Value) -> Result<()> {
+        let page = self.entries()[cid].saved_browser.get(key).cloned();
+        if let Some(page) = &page
+            && !page.failed
+            && !self.remote().application_ended(cid, &page.workspace_id)
+        {
+            return Ok(());
+        }
         if self.entries()[cid].moved() {
             let tabs = match tab["type"].as_str() {
                 Some("terminal") => self.terminals().snapshot(),
@@ -360,7 +375,40 @@ impl Core {
                 Some("vnc") => {
                     self.vnc().open(self, cid, Some((key, tab)), tab)?;
                 }
-                _ => self.emit(json!({"type":"open-saved","connectionId":cid,"key":key,"tab":tab})),
+                _ => {
+                    if let Some(page) = page {
+                        if !self
+                            .remote()
+                            .retry_saved_application(self, cid, &page.workspace_id)?
+                            && let Some(url) = tab.get("url")
+                        {
+                            self.emit(
+                                json!({"type":"open-saved","connectionId":cid,"action":"navigate",
+                                "workspaceId":page.workspace_id,"tabId":page.tab_id,"url":url}),
+                            );
+                        }
+                        return Ok(());
+                    }
+                    // Another connect can arrive while Electron is still creating the tab.
+                    let mut entries = self.entries();
+                    let pending = &mut entries.get_mut(cid).unwrap().pending;
+                    if pending.contains_key(key) {
+                        return Ok(());
+                    }
+                    pending.insert(key.to_owned(), tab.clone());
+                    if saved.get("name").is_none() {
+                        saved["name"] = json!(key);
+                    }
+                    let mut command = json!({"type":"open-saved","connectionId":cid,"action":"open","saved":saved});
+                    if tab["type"] == "application" {
+                        command["application"] =
+                            tab.get("builtin").cloned().unwrap_or(json!("url"));
+                    }
+                    if let Some(url) = tab.get("url") {
+                        command["url"] = url.clone();
+                    }
+                    self.emit(command);
+                }
             }
         }
         Ok(())
@@ -488,7 +536,7 @@ impl Core {
             ensure!(
                 !e.moved()
                     || !(saved
-                        || e.saved_browser
+                        || !e.saved_browser.is_empty()
                         || e.files.values().any(|f| f.get("saved").is_some())),
                 "SSH destination changed. Close saved tabs before reconnecting."
             );
@@ -558,6 +606,7 @@ impl Core {
             };
             self.changed();
             self.remote().sync(self, cid, enabled);
+            self.remote().reconnect_applications(self, cid, ssh);
             self.terminals().ready(self, cid, &pending);
             self.vnc().ready(self, cid, &pending);
             for (key, tab) in pending {
@@ -761,7 +810,15 @@ impl Core {
                 if let Some(entry) = self.entries().get_mut(cid) {
                     entry.browser_tabs =
                         args.get(1).and_then(Value::as_u64).unwrap_or_default() > 0;
-                    entry.saved_browser = args.get(2) == Some(&Value::Bool(true));
+                    entry.saved_browser = serde_json::from_value(args[2].clone())?;
+                    if entry.info["status"] == "connected" {
+                        for key in entry.saved_browser.keys() {
+                            entry.pending.shift_remove(key);
+                        }
+                        if let Some(failed) = args.get(3).and_then(Value::as_str) {
+                            entry.pending.shift_remove(failed);
+                        }
+                    }
                 }
             }
             _ => bail!("Unsupported operation: {method}"),

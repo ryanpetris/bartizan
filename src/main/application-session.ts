@@ -1,132 +1,61 @@
-import { randomUUID } from 'node:crypto';
-import { applications, type ApplicationId } from '../shared';
-import type { ApplicationMessage, ApplicationState } from '../helper-messages';
-import type { Browsers } from './browser';
+import { isDeepStrictEqual } from 'node:util';
+import type { ApplicationState } from '../shared';
 import type { BrowserSession } from './browser-session';
 
-/**
- * One remote launch and the browser session displaying it, whose tab opens the launch's address. A `relaunches` launch
- * launches again when the server it uses goes away, three times in a row at most without signing in or a retry.
- */
+export type ApplicationUpdate = {
+  type: 'application'; connectionId: string; workspaceId: string;
+  state: ApplicationState; action: 'navigate' | 'reload' | null;
+};
+
 export class ApplicationSession {
-  id: string;
-  private closing = false;
-  private relaunching = false;
-  private restarts = 0;
-  /** Whether the tab has opened this launch's sign-in page. */
-  private arrived = false;
-  /** Whether the user declined this launch's consent request, which ends it as cancelled whatever ends it first. */
-  private declined = false;
-  static initial(application: ApplicationId, launchId: string = randomUUID()): ApplicationState {
-    return { application, launchId, event: { type: 'applications.progress', launchId, phase: applications[application].updates ? 'checking' : 'starting' } };
+  private last?: { loading: boolean; loaded: boolean; committed: string };
+  constructor(private readonly browser: BrowserSession) {}
+  private request(method: string, ...args: unknown[]) {
+    return this.browser.owner.request(method, this.browser.info.id, ...args);
   }
-  constructor(readonly connection: Browsers, readonly browser: BrowserSession, readonly application: ApplicationId) { this.id = this.state.launchId; }
-  private get state() { return this.browser.info.application as ApplicationState; }
-  get relaunches() { return !!applications[this.application].relaunches; }
-  start() {
-    this.relaunching = false; this.arrived = false; this.declined = false;
-    this.browser.info.application = ApplicationSession.initial(this.application, this.id);
-    this.connection.applications.set(this.id, this);
-    if (this.connection.info.status !== 'connected') { this.fail('Connection disconnected'); return; }
-    this.connection.changed();
-    const id = this.id;
-    void this.connection.request('application-start', id, this.application).catch(error => {
-      if (this.id === id) this.fail(error instanceof Error ? error.message : 'Application launch failed');
-    });
-  }
-  receive(message: ApplicationMessage) {
-    const state = this.state;
-    state.event = message;
-    if (message.type === 'applications.ready' && !this.closing) {
-      const tab = this.browser.info.tabs[0];
-      if (tab) {
-        tab.error = undefined; tab.url = '';
-        void this.browser.action('navigate', tab.id, message.view.url).catch(() => {
-          if (this.closing || this.id !== message.launchId) return;
-          this.fail('Could not open application');
-          void this.connection.request('application-stop', this.id, 'Could not open application').catch(console.error);
-        });
-      }
+  receive({ state, action }: ApplicationUpdate) {
+    const browser = this.browser;
+    browser.info.application = state;
+    const tab = browser.info.tabs[0];
+    if (tab && action === 'navigate' && state.event.type === 'applications.ready') {
+      this.last = undefined;
+      tab.error = undefined;
+      tab.url = '';
+      void browser.action('navigate', tab.id, state.event.view.url).catch(() => {
+        if (!browser.closed) void this.request('application-navigation', state.event.launchId, { type: 'failed' }).catch(console.error);
+      });
+    } else if (tab && action === 'reload') {
+      void browser.action('reload', tab.id, undefined, true).catch(console.error);
     }
-    if (message.type === 'applications.ended') {
-      this.release();
-      if (this.relaunches && message.reason === 'exited' && !this.closing && this.restarts < 3) { this.restarts++; this.relaunching = true; }
-      if (this.relaunching && !this.closing && !this.browser.closed && this.connection.info.status === 'connected') { this.retry(true); return; }
-    }
-    this.browserChanged();
-    this.connection.changed();
-  }
-  /** The address of the page a tab has committed to, which a navigation that has only started leaves as it was. */
-  private committed(id: string) {
-    const contents = this.browser.tabs.get(id)?.view?.webContents;
-    return contents && !contents.isDestroyed() ? contents.getURL() : '';
-  }
-  /** Whether the tab has opened the launch's sign-in page and left it for another page of its server. */
-  private signedIn() {
-    const event = this.state.event, tab = this.browser.info.tabs[0], url = tab ? this.committed(tab.id) : '';
-    return this.arrived && event?.type === 'applications.ready' && !!url && sameOrigin(url, event.view.url) && !page(url, event.view.url);
-  }
-  private release() { this.connection.applications.delete(this.id); }
-  fail(message: string) {
-    const state = this.state;
-    if (state.event.type === 'applications.ended') return;
-    state.event = this.declined ? { type: 'applications.ended', launchId: this.id, reason: 'cancelled' }
-      : { type: 'applications.ended', launchId: this.id, reason: 'failed', error: { code: 'connection_failed', message } };
-    this.release(); this.connection.changed();
-  }
-  /** Launches again; before a `relaunches` launch has signed in, its address may be spent, so a retry then launches again too. */
-  retry(automatic = false) {
-    if (this.browser.closed) throw new Error('Application is closed');
-    if (!automatic) this.restarts = 0;
-    const event = this.state.event;
-    if (this.relaunches && event?.type === 'applications.ready') {
-      // A stop already under way launches again, or ends the launch, when it finishes.
-      if (this.relaunching || this.closing) return;
-      if (this.signedIn()) return this.browser.action('reload', undefined, undefined, true);
-      this.relaunching = true; this.stop(); return;
-    }
-    if (event?.type !== 'applications.ended') throw new Error('Application is not stopped');
-    if (event.reason === 'failed') void this.connection.request('application-stop', this.id).catch(console.error);
-    this.id = randomUUID(); this.start();
-  }
-  async respond(consentId: string, accepted: boolean) {
-    const state = this.state;
-    if (state.event.type !== 'applications.consent' || state.event.consentId !== consentId) throw new Error('Consent request expired');
-    if (!accepted) this.declined = true;
-    await this.connection.request('application-respond', this.id, consentId, accepted);
-    if (accepted && state.event.type === 'applications.consent') {
-      state.event = { type: 'applications.progress', launchId: this.id, phase: 'starting' };
-      this.connection.changed();
-    }
+    browser.owner.changed();
   }
   browserChanged() {
-    if (this.browser.closed) return;
-    if (!this.browser.tabs.size) { void this.browser.close(true); return; }
-    const launch = this.state;
-    if (launch.event.type !== 'applications.ready') return;
-    const tab = this.browser.info.tabs[0];
-    if (tab && page(this.committed(tab.id), launch.event.view.url)) this.arrived = true;
-    if (this.signedIn()) this.restarts = 0;
-    if (launch.page !== 'open') {
-      if (tab?.loading) launch.page = 'loading';
-      else if (launch.page === 'loading' && tab?.url && !tab.error) launch.page = 'open';
+    const browser = this.browser;
+    if (browser.closed) return;
+    const tab = browser.info.tabs[0], state = browser.info.application;
+    if (!tab) { void browser.close(true); return; }
+    if (state?.event?.type !== 'applications.ready') return;
+    const contents = browser.tabs.get(tab.id)?.view.webContents;
+    // Chromium can report a pending address before navigation commits.
+    const committed = contents && !contents.isDestroyed() ? contents.getURL() : '';
+    const page = {
+      loading: tab.loading, loaded: !!tab.url && !tab.error,
+      committed,
+    };
+    if (isDeepStrictEqual(page, this.last)) return;
+    this.last = page;
+    void this.request('application-navigation', state.event.launchId, { type: 'page', ...page }).catch(console.error);
+  }
+  coreClosed() {
+    const state = this.browser.info.application;
+    if (state?.event && state.event.type !== 'applications.ended') {
+      state.event = { type: 'applications.ended', launchId: state.event.launchId, reason: 'failed',
+        error: { code: 'connection_failed', message: 'Connection disconnected' } };
     }
   }
+  retry() { return this.request('application-retry'); }
+  respond(consentId: string, accepted: boolean) { return this.request('application-respond', consentId, accepted); }
   close() {
-    if (this.closing) return;
-    this.closing = true;
-    const event = this.state.event;
-    if (event.type === 'applications.ended') {
-      if (event.reason === 'failed' && !this.connection.closed) void this.connection.request('application-stop', this.id).catch(console.error);
-      this.release(); return;
-    }
-    this.stop();
-  }
-  private stop() {
-    void this.connection.request('application-stop', this.id).catch(error => this.fail(error instanceof Error ? error.message : 'Application stop failed'));
+    if (!this.browser.owner.closed) void this.request('application-stop').catch(console.error);
   }
 }
-
-const sameOrigin = (url: string, address: string) => { try { return new URL(url).origin === new URL(address).origin; } catch { return false; } };
-/** Whether a page is the one at a launch address, whatever its fragment. */
-const page = (url: string, address: string) => { try { const a = new URL(url), b = new URL(address); return a.origin === b.origin && a.pathname === b.pathname; } catch { return false; } };

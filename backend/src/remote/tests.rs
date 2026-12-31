@@ -185,7 +185,7 @@ fn failed_sources_remain_listed_and_attach_errors_stay_local() -> Result<()> {
     state.receive(&parse(snapshot(json!([]), json!([]), json!([])))?);
     assert_eq!(
         state.info()["remoteSessions"],
-        json!({"loading":false,"sessions":[],"errors":[]})
+        json!({"loading":false,"refreshing":false,"sessions":[],"errors":[]})
     );
     Ok(())
 }
@@ -227,7 +227,7 @@ fn application_endpoints_and_progress_are_validated() {
 #[test]
 fn applications_publish_starting_before_launch_and_stop_after_remote_cleanup() -> Result<()> {
     let mut state = State::default();
-    state.start_application("launch", "vscode")?;
+    state.start_application("launch", applications::Builtin::Vscode);
     assert_eq!(
         state.info()["processes"],
         json!([{"id":"launch","name":"Visual Studio Code Server","status":"starting"}])
@@ -265,7 +265,7 @@ fn applications_publish_starting_before_launch_and_stop_after_remote_cleanup() -
 fn consent_is_bound_to_the_launch_and_disconnect_retires_declined_launches() -> Result<()> {
     let mut state = State::default();
     for launch in ["a", "b"] {
-        state.start_application(launch, "vscode")?;
+        state.start_application(launch, applications::Builtin::Vscode);
         state.receive(&parse(json!({"type":"applications.consent","launchId":launch,"consentId":launch,"content":{"text":"Remote notice\nTerms"}}))?);
     }
     assert_eq!(state.info()["processes"][0]["message"], "Awaiting Approval");
@@ -274,7 +274,7 @@ fn consent_is_bound_to_the_launch_and_disconnect_retires_declined_launches() -> 
     assert!(state.respond("a", "a", true).is_err());
     state.respond("b", "b", false)?;
     assert!(state.info()["processes"][0].get("message").is_none());
-    state.disconnect();
+    state.fail_processes("Connection disconnected");
     assert_eq!(
         state.info()["processes"],
         json!([{"id":"a","name":"Visual Studio Code Server","status":"failed","message":"Connection disconnected"}])
@@ -287,7 +287,7 @@ fn consent_is_bound_to_the_launch_and_disconnect_retires_declined_launches() -> 
 #[test]
 fn failed_launch_clears_its_pid_and_stays_until_retired() -> Result<()> {
     let mut state = State::default();
-    state.start_application("launch", "vscode")?;
+    state.start_application("launch", applications::Builtin::Vscode);
     state.receive(&parse(
         json!({"type":"applications.progress","launchId":"launch","phase":"downloading",
         "component":"Server","transfer":{"receivedBytes":1250,"totalBytes":12500000}}),
@@ -380,16 +380,6 @@ async fn request(peer: &mut Peer) -> Result<Value> {
     Ok(serde_json::from_str(&line)?)
 }
 
-async fn event(events: &mut mpsc::UnboundedReceiver<Value>) -> Result<Value> {
-    while let Some(mut event) = events.recv().await {
-        if event["type"] == "helper" {
-            assert_eq!(event["connectionId"], "connection");
-            return Ok(event["message"].take());
-        }
-    }
-    bail!("Missing helper event")
-}
-
 #[tokio::test]
 async fn helper_retries_with_the_same_id_but_fresh_commands_and_snapshot_parts() -> Result<()> {
     timeout(Duration::from_secs(15), helper_lifecycle()).await?
@@ -401,23 +391,22 @@ async fn helper_lifecycle() -> Result<()> {
     let mut events = core.subscribe();
     let (ssh, mut channels) = transport(&core).await?;
     let remote = core.remote();
-    let launch = json!({"type":"applications.launch","launchId":"test","application":"t3"});
     {
         let mut entries = remote.0.lock();
         let state = entries.entry("connection".into()).or_default();
         assert!(state.sync(&core, "connection", ssh.clone(), true));
     }
-    let sent = remote
-        .application(
-            &core,
-            "connection",
-            Some(ssh.clone()),
-            "application-start",
-            &[json!("connection"), json!("test"), json!("t3")],
-        )?
-        .unwrap();
+    remote.application(
+        &core,
+        "connection",
+        Some(ssh.clone()),
+        "application-start",
+        &[json!("connection"), json!("test"), json!("t3")],
+    )?;
     let info = || remote.info("connection");
     let starting = info();
+    let launch_id = starting["processes"][1]["id"].as_str().unwrap();
+    let launch = json!({"type":"applications.launch","launchId":launch_id,"application":"t3"});
     assert_eq!(starting["processes"][0]["status"], "starting");
     assert_eq!(starting["processes"][1]["name"], "T3 Code Launcher");
     let id = &starting["processes"][0]["id"];
@@ -425,13 +414,14 @@ async fn helper_lifecycle() -> Result<()> {
     let enabled = json!({"type":"sessions.configure","enabled":true});
     assert_eq!(request(&mut peer).await?, enabled);
     assert_eq!(request(&mut peer).await?, launch);
-    channel::written(sent).await?;
     let running = info();
     assert_eq!(running["processes"][0]["pid"], 123);
     let partial = json!({"type":"sessions.snapshot","more":true,"sources":["interrupted"],"sessions":[],"errors":[]});
     peer.write_all(format!("{partial}\n").as_bytes()).await?;
     drop(peer);
-    assert_eq!(event(&mut events).await?["type"], "helper.error");
+    while info()["processes"][0]["status"] != "retrying" {
+        events.recv().await.context("Missing helper failure")?;
+    }
     let mut retry = info();
     assert_eq!(retry["processes"][0]["status"], "retrying");
     assert!(retry["processes"][0].get("pid").is_none());
@@ -444,7 +434,9 @@ async fn helper_lifecycle() -> Result<()> {
     assert_eq!(info()["processes"][0]["id"], *id);
     let empty = snapshot(json!([]), json!([]), json!([]));
     peer.write_all(format!("{empty}\n").as_bytes()).await?;
-    assert_eq!(event(&mut events).await?, empty);
+    while info()["remoteSessions"]["errors"] != json!([]) {
+        events.recv().await.context("Missing snapshot")?;
+    }
     {
         let mut entries = remote.0.lock();
         let state = entries.get_mut("connection").unwrap();
@@ -461,19 +453,23 @@ async fn helper_lifecycle() -> Result<()> {
         json!({"type":"sessions.refresh"})
     );
     drop(peer);
-    assert_eq!(event(&mut events).await?["type"], "helper.error");
+    while info()["processes"].as_array().unwrap().len() != 1 {
+        events.recv().await.context("Missing helper failure")?;
+    }
     assert_eq!(info()["processes"].as_array().unwrap().len(), 1);
     {
         let mut entries = remote.0.lock();
         let state = entries.get_mut("connection").unwrap();
-        state.stop_application("test", false);
+        state.stop_application(launch_id, false);
         assert!(state.sync(&core, "connection", ssh.clone(), true));
     }
     let mut peer = start_peer(channels.recv().await.unwrap()).await?;
     assert_eq!(request(&mut peer).await?, enabled);
     assert_eq!(info()["processes"][0]["id"], *id);
     drop(peer);
-    assert_eq!(event(&mut events).await?["type"], "helper.error");
+    while info()["processes"][0]["status"] != "retrying" {
+        events.recv().await.context("Missing helper failure")?;
+    }
     assert_eq!(info()["processes"][0]["status"], "retrying");
     {
         let mut entries = remote.0.lock();
@@ -560,5 +556,170 @@ async fn session_commands_skip_login_output_and_return_remote_errors() -> Result
             assert_eq!(result.unwrap_err().to_string(), expected)
         }
     }
+    Ok(())
+}
+
+async fn application_event(events: &mut mpsc::UnboundedReceiver<Value>) -> Result<Value> {
+    loop {
+        let event = events.recv().await.context("Missing application event")?;
+        if event["type"] == "application" {
+            assert_eq!(event["connectionId"], "connection");
+            return Ok(event);
+        }
+    }
+}
+
+#[tokio::test]
+async fn retries_follow_sign_in_and_wait_for_the_previous_launch_to_stop() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        let core = Core::new(dir.path().into(), json!({"localFiles":true}))?;
+        let (ssh, mut channels) = transport(&core).await?;
+        let mut events = core.subscribe();
+        let remote = core.remote();
+        let call = |method, arg, data| remote.application(&core, "connection", Some(ssh.clone()),
+            method, &[json!("connection"), json!("workspace"), arg, data]);
+        call("application-start", json!("t3"), Value::Null)?;
+        let first = application_event(&mut events).await?;
+        let launch = &first["state"]["event"]["launchId"];
+        assert_eq!(first["state"]["event"]["phase"], "starting");
+        let mut peer = start_peer(channels.recv().await.unwrap()).await?;
+        assert_eq!(request(&mut peer).await?["type"], "sessions.configure");
+        assert_eq!(request(&mut peer).await?["launchId"], *launch);
+        let ready = |id| json!({"type":"applications.ready","launchId":id,"view":{"kind":"browser","url":"http://localhost/login"}});
+        peer.write_all(format!("{}\n", ready(launch)).as_bytes()).await?;
+        assert_eq!(application_event(&mut events).await?["action"], "navigate");
+        for committed in ["", "http://localhost/login", "http://localhost:8080/"] {
+            call("application-navigation", launch.clone(), json!({"type":"page","committed":committed,"loading":false,"loaded":true}))?;
+        }
+        call("application-retry", Value::Null, Value::Null)?;
+        call("application-retry", Value::Null, Value::Null)?;
+        assert_eq!(request(&mut peer).await?, json!({"type":"applications.stop","launchId":launch}));
+        assert_eq!(remote.info("connection")["processes"][0]["status"], "stopping");
+        let stopped = json!({"type":"applications.ended","launchId":launch,"reason":"stopped"});
+        peer.write_all(format!("{stopped}\n").as_bytes()).await?;
+        let next = request(&mut peer).await?;
+        let fresh = &next["launchId"];
+        assert_ne!(fresh, launch);
+        assert_eq!(application_event(&mut events).await?["state"]["event"]["launchId"], *fresh);
+        peer.write_all(format!("{}\n", ready(fresh)).as_bytes()).await?;
+        assert_eq!(application_event(&mut events).await?["action"], "navigate");
+        call("application-navigation", launch.clone(), json!({"type":"failed"}))?;
+        for (committed, loading, page) in [("http://localhost/login?query#token",true,"loading"), ("http://localhost/",false,"open")] {
+            call("application-navigation", fresh.clone(), json!({"type":"page","committed":committed,"loading":loading,"loaded":true}))?;
+            assert_eq!(application_event(&mut events).await?["state"]["page"], page);
+        }
+        call("application-retry", Value::Null, Value::Null)?;
+        assert_eq!(application_event(&mut events).await?["action"], "reload");
+        call("application-navigation", fresh.clone(), json!({"type":"failed"}))?;
+        let failure = application_event(&mut events).await?;
+        assert_eq!(failure["state"]["event"]["error"]["message"], "Could not open application");
+        assert_eq!(request(&mut peer).await?, json!({"type":"applications.stop","launchId":fresh}));
+        call("application-stop", Value::Null, Value::Null)?;
+        assert_eq!(remote.info("connection")["processes"].as_array().unwrap().len(), 1);
+        remote.disconnect(&core, "connection");
+        Ok(())
+    }).await?
+}
+
+#[tokio::test]
+async fn only_accepted_launches_restart_after_losing_the_connection_during_consent() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let core = Core::new(dir.path().into(), json!({"localFiles":true}))?;
+    let (ssh, _channels) = transport(&core).await?;
+    let mut events = core.subscribe();
+    let remote = core.remote();
+    for (workspace, accepted) in [("a", true), ("b", false)] {
+        let call = |method, arg| {
+            remote.application(
+                &core,
+                "connection",
+                Some(ssh.clone()),
+                method,
+                &[
+                    json!("connection"),
+                    json!(workspace),
+                    json!(arg),
+                    json!(accepted),
+                ],
+            )
+        };
+        call("application-start", "vscode")?;
+        let initial = events.try_recv()?;
+        let launch = &initial["state"]["event"]["launchId"];
+        assert_eq!(initial["state"]["event"]["phase"], "checking");
+        let consent = parse(
+            json!({"type":"applications.consent","launchId":launch,"consentId":"terms","content":{"text":"Confirm"}}),
+        )?;
+        {
+            let mut entries = remote.0.lock();
+            let state = entries.get_mut("connection").unwrap();
+            state.receive(&consent);
+            state.update_application(&core, "connection", ssh.clone(), consent);
+        }
+        assert_eq!(events.try_recv()?["state"]["event"]["consentId"], "terms");
+        assert!(call("application-respond", "expired").is_err());
+        call("application-respond", "terms")?;
+        if accepted {
+            assert_eq!(events.try_recv()?["state"]["event"]["phase"], "starting");
+        }
+    }
+    remote.disconnect(&core, "connection");
+    let failed = events.try_recv()?;
+    assert_eq!(failed["state"]["event"]["reason"], "failed");
+    assert_eq!(events.try_recv()?["state"]["event"]["reason"], "cancelled");
+    assert_eq!(events.try_recv()?["type"], "state");
+    remote.reconnect_applications(&core, "connection", ssh);
+    let retry = events.try_recv()?;
+    assert_eq!(retry["workspaceId"], "a");
+    assert_ne!(
+        retry["state"]["event"]["launchId"],
+        failed["state"]["event"]["launchId"]
+    );
+    assert!(events.is_empty());
+    remote.disconnect(&core, "connection");
+    Ok(())
+}
+
+#[tokio::test]
+async fn three_consecutive_server_exits_use_up_automatic_restarts_until_retry() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let core = Core::new(dir.path().into(), json!({"localFiles":true}))?;
+    let (ssh, _channels) = transport(&core).await?;
+    let mut events = core.subscribe();
+    let remote = core.remote();
+    let call = |method| {
+        remote.application(
+            &core,
+            "connection",
+            Some(ssh.clone()),
+            method,
+            &[json!("connection"), json!("workspace"), json!("t3")],
+        )
+    };
+    let exit = |launch: &Value| -> Result<()> {
+        let ended =
+            parse(json!({"type":"applications.ended","launchId":launch,"reason":"exited"}))?;
+        let mut entries = remote.0.lock();
+        let state = entries.get_mut("connection").unwrap();
+        state.receive(&ended);
+        state.update_application(&core, "connection", ssh.clone(), ended);
+        Ok(())
+    };
+    call("application-start")?;
+    let mut launch = events.try_recv()?["state"]["event"]["launchId"].clone();
+    for _ in 0..3 {
+        exit(&launch)?;
+        let next = events.try_recv()?;
+        assert_eq!(next["state"]["event"]["phase"], "starting");
+        assert_ne!(next["state"]["event"]["launchId"], launch);
+        launch = next["state"]["event"]["launchId"].clone();
+    }
+    exit(&launch)?;
+    assert_eq!(events.try_recv()?["state"]["event"]["reason"], "exited");
+    call("application-retry")?;
+    exit(&events.try_recv()?["state"]["event"]["launchId"])?;
+    assert_eq!(events.try_recv()?["state"]["event"]["phase"], "starting");
+    remote.disconnect(&core, "connection");
     Ok(())
 }

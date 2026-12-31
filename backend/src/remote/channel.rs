@@ -9,7 +9,7 @@ use crate::{
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use russh::ChannelMsg;
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::{
     sync::{mpsc, oneshot},
     time::{Duration, Instant, sleep, timeout, timeout_at},
@@ -101,10 +101,11 @@ impl State {
         }
     }
 
-    fn helper_failed(&mut self, message: &str) {
-        self.fail_applications(message);
+    fn helper_failed(&mut self, core: &Core, connection: &str, message: &str) {
+        self.fail_applications(core, connection, message);
         if let Some(sessions) = self.sessions.as_mut() {
             sessions.loaded = true;
+            sessions.refreshing = false;
             sessions.errors = vec![Failure {
                 source: None,
                 message: message.to_owned(),
@@ -143,11 +144,6 @@ impl Supervisor {
         Ok(apply(state))
     }
 
-    fn emit(&self, message: impl serde::Serialize) {
-        self.core
-            .emit(json!({"type":"helper","connectionId":self.connection,"message":message}));
-    }
-
     async fn run(self, mut commands: mpsc::UnboundedReceiver<Request>) {
         let mut delay = 1;
         loop {
@@ -156,7 +152,8 @@ impl Supervisor {
                 .await
                 .unwrap_err()
                 .to_string();
-            let result = self.update(|state| state.helper_failed(&error));
+            let result =
+                self.update(|state| state.helper_failed(&self.core, &self.connection, &error));
             commands.close();
             while let Ok((_, done)) = commands.try_recv() {
                 let _ = done.send(Err(anyhow!(if result.is_ok() {
@@ -169,7 +166,6 @@ impl Supervisor {
                 break;
             }
             self.core.changed();
-            self.emit(json!({"type":"helper.error","message":error}));
             tokio::select! {
                 _ = self.stop.cancelled() => break,
                 _ = sleep(Duration::from_secs(delay)) => {}
@@ -274,9 +270,16 @@ impl Supervisor {
                                 let _ = tx.send(config);
                             }
                         } else {
-                            self.update(|state| state.receive(&message))?;
+                            self.update(|state| {
+                                state.receive(&message);
+                                state.update_application(
+                                    &self.core,
+                                    &self.connection,
+                                    self.ssh.clone(),
+                                    message,
+                                );
+                            })?;
                             self.core.changed();
-                            self.emit(message);
                         }
                         Ok(())
                     })?,
@@ -445,7 +448,7 @@ fn framing_limits_each_record_and_skips_login_output() -> Result<()> {
     let full = format!("{snapshot}{}", " ".repeat(MAX_BYTES - snapshot.len()));
     let mut messages = Vec::new();
     let mut receive = |message: Option<Message>| {
-        messages.push(json!(message));
+        messages.push(serde_json::json!(message));
         Ok(())
     };
     frames.push(b"Welcome!\nmar", &mut receive)?;

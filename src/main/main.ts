@@ -134,7 +134,7 @@ async function openWindow() {
   handle('new-application', (id: unknown, application: unknown) => serialize(async () => {
     const connection = connections.get(z.string().parse(id));
     if (!connection) throw new Error('Unknown connection');
-    return connection.openApplication(z.enum(Object.keys(applications) as ApplicationId[]).parse(application));
+    return connection.open(undefined, 'new', false, z.enum(Object.keys(applications) as ApplicationId[]).parse(application));
   }));
   handle('retry-application', (id: unknown) => applicationOwner(z.string().parse(id)).retry());
   handle('respond-application', (id: unknown, consentId: unknown, accepted: unknown) => applicationOwner(z.string().parse(id)).respond(z.string().parse(consentId), z.boolean().parse(accepted)));

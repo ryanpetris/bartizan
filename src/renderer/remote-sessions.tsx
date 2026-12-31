@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { type Connection, type RemoteSession } from '../shared';
-import { store, connectionOf, remoteOpening, remoteRefreshing, refreshRemoteSessions, resumeRemoteSessions, remoteTerminal, select } from './store';
+import { store, connectionOf, remoteOpening, refreshRemoteSessions, resumeRemoteSessions, remoteTerminal, select } from './store';
 import { Button, Icon, IconButton, type IconName } from './ui';
 import { pageName } from './chrome';
 import { Notice, Picker, type PickerRow } from './picker';
@@ -100,7 +100,7 @@ function RemoteSessionsPage({ connection, state }: { connection: Connection; sta
         <button type="button" className="button split-more" aria-label="More Session Actions" aria-haspopup="menu" disabled={busy || !resumable.length}
           onClick={event => openMenu(event.currentTarget, [{ label: 'Take Over All', action: () => open(resumable.map(s => s.key), true) }], { stale: connectionChanges(connection.id) })}><Icon name="down" /></button>
       </div>
-      <IconButton icon="reload" label="Refresh" disabled={remoteRefreshing.has(connection.id)}
+      <IconButton icon="reload" label="Refresh" disabled={state.refreshing}
         onClick={() => void refreshRemoteSessions(connection.id)} />
     </>} />;
 }

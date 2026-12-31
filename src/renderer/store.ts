@@ -596,19 +596,8 @@ export const liveItems = (connectionId: string) =>
 export const removeConnection = (connectionId: string) =>
   run('session', api.removeConnection(connectionId), connectionId);
 
-export const remoteRefreshing = new Set<string>();
-const finishRefresh = (connectionId: string) => { remoteRefreshing.delete(connectionId); render(); };
-api.onHelperMessage('sessions.snapshot', ({ connectionId }) => finishRefresh(connectionId));
-api.onHelperMessage('helper.error', ({ connectionId }) => finishRefresh(connectionId));
-onRender(() => {
-  for (const id of remoteRefreshing) if (!connectionOf(id)?.remoteSessions) remoteRefreshing.delete(id);
-});
-export async function refreshRemoteSessions(connectionId: string) {
-  if (remoteRefreshing.has(connectionId)) return;
-  remoteRefreshing.add(connectionId); render();
-  try { await api.sendHelperMessage(connectionId, { type: 'sessions.refresh' }); }
-  catch (error) { finishRefresh(connectionId); await run('session', Promise.reject(error), connectionId); }
-}
+export const refreshRemoteSessions = (connectionId: string) =>
+  run('session', api.refreshRemoteSessions(connectionId), connectionId);
 
 export const remoteOpening = new Set<string>();
 /** The live terminal of this connection showing a session, which is what makes it one already open here. */

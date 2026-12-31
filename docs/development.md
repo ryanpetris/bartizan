@@ -121,7 +121,7 @@ The workflow requires every expected package and verifies `SHA256SUMS` before cr
 
 See [Architecture](architecture.md) for the source layout and state flow.
 
-See [Remote helper](remote-helper.md) for the session stream, message subscriptions, and socket discovery checks.
+See [Remote helper](remote-helper.md) for the session stream, remote application lifecycle, and socket discovery checks.
 
 ## Python helper
 

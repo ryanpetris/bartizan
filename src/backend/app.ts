@@ -8,7 +8,7 @@ import type { Capabilities, Connection, Event, Settings, State } from '../shared
 const operations = new Set([
   'capabilities', 'report-error', 'clear-errors', 'reload-config', 'settings', 'profile-draft',
   'validate-profile', 'profile-connect', 'profile-save', 'details', 'connect', 'disconnect',
-  'remove-connection', 'reconnect', 'helper-message', 'resume-remote-sessions', 'kill-remote-session',
+  'remove-connection', 'reconnect', 'refresh-remote-sessions', 'resume-remote-sessions', 'kill-remote-session',
   'file', 'new-files', 'close-files', 'new-terminal', 'reconnect-terminal', 'close-terminal',
   'input', 'acknowledge', 'resize', 'answer', 'new-vnc', 'reconnect-vnc', 'close-vnc', 'stop-vnc',
   'transfer-queue', 'transfer-answer', 'transfer-cancel', 'transfer-retry', 'transfer-clear',
@@ -105,9 +105,12 @@ export async function createBackend(options: BackendOptions) {
         sync(event.state);
         changed();
         return;
+      case 'application':
+        connections.get(event.connectionId)?.entries.get(event.workspaceId)?.application?.receive(event);
+        return;
       case 'open-saved': {
-        const { connectionId, key, tab } = event;
-        void serialize(async () => connections.get(connectionId)?.openSaved(key, tab))
+        const { connectionId } = event;
+        void serialize(async () => connections.get(connectionId)?.openSaved(event))
           .catch(error => reportError('session', String(error), connectionId));
         return;
       }
@@ -116,6 +119,9 @@ export async function createBackend(options: BackendOptions) {
         return;
       case 'transport':
         if (event.error && current) {
+          for (const browser of connections.values()) {
+            for (const entry of browser.entries.values()) entry.application?.coreClosed();
+          }
           sync({
             ...current,
             challenges: [],
@@ -125,9 +131,6 @@ export async function createBackend(options: BackendOptions) {
           });
           changed();
         }
-        break;
-      case 'helper':
-        connections.get(event.connectionId)?.receive(event.message);
         break;
     }
     send(event);
@@ -155,13 +158,6 @@ export async function createBackend(options: BackendOptions) {
       const handler = handlers.get(method);
       if (handler) return handler(...args);
       if (!operations.has(method)) throw new Error(`Unsupported operation: ${method}`);
-      if (method === 'connect') {
-        const target = args[0] as { profileId?: string; tab?: string };
-        if (target?.profileId && target.tab) {
-          const existing = current.connections.find(c => c.profileId === target.profileId && c.status === 'connected');
-          if (existing && connections.get(existing.id)?.showingSaved(target.tab)) return existing.id;
-        }
-      }
       if (method === 'answer' && extension?.answer(z.string().parse(args[0]), args[1])) return;
       return core.request(method, args);
     },

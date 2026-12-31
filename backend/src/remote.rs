@@ -1,3 +1,4 @@
+mod applications;
 mod channel;
 mod messages;
 mod processes;
@@ -26,6 +27,7 @@ struct State {
     installed: Option<Vec<&'static str>>,
     detection: Option<CancellationToken>,
     processes: IndexMap<String, Process>,
+    applications: IndexMap<String, applications::Application>,
     helper: Option<Helper>,
 }
 
@@ -34,6 +36,7 @@ struct Sessions {
     listed: IndexMap<String, Session>,
     errors: Vec<Failure>,
     loaded: bool,
+    refreshing: bool,
 }
 
 impl Sessions {
@@ -54,6 +57,7 @@ impl Sessions {
         }
         self.errors.clone_from(&snapshot.errors);
         self.loaded = true;
+        self.refreshing = false;
     }
 }
 
@@ -62,7 +66,7 @@ impl State {
         let mut info = json!({"processes":self.processes.values().collect::<Vec<_>>()});
         if let Some(sessions) = &self.sessions {
             info["remoteSessions"] = json!({"sessions":sessions.listed.values().collect::<Vec<_>>(),
-                "loading":!sessions.loaded,"errors":sessions.errors});
+                "loading":!sessions.loaded,"refreshing":sessions.refreshing,"errors":sessions.errors});
         }
         if let Some(installed) = &self.installed {
             info["installed"] = json!(installed)
@@ -102,7 +106,6 @@ impl State {
         if let Some(token) = self.detection.take() {
             token.cancel()
         }
-        self.fail_applications("Connection disconnected");
         self.stop_helper();
     }
 }
@@ -172,6 +175,7 @@ impl Remote {
 
     pub fn disconnect(&self, core: &Core, connection: &str) {
         if let Some(state) = self.0.lock().get_mut(connection) {
+            state.fail_applications(core, connection, "Connection disconnected");
             state.disconnect()
         }
         core.changed();
@@ -286,9 +290,20 @@ impl Remote {
         core.spec(connection)?;
         let arg = args.get(1).unwrap_or(&Value::Null);
         match method {
-            "helper-message" => {
-                ensure!(arg["type"] == "sessions.refresh", "Invalid helper request");
-                channel::written(self.refresh(connection)?).await?;
+            "refresh-remote-sessions" => {
+                let receipt = {
+                    let mut entries = self.0.lock();
+                    let state = entries.get_mut(connection).context(UNAVAILABLE)?;
+                    let sessions = state.sessions.as_ref().context(UNAVAILABLE)?;
+                    if sessions.refreshing {
+                        return Ok(Value::Null);
+                    }
+                    let sent = state.send(json!({"type":"sessions.refresh"}))?;
+                    state.sessions.as_mut().unwrap().refreshing = true;
+                    sent
+                };
+                core.changed();
+                channel::written(receipt).await?;
             }
             "resume-remote-sessions" => {
                 let keys = arg.as_array().context("Invalid session keys")?;
@@ -307,10 +322,18 @@ impl Remote {
                 command(&ssh, &stop).await?;
                 let _ = self.refresh(connection);
             }
-            "application-start" | "application-stop" | "application-respond" if core.desktop() => {
+            "application-start"
+            | "application-stop"
+            | "application-respond"
+            | "application-retry"
+            | "application-navigation"
+                if core.desktop() =>
+            {
                 let result =
                     self.application(core, connection, core.ssh(connection).ok(), method, args);
-                core.changed();
+                if method != "application-navigation" {
+                    core.changed();
+                }
                 if let Some(receipt) = result? {
                     channel::written(receipt).await?;
                 }
@@ -318,56 +341,6 @@ impl Remote {
             _ => bail!("Unknown request"),
         }
         Ok(Value::Null)
-    }
-
-    fn application(
-        &self,
-        core: &Core,
-        connection: &str,
-        ssh: Option<Connection>,
-        method: &str,
-        args: &[Value],
-    ) -> Result<Option<Receipt>> {
-        let launch = args
-            .get(1)
-            .and_then(Value::as_str)
-            .context("Invalid application launch")?;
-        let mut entries = self.0.lock();
-        let state = entries.entry(connection.to_owned()).or_default();
-        let arg = args.get(2).and_then(Value::as_str);
-        let message = match method {
-            "application-start" => {
-                let app = arg.context("Unknown application")?;
-                state.start_application(launch, app)?;
-                let Some(ssh) = ssh else {
-                    state.fail_applications("Connection disconnected");
-                    bail!("Connection disconnected")
-                };
-                state.ensure_helper(core, connection, ssh);
-                json!({"type":"applications.launch","launchId":launch,"application":app})
-            }
-            "application-stop" => {
-                if !state.stop_application(launch, arg == Some("Could not open application")) {
-                    return Ok(None);
-                }
-                json!({"type":"applications.stop","launchId":launch})
-            }
-            "application-respond" => {
-                let consent = arg.context("Consent request expired")?;
-                let accepted = args
-                    .get(3)
-                    .and_then(Value::as_bool)
-                    .context("Invalid consent response")?;
-                state.respond(launch, consent, accepted)?;
-                json!({"type":"applications.respond","launchId":launch,"consentId":consent,"accepted":accepted})
-            }
-            _ => unreachable!(),
-        };
-        let sent = state.send(message);
-        if sent.is_err() {
-            state.fail_applications(DISCONNECTED)
-        }
-        sent.map(Some)
     }
 }
 

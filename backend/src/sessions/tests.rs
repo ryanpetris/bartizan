@@ -105,3 +105,83 @@ async fn waiting_for_one_connections_cleanup_leaves_other_connections_free_to_st
     drop(cleanup);
     core.close().await;
 }
+
+#[tokio::test]
+async fn saved_pages_reuse_open_tabs_and_recover_only_on_the_same_destination() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let core = Core::new(dir.path().to_owned(), json!({"localFiles":true}))?;
+    let mut events = core.subscribe();
+    core.entries().insert(
+        "a".into(),
+        Entry {
+            info: json!({"id":"a","status":"connected"}),
+            ..Entry::default()
+        },
+    );
+    let docs = json!({"type":"browser","url":"https://example.invalid/"});
+    core.launch("a", "docs", &docs)?;
+    core.launch("a", "docs", &docs)?;
+    assert_eq!(
+        events.try_recv()?,
+        json!({"type":"open-saved","connectionId":"a","action":"open",
+        "saved":{"id":"docs","name":"docs"},"url":docs["url"]})
+    );
+    assert!(events.is_empty());
+    let report = |failed| {
+        [
+            json!("a"),
+            json!(1),
+            json!({"docs":{"workspaceId":"workspace","tabId":"tab","failed":failed}}),
+        ]
+    };
+    core.session_request("browser-tabs", &report(false)).await?;
+    core.launch("a", "docs", &docs)?;
+    assert!(events.is_empty());
+    core.session_request("browser-tabs", &report(true)).await?;
+    core.launch("a", "docs", &docs)?;
+    assert_eq!(
+        events.try_recv()?,
+        json!({"type":"open-saved","connectionId":"a","action":"navigate",
+        "workspaceId":"workspace","tabId":"tab","url":docs["url"]})
+    );
+    core.entries().get_mut("a").unwrap().active = json!({"host":"original.invalid"});
+    assert!(core.launch("a", "docs", &docs).is_err());
+    core.session_request("browser-tabs", &report(false)).await?;
+    core.launch("a", "docs", &docs)?;
+    assert!(events.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn saved_application_commands_distinguish_urls_from_builtins_and_release_failed_opens()
+-> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let core = Core::new(dir.path().to_owned(), json!({"localFiles":true}))?;
+    let mut events = core.subscribe();
+    core.entries().insert(
+        "a".into(),
+        Entry {
+            info: json!({"id":"a","status":"connected"}),
+            ..Entry::default()
+        },
+    );
+    let tab = json!({"type":"application","name":"Dashboard","url":"https://example.invalid/"});
+    core.launch("a", "board", &tab)?;
+    let open = events.try_recv()?;
+    assert_eq!(open["application"], "url");
+    assert_eq!(open["saved"]["name"], "Dashboard");
+    core.session_request(
+        "browser-tabs",
+        &[json!("a"), json!(0), json!({}), json!("board")],
+    )
+    .await?;
+    core.launch("a", "board", &tab)?;
+    assert_eq!(events.try_recv()?, open);
+    core.launch(
+        "a",
+        "editor",
+        &json!({"type":"application","builtin":"vscode"}),
+    )?;
+    assert_eq!(events.try_recv()?["application"], "vscode");
+    Ok(())
+}

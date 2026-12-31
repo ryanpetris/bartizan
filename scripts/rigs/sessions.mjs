@@ -25,11 +25,6 @@ await withDirectory('sessions', async (directory, cleanup) => {
   const config = await writeConfig(directory, { test: sshProfile(sshd), other: sshProfile(sshd) }, { terminal: { webgl: false } });
   const app = await launch(directory, config); cleanup(app.close);
   const { api, page, waitState, chooseConnection, application, errors } = app;
-  await page.evaluate(() => {
-    window.snapshotsA = []; window.snapshotsB = [];
-    window.bartizan.onHelperMessage('sessions.snapshot', event => window.snapshotsA.push(event));
-    window.bartizan.onHelperMessage('sessions.snapshot', event => window.snapshotsB.push(event));
-  });
   const id = await api('connect', { profileId: 'test' });
   await expect.poll(async () => {
     const remote = (await app.state()).connections[0]?.remoteSessions;
@@ -52,8 +47,6 @@ await withDirectory('sessions', async (directory, cleanup) => {
   cleanup(() => { if (!detached) otherClient.kill(); });
   await expect.poll(() => tmux('display-message', '-p', '-t', 'busy', '#{session_attached}').trim()).toBe('1');
   await waitState(s => s.connections[0].remoteSessions?.sessions.length === 5, 'five socket-discovered sessions');
-  await expect.poll(() => page.evaluate(() => window.snapshotsA.length)).toBeGreaterThan(0);
-  assert.deepEqual(await page.evaluate(() => window.snapshotsA), await page.evaluate(() => window.snapshotsB));
   const listed = (await app.state()).connections[0].remoteSessions.sessions;
   assert.equal(new Set(listed.map(s => s.key)).size, 5);
   assert.notEqual(listed.find(s => s.label === 'build').source, listed.find(s => s.label === 'other-server').source);
@@ -69,7 +62,7 @@ await withDirectory('sessions', async (directory, cleanup) => {
   await expect(row('busy')).toHaveAttribute('data-standing', 'attached');
   await expect(item('build').locator('.item-detail')).toContainText('1 window');
 
-  // Refresh throttles only its button. Both message subscribers still receive its snapshot.
+  // Refresh throttles only its button.
   const helperPid = Number(await readFile(pidFile, 'utf8'));
   process.kill(helperPid, 'SIGSTOP'); cleanup(() => { try { process.kill(helperPid, 'SIGCONT'); } catch {} });
   await page.waitForTimeout(150);
@@ -218,5 +211,5 @@ await withDirectory('sessions', async (directory, cleanup) => {
     catch (error) { if (error.code === 'ENOENT') return true; throw error; }
   }).toBe(true);
   tmux('has-session', '-t', 'build');
-  console.log('Socket discovery, explicit commands, message fanout, refresh interaction, helper recovery and session actions passed.');
+  console.log('Socket discovery, explicit commands, refresh interaction, helper recovery and session actions passed.');
 });

@@ -1,7 +1,4 @@
 import type { ProfileField } from './profile-fields';
-import type { ApplicationState } from './helper-messages';
-import type { RemoteSession, SessionFailure, HelperMessage, HelperRequest, HelperListener } from './helper-messages';
-export type { RemoteSession } from './helper-messages';
 import type { Spec, PublicSpec, PublicProfile } from './config-schema';
 import type { ConnectionInfo } from './main/connection-info';
 import type { ThemeId } from './themes';
@@ -109,21 +106,22 @@ export function parseDestination(input: string): { host: string; user?: string; 
   const username = value.slice(0, at);
   if (username && usernamePattern.test(username)) return { ...destination, user: username };
 }
-/**
- * Remote applications, which launch again when the connection reconnects unless their launch was cancelled. `updates`
- * launches begin by checking for a release. A `relaunches` application also launches again when the server it uses goes
- * away, and signs in through a single-use address.
- */
-export const applications: Record<'vscode' | 't3', { name: string; updates?: boolean; relaunches?: boolean }> = {
-  vscode: { name: 'Visual Studio Code', updates: true },
-  t3: { name: 'T3 Code', relaunches: true },
+export const applications = {
+  vscode: { name: 'Visual Studio Code' },
+  t3: { name: 'T3 Code' },
 };
 export type ApplicationId = keyof typeof applications;
 export type RemoteProcess = {
   id: string; name: string; status: 'starting' | 'running' | 'retrying' | 'stopping' | 'failed';
   pid?: number; message?: string;
 };
-export type RemoteSessions = { sessions: RemoteSession[]; loading: boolean; errors: SessionFailure[] };
+export type RemoteSession = {
+  source: string; key: string; label: string; group: string; detail: string; attached: boolean;
+  commands: { resume?: string; takeover?: string; stop?: string };
+  error?: string;
+};
+export type SessionFailure = { source?: string; message: string };
+export type RemoteSessions = { sessions: RemoteSession[]; loading: boolean; refreshing: boolean; errors: SessionFailure[] };
 /** `installed` lists the optional applications found on the host since it connected; it is absent until they have been looked for. */
 export type Connection = { id: string; fileSession?: string; downloads?: Download[]; profileId?: string; label: string; host: string; username?: string; port?: number; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; failure?: string; failureCode?: 'host-key-mismatch'; lost?: boolean; terminal: NonNullable<Spec['terminal']>; processes: RemoteProcess[]; remoteSessions?: RemoteSessions; installed?: ApplicationId[] };
 export type FilesTab = { id: string; connectionId: string; saved?: { id: string; name?: string }; directory?: string; localDirectory?: string };
@@ -166,6 +164,14 @@ export type Download = {
   received: number; total: number; started: number; finished?: number; error?: string;
   destination?: SaveDestination; publishing?: boolean;
 };
+export type ApplicationPhase = 'checking' | 'downloading' | 'extracting' | 'starting' | 'loading';
+export type ApplicationMessage =
+  | { type: 'applications.progress'; launchId: string; phase: ApplicationPhase; component?: string; release?: string; usingCachedRelease?: boolean; transfer?: { receivedBytes: number; totalBytes?: number } }
+  | { type: 'applications.consent'; launchId: string; consentId: string; content: { text: string; prompt?: string } }
+  | { type: 'applications.ready'; launchId: string; release?: string; view: { kind: 'browser'; url: string } }
+  | { type: 'applications.ended'; launchId: string; reason: 'cancelled' | 'stopped' | 'exited' | 'failed'; exitCode?: number; error?: { code: string; message: string } };
+/** A launch and its view; `page` follows the page it serves, which the application navigates itself once that page is open. */
+export type ApplicationState = { application: ApplicationId; event: ApplicationMessage; page?: 'loading' | 'open' };
 /** A browser session; `name` is the name the user gave it, and `closedTabs` how many closed tabs it can reopen. */
 export type Workspace = { application?: ApplicationState | { application: 'url'; event?: never }; id: string; connectionId: string; color?: number; name?: string; tabs: BrowserTab[]; activeTab?: string; closedTabs: number };
 /** An address as a page is named after it: without its scheme, without a trailing slash, and with its escapes read. */
@@ -242,7 +248,7 @@ export type State = {
   capabilities: Capabilities; settings: Settings; configError?: string; profiles: PublicProfile[]; defaults: PublicSpec; builtins: PublicSpec; configured: ProfileField[]; file: string; connections: Connection[]; terminals: TerminalSession[]; vncs: VncSession[]; files: FilesTab[]; workspaces: Workspace[]; challenges: AuthChallenge[] };
 export type FullscreenMode = false | 'window' | 'content';
 /** `transport` reports the page losing its link to the backend, with `error`, and regaining it, without. */
-export type Event = TransferEvent | { type: 'fullscreen'; mode: FullscreenMode } | { type: 'helper'; connectionId: string; message: HelperMessage } | { type: 'transport'; error?: string } | { type: 'select-browser'; id: string } | { type: 'state'; state: State } | { type: 'data'; id: string; data: string } | { type: 'errors'; log: ErrorLog; initial?: boolean } | { type: 'browser-shortcut'; id: string; action: PageKeyAction } | { type: 'open-settings' }
+export type Event = TransferEvent | { type: 'fullscreen'; mode: FullscreenMode } | { type: 'transport'; error?: string } | { type: 'select-browser'; id: string } | { type: 'state'; state: State } | { type: 'data'; id: string; data: string } | { type: 'errors'; log: ErrorLog; initial?: boolean } | { type: 'browser-shortcut'; id: string; action: PageKeyAction } | { type: 'open-settings' }
   /**
    * A menu to show at a point of the application page, drawn for the main process or the web client; it closes once
    * connection `connectionId` connects or disconnects. Choosing an item, or closing the menu, is reported with
@@ -370,8 +376,7 @@ export interface API {
   disconnect(id: string): Promise<void>;
   removeConnection(id: string): Promise<void>;
   reconnect(id: string): Promise<string>;
-  sendHelperMessage(connectionId: string, message: HelperRequest): Promise<void>;
-  onHelperMessage<T extends HelperMessage['type']>(type: T, callback: HelperListener<T>): () => void;
+  refreshRemoteSessions(connectionId: string): Promise<void>;
   resumeRemoteSessions(connectionId: string, keys: string[], takeover: boolean): Promise<string[]>;
   killRemoteSession(connectionId: string, key: string): Promise<void>;
   file(session: string | null, request: import('./file-operations').FileRequest): Promise<import('./file-operations').FileResult>;

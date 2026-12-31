@@ -132,7 +132,7 @@ test('saved tab summaries omit commands and VNC secrets and respect desktop capa
 test('web clients cannot access local files or desktop operations', async t => {
   const { root, core } = await startCore(t, false);
   await assert.rejects(core.request('file', [null, { action: 'list', path: root }]), /desktop/);
-  for (const method of ['application-start', 'application-stop', 'application-respond', 'transfer-queue', 'transfer-publish', 'browser-tabs']) {
+  for (const method of ['application-start', 'application-stop', 'application-respond', 'application-retry', 'application-navigation', 'transfer-queue', 'transfer-publish', 'browser-tabs']) {
     await assert.rejects(core.request(method), /Unsupported operation/);
   }
 });

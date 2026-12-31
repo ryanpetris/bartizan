@@ -22,7 +22,7 @@ test('disconnected sessions keep their terminals and follow profile and settings
   assert.equal(current.terminals.find(tab => tab.id === terminal.id)?.status, 'closed');
   assert.equal(current.connections.find(c => c.id === inherited)?.terminal.font_size, 22);
   assert.equal(current.connections.find(c => c.id === overridden)?.terminal.font_size, 18);
-  await assert.rejects(core.request('helper-message', [inherited, { type: 'applications.launch', launchId: 'one', application: 'vscode' }]), /Invalid helper request/);
+  await assert.rejects(core.request('refresh-remote-sessions', [inherited]), /Session integration is unavailable/);
 
   writeProfiles(root, { inherit: 'terminal: {font_size: 24}' });
   await core.request('reload-config');

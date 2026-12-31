@@ -193,7 +193,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await expect(page.locator('.process-row')).toHaveCount(1);
   await expect(page.locator('.process-row')).toContainText('Bartizan Helper');
   const stopped = await page.evaluate(() => window.processSnapshots);
-  assert.ok(stopped.some(records => records.some(record => record.status === 'stopping' && record.id === first.application.launchId)));
+  assert.ok(stopped.some(records => records.some(record => record.status === 'stopping' && record.id === first.application.event.launchId)));
   assert.ok(stopped.every(records => records.every(record => record.status !== 'stopped')));
   process.kill(firstHelperPid, 'SIGKILL');
   await waitState(s => !s.connections[0].processes.some(p => p.name === 'Bartizan Helper'), 'idle helper exits');
@@ -271,7 +271,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   process.kill(previousHelper, 'SIGTERM');
   await expect.poll(() => page.evaluate(id => window.processSnapshots.some(records => records.some(record => record.id === id && record.status === 'retrying' && record.pid === undefined)), helperRecord.id)).toBe(true);
   await expect.poll(async () => { const pid = Number(await readFile(helperPid, 'utf8')); return pid > 0 && pid !== previousHelper; }).toBe(true);
-  await api('sendHelperMessage', connection, { type: 'sessions.refresh' });
+  await api('refreshRemoteSessions', connection);
   await waitState(s => s.connections[0].remoteSessions?.sessions.some(x => x.label === 'application-rig'), 'discovery survives helper restart');
   await expect.poll(async () => (await app.state()).connections[0].processes.find(record => record.id === helperRecord.id)?.status).toBe('running');
   assert.notEqual((await app.state()).connections[0].processes.find(record => record.id === helperRecord.id).pid, helperRecord.pid);
@@ -316,7 +316,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await api('reconnect', connection);
   await waitState(s => s.connections[0].status === 'connected');
   const readyState = await waitState(s => s.workspaces.find(w => w.id === racing)?.application.event.type === 'applications.ready');
-  const racingLaunch = readyState.workspaces.find(w => w.id === racing).application.launchId;
+  const racingLaunch = readyState.workspaces.find(w => w.id === racing).application.event.launchId;
   const pausedHelper = Number(await readFile(helperPid, 'utf8'));
   process.kill(pausedHelper, 'SIGSTOP');
   cleanup(() => { try { process.kill(pausedHelper, 'SIGCONT'); } catch {} });
@@ -341,12 +341,12 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   // Waits for this many T3 Code sessions, each ready with a launch other than those given.
   const t3Ready = (count, label, previous = []) => waitState(s => {
     const sessions = t3Sessions(s);
-    return sessions.length === count && sessions.every(w => w.application.event.type === 'applications.ready' && !previous.includes(w.application.launchId));
+    return sessions.length === count && sessions.every(w => w.application.event.type === 'applications.ready' && !previous.includes(w.application.event.launchId));
   }, label);
-  const launches = state => t3Sessions(state).map(w => w.application.launchId);
+  const launches = state => t3Sessions(state).map(w => w.application.event.launchId);
   const closeT3 = async session => {
     await api('browser', session.id, 'close-workspace');
-    await waitState(s => !s.connections[0].processes.some(record => record.id === session.application.launchId), 'T3 Code launch ended');
+    await waitState(s => !s.connections[0].processes.some(record => record.id === session.application.event.launchId), 'T3 Code launch ended');
   };
   // A tab reports its page's title until the main process hears that the page replacing it has committed, so the script
   // may run in a document with nothing in it yet, or in a frame being replaced.

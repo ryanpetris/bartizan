@@ -47,7 +47,7 @@ test('the desktop bridge keeps browser operations private and merges local state
   });
   t.after(() => backend.close());
   for (const method of ['attach', 'detach', 'snapshot', 'browser-tabs', 'enable-integration', 'application-start',
-    'application-stop', 'application-respond', 'read-vnc', 'write-vnc', 'transfer-publish']) {
+    'application-stop', 'application-respond', 'application-retry', 'application-navigation', 'read-vnc', 'write-vnc', 'transfer-publish']) {
     await assert.rejects(backend.request(method, []), /Unsupported operation/);
   }
   await backend.request('answer', ['browser', null]);
@@ -64,8 +64,8 @@ test('the desktop bridge keeps browser operations private and merges local state
   assert.deepEqual(loaded.connections, [{ id, status: 'connected', downloads: [] }]);
   assert.equal(browser.port, 1234);
   const open = t.mock.method(browser, 'open', async () => 'workspace');
-  emit({ type: 'open-saved', connectionId: id, key: 'wiki', tab: { type: 'browser', url: 'https://example.invalid/' } });
   emit({ type: 'publish-progress', id: 'download', bytes: 10 });
+  emit({ type: 'open-saved', connectionId: id, action: 'open', saved: { id: 'wiki', name: 'wiki' }, url: 'https://example.invalid/' });
   emit({ type: 'transfer-progress', connectionId: id, id: 'file', bytes: 50 });
   await Promise.resolve();
   assert.deepEqual(open.mock.calls[0].arguments.at(-1), { id: 'wiki', name: 'wiki' });

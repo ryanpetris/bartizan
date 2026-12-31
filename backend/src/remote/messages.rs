@@ -109,12 +109,12 @@ pub(super) struct Content {
 #[derive(Debug, Deserialize, Serialize)]
 pub(super) struct View {
     kind: String,
-    url: String,
+    pub(super) url: String,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 pub(super) struct ApplicationError {
-    code: String,
+    pub code: String,
     pub message: String,
 }
 
@@ -211,7 +211,7 @@ pub(super) enum Reason {
     Failed,
 }
 
-pub(super) fn valid_launch(id: &str) -> bool {
+fn valid_launch(id: &str) -> bool {
     (1..=128).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 

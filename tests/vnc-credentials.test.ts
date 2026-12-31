@@ -21,7 +21,7 @@ const documentStub = {
   addEventListener() {},
 };
 const api = new Proxy(
-  { onHelperMessage() {} },
+  {},
   { get: (target, key) => Reflect.get(target, key) ?? (() => Promise.resolve()) },
 );
 Object.assign(globalThis, {

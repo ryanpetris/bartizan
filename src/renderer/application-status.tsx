@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { applications, applicationShowsPage, formatBytes, type Workspace } from '../shared';
+import { applicationShowsPage, formatBytes, type Workspace } from '../shared';
 import { api, run, store, select, activeTab, applicationIcon } from './store';
 import { Button, Icon } from './ui';
 
@@ -62,7 +62,7 @@ export function ApplicationStatus({ workspace }: { workspace: Workspace }) {
           </div>
         </div>
         <footer className="dialog-actions">
-          <Button disabled={!connected} onClick={() => void run('application', event.type === 'applications.ended' || applications[application.application].relaunches ? api.retryApplication(workspace.id) : api.browser(workspace.id, 'reload', tab!.id), workspace.connectionId)}>Retry</Button>
+          <Button disabled={!connected} onClick={() => void run('application', api.retryApplication(workspace.id), workspace.connectionId)}>Retry</Button>
         </footer>
       </> : state === 'ended' && event.type === 'applications.ended' ? <>
         <p className="application-ended" role="status">{event.reason === 'cancelled' ? 'Cancelled' : 'Stopped'}</p>

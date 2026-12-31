@@ -254,10 +254,16 @@ impl Core {
             method if self.desktop() && method.starts_with("transfer-") => {
                 self.transfers().request(self, method, args).await?
             }
-            "helper-message" | "resume-remote-sessions" | "kill-remote-session" => {
+            "refresh-remote-sessions" | "resume-remote-sessions" | "kill-remote-session" => {
                 self.remote().request(self, method, args).await?
             }
-            "application-start" | "application-stop" | "application-respond" if self.desktop() => {
+            "application-start"
+            | "application-stop"
+            | "application-respond"
+            | "application-retry"
+            | "application-navigation"
+                if self.desktop() =>
+            {
                 self.remote().request(self, method, args).await?
             }
             "new-terminal" | "reconnect-terminal" | "close-terminal" | "input" | "resize"
