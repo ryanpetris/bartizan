@@ -150,7 +150,7 @@ test('backend enforces desktop capability, session ownership and separate binary
   let owned!: Sessions;
   const backend = await createBackend({
     config: directory,
-    capabilities: { embeddedBrowser: false, externalBrowser: false, nativeFilePicker: false, vnc: true },
+    capabilities: { embeddedBrowser: false, externalBrowser: false, localFiles: false, vnc: true },
     send: event => events.push(event), extend({ sessions }) {
       owned = sessions; sessions.entries.set(connection.info.id, connection);
       return { state: () => ({ workspaces: [], challenges: [] }), answer: () => false, replay() {}, close() {} };
@@ -182,7 +182,7 @@ test('backend enforces desktop capability, session ownership and separate binary
     rmSync(directory, { recursive: true, force: true });
   }
   const webDirectory = mkdtempSync(join(tmpdir(), 'bartizan-vnc-web-'));
-  const web = await createBackend({ config: webDirectory, capabilities: { embeddedBrowser: false, externalBrowser: false, nativeFilePicker: false, vnc: false }, send() {} });
+  const web = await createBackend({ config: webDirectory, capabilities: { embeddedBrowser: false, externalBrowser: false, localFiles: false, vnc: false }, send() {} });
   try {
     assert.equal(web.state().capabilities.vnc, false);
     for (const method of ['new-vnc', 'reconnect-vnc', 'close-vnc', 'stop-vnc']) await assert.rejects(web.request(method, [randomUUID(), randomUUID(), randomUUID()]), /desktop/);

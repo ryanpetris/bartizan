@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { Files } from '../backend/files';
+import type { FilesTab } from '../shared';
 import { Processes } from './processes';
 import { userInfo } from 'node:os';
 import { remoteCommand, loginCommand, terminalCommand } from './remote-sessions';
@@ -27,6 +30,17 @@ export function destination(spec: Spec) {
 }
 export class ConnectionController {
   readonly terminals = new Map<string, TerminalController>();
+  readonly files = new Map<string, FilesTab>();
+  private filesOnly = false;
+  remoteFiles?: Files;
+  newFiles(directory?: string, saved?: FilesTab['saved'], localDirectory?: string) {
+    const existing = saved && [...this.files.values()].find(tab => tab.saved?.id === saved.id);
+    if (existing) return existing.id;
+    const id = randomUUID();
+    this.files.set(id, { id, connectionId: this.info.id, saved, directory, localDirectory });
+    this.changed();
+    return id;
+  }
   readonly vncs = new Map<string, VncController>();
   readonly remoteSessions = new Map<string, RemoteSession>();
   private readonly remoteTerminals = new Map<string, TerminalController>();
@@ -34,7 +48,7 @@ export class ConnectionController {
   readonly processes = new Processes(snapshot => { this.info.processes = snapshot; this.changed(); });
   private transport?: SshConnection;
   get port() { return this.transport?.port ?? 0; }
-  get ended() { return this.transport?.ended ?? Promise.resolve(); }
+  get closing() { return this.transport?.closing; }
   helper?: RemoteHelper;
   browsers?: Browsers;
   readonly applications = new Map<string, ApplicationSession>();
@@ -58,7 +72,7 @@ export class ConnectionController {
   private configure() {
     this.info.label = this.spec.name ?? this.info.profileId ?? this.spec.host!;
     this.info.terminal = this.spec.terminal!;
-    this.integration.sync(this.spec.remote_sessions!);
+    this.integration.sync(!this.filesOnly && this.spec.remote_sessions!);
   }
   setHelperNeeded(consumer: object, needed: boolean) {
     if (needed) this.helperUsers.add(consumer);
@@ -67,7 +81,7 @@ export class ConnectionController {
   }
   readonly pendingTabs = new Map<string, () => void>();
   get hasTabs() {
-    return this.pendingTabs.size > 0 || this.terminals.size > 0 || this.vncs.size > 0 || [...this.browsers?.entries.values() ?? []].some(b => b.tabs.size);
+    return this.files.size > 0 || this.pendingTabs.size > 0 || this.terminals.size > 0 || this.vncs.size > 0 || [...this.browsers?.entries.values() ?? []].some(b => b.tabs.size);
   }
   private get destinationChanged() {
     return this.transport && (!this.spec.host || destination(this.transport.spec) !== destination(this.spec));
@@ -77,7 +91,13 @@ export class ConnectionController {
   }
   async openSavedTab(id: string, tab: SavedTab) {
     if (this.info.status !== 'connected') throw new Error('Connection is not connected');
+    if (tab.type === 'files') {
+      this.checkSavedDestination();
+      this.newFiles(tab.directory, { id, name: tab.name });
+      return;
+    }
     const saved = { id, name: tab.name ?? id };
+    this.enableIntegration();
     if (tab.type === 'terminal') {
       const existing = [...this.terminals.values()].find(t => t.info.saved?.id === id);
       if (existing && existing.info.status !== 'closed') return;
@@ -124,6 +144,7 @@ export class ConnectionController {
     }
   }
   async openApplication(application: ApplicationId, saved?: SavedTabRef) {
+    this.enableIntegration();
     if (!this.browsers) throw new Error('Embedded browsers are unavailable');
     const id = await this.browsers.open(undefined, 'new', false, { name: saved?.name ?? applications[application].name, application: ApplicationSession.initial(application) }, saved);
     const browser = this.browsers.entries.get(id)!;
@@ -157,23 +178,26 @@ export class ConnectionController {
     if (!this.helper) throw new Error('Remote helper is disconnected');
     await this.helper.send(message);
   }
-  async connect(initialTerminal = true): Promise<void> {
+  async connect(initialTerminal = true, filesOnly = this.filesOnly): Promise<void> {
     if (this.disposed) throw new Error('Connection is removed');
     if (this.info.status !== 'closed') throw new Error('Disconnect before reconnecting');
-    await this.ended;
+    await this.transport?.ended;
     if (this.info.status !== 'closed') return;
     const spec = validateConnection(this.configuration.catalog, this.info.profileId, this.spec);
-    if (this.destinationChanged && ([...this.terminals.values(), ...this.vncs.values()].some(t => t.info.saved)
+    if (this.destinationChanged && ([...this.files.values()].some(tab => tab.saved) || [...this.terminals.values(), ...this.vncs.values()].some(t => t.info.saved)
         || [...this.browsers?.entries.values() ?? []].some(b => b.info.tabs.some(t => t.saved))))
       throw new Error('SSH destination changed. Close saved tabs before reconnecting.');
     Object.assign(this.info, { host: spec.host!, username: spec.user, port: spec.port, status: 'connecting', exitCode: undefined, failure: undefined, lost: undefined });
     this.sshFailure(undefined, this.info.id, this.info.label);
+    this.filesOnly = filesOnly && !this.terminals.size && !this.vncs.size && !this.browsers?.entries.size;
     const initial = initialTerminal ? this.openInitialTerminal() : undefined;
     let diagnosticTerminal = initial;
     const transport = this.transport = new SshConnection({ ...spec, host: sshHost(spec.host!) }, this.info.id, this.info.profileId, this.challenges,
       () => {
         diagnosticTerminal = undefined;
-        this.info.status = 'connected'; this.integration.sync(this.spec.remote_sessions!); this.browsers?.sync();
+        this.remoteFiles = new Files(transport);
+        this.info.fileSession = randomUUID();
+        this.info.status = 'connected'; this.integration.sync(!this.filesOnly && this.spec.remote_sessions!); this.browsers?.sync();
         // An explicit launch uses the definition selected in Connect, including any edits since the previous attempt.
         const resume = (tab: TerminalController | VncController) => tab.reconnectOnConnect && !(tab.info.saved && this.pendingTabs.has(tab.info.saved.id));
         for (const terminal of this.terminals.values()) if (resume(terminal)) this.startTerminal(terminal);
@@ -181,7 +205,7 @@ export class ConnectionController {
         for (const browser of this.browsers?.entries.values() ?? []) { const event = browser.info.application?.event; if (event?.type === 'applications.ended' && event.reason !== 'cancelled') browser.application?.retry(true); }
         for (const launch of this.pendingTabs.values()) launch();
         this.pendingTabs.clear();
-        void this.detect(transport);
+        if (!this.filesOnly) void this.detect(transport);
         this.changed();
       },
       (exitCode, failure) => {
@@ -216,7 +240,15 @@ export class ConnectionController {
       this.changed();
     }
   }
+  enableIntegration() {
+    if (this.filesOnly) {
+      this.filesOnly = false;
+      this.integration.sync(this.spec.remote_sessions!);
+      if (this.transport?.connected) void this.detect(this.transport);
+    }
+  }
   private allocateTerminal(remoteSession?: TerminalSession['remoteSession']) {
+    this.enableIntegration();
     const terminal = new TerminalController(this, this.data, remoteSession);
     this.terminals.set(terminal.info.id, terminal); this.terminalIndex.set(terminal.info.id, terminal);
     if (remoteSession) this.remoteTerminals.set(remoteSession.key, terminal);
@@ -295,6 +327,7 @@ export class ConnectionController {
   }
   newVnc(destination: VncDestination) {
     if (this.info.status !== 'connected') throw new Error('Connection is not connected');
+    this.enableIntegration();
     const vnc = new VncController(this, destination);
     this.vncs.set(vnc.info.id, vnc);
     vnc.start(this.transport!);
@@ -342,6 +375,8 @@ export class ConnectionController {
   }
   private disconnected() {
     this.pendingTabs.clear();
+    this.info.fileSession = undefined;
+    this.remoteFiles = undefined;
     this.info.installed = undefined;
     this.integration.sync(false);
     for (const application of this.applications.values()) application.fail('Connection disconnected');
@@ -353,8 +388,9 @@ export class ConnectionController {
   async disconnect() {
     Object.assign(this.info, { status: 'closed', exitCode: undefined, failure: undefined, lost: undefined });
     this.sshFailure(undefined, this.info.id, this.info.label);
+    const files = this.remoteFiles;
     this.disconnected(); this.changed();
-    await this.transport?.stop();
+    await this.transport?.stop(files?.release());
   }
   async dispose() {
     this.disposed = true;

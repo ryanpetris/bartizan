@@ -27,6 +27,7 @@ export class BrowserWindowController {
   }
   open(connection: ConnectionController, ...args: Parameters<Browsers['open']>) {
     if (!connection.browsers) throw new Error('Embedded browsers are unavailable');
+    connection.enableIntegration();
     return connection.browsers.open(...args);
   }
   action(id: string, ...args: Parameters<BrowserSession['action']>) { return this.owner(id).action(...args); }

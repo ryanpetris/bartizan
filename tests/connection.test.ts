@@ -1,5 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { setImmediate } from 'node:timers/promises';
+import { join } from 'node:path';
+import { createBackend } from '../src/backend/app';
+import { SshChannel } from '../src/main/ssh-channel';
+import { writeProfiles } from './config-fixture';
 import type { Challenges } from '../src/main/challenges';
 import type { RemoteHelper } from '../src/main/remote-helper';
 import { ConnectionController } from '../src/main/connection';
@@ -7,7 +14,7 @@ import { Sessions } from '../src/main/sessions';
 import { SshConnection } from '../src/main/ssh-connection';
 import { TerminalController } from '../src/main/terminal';
 import { Configuration } from '../src/core/configuration';
-import { defaultSettings } from '../src/shared';
+import { defaultSettings, type ConnectTarget } from '../src/shared';
 
 function catalog() {
   return { root: '', defaults: {}, settings: { ...defaultSettings, remote_sessions: false },
@@ -59,7 +66,7 @@ test('a connection retains its controller and terminal ownership across transpor
   t.mock.method(SshConnection.prototype, 'stop', async function (this: SshConnection) { (this as unknown as { finish(): void }).finish(); });
   const sessions = new Sessions({} as Challenges, () => {}, () => {}, () => {}, config);
   try {
-    const id = await sessions.create({}, 'inherit', { initialTerminal: false });
+    const id = await sessions.create(sessions.select({ profileId: 'inherit' }), { initialTerminal: false });
     const controller = sessions.get(id);
     const terminal = new TerminalController(controller, () => {});
     controller.terminals.set(terminal.info.id, terminal); sessions.terminals.set(terminal.info.id, terminal);
@@ -88,23 +95,70 @@ test('a destination has one connection entry, compared by its effective host, us
   t.mock.method(SshConnection.prototype, 'start', async () => {});
   t.mock.method(SshConnection.prototype, 'stop', async function (this: SshConnection) { (this as unknown as { finish(): void }).finish(); });
   const sessions = new Sessions({} as Challenges, () => {}, () => {}, () => {}, config);
-  const options = { initialTerminal: false, destination: true };
+  const connect = (target: ConnectTarget) => sessions.create(sessions.select(target), { initialTerminal: false });
   try {
-    const id = await sessions.create({ host: '[::1]' }, undefined, options);
+    const id = await connect({ host: '[::1]' });
     config.publish({ ...config.catalog, settings: { ...config.catalog.settings, ui: { ...config.catalog.settings.ui, color_mode: 'light' } } });
     assert.equal(sessions.get(id).spec.host, '::1');
-    for (const target of [{ host: '0:0:0:0:0:0:0:1' }, { host: '::1', user: 'admin', port: 2222 }]) assert.equal(await sessions.create(target, undefined, options), id);
+    for (const target of [{ host: '0:0:0:0:0:0:0:1' }, { host: '::1', user: 'admin', port: 2222 }]) assert.equal(await connect(target), id);
     const others = [{ host: '::1', port: 22 }, { host: '::1', user: 'root' }];
-    for (const target of others) assert.notEqual(await sessions.create(target, undefined, options), id);
-    assert.equal(await sessions.create({ host: 'Example.Invalid' }, undefined, options), await sessions.create({ host: 'example.invalid' }, undefined, options));
-    assert.notEqual(await sessions.create({}, 'inherit', { initialTerminal: false }), await sessions.create({ host: 'example.invalid', user: 'admin', port: 2222 }, undefined, options));
+    for (const target of others) assert.notEqual(await connect(target), id);
+    assert.equal(await connect({ host: 'Example.Invalid' }), await connect({ host: 'example.invalid' }));
+    assert.notEqual(await connect({ profileId: 'inherit' }), await connect({ host: 'example.invalid', user: 'admin', port: 2222 }));
     await sessions.get(id).disconnect();
-    assert.equal(await sessions.create({ host: '::1' }, undefined, options), id);
+    assert.equal(await connect({ host: '::1' }), id);
     assert.equal(sessions.get(id).info.status, 'connecting');
     // A connection made otherwise, such as from the form, is not one a destination finds.
-    assert.notEqual(await sessions.create({ host: '::1' }, undefined, { initialTerminal: false }), id);
+    assert.notEqual(await sessions.create({ overrides: { host: '::1' } }, { initialTerminal: false }), id);
     await sessions.get(id).disconnect();
-    assert.equal(await sessions.create({ host: '::1' }, undefined, options), id);
+    assert.equal(await connect({ host: '::1' }), id);
     assert.equal(sessions.entries.size, 6);
   } finally { await sessions.close(); }
 });
+
+for (const action of ['reconnect', 'remove-connection', 'connect', 'destination', 'reconnect-terminal', 'reconnect-vnc']) {
+  test(`a stalled upload during ${action} leaves other connections free to start`, async t => {
+    const config = mkdtempSync(join(tmpdir(), 'bartizan-connections-'));
+    t.after(() => rmSync(config, { recursive: true, force: true }));
+    writeProfiles(config, { first: 'host: first.invalid', second: 'host: second.invalid' });
+    let release!: () => void;
+    const cleanup = new Promise<void>(resolve => { release = resolve; });
+    t.mock.method(SshConnection.prototype, 'start', function (this: SshConnection) {
+      const ssh = this as unknown as { establish(): void; finish(): void; child?: { kill(): void } };
+      ssh.child = { kill: () => { ssh.child = undefined; this.connected = false; ssh.finish(); } };
+      ssh.establish();
+    });
+    t.mock.method(SshConnection.prototype, 'open', () => new SshChannel(() => {}));
+    t.mock.method(SshConnection.prototype, 'file', async ({ action }: { action: string }) => {
+      if (action === 'delete') await cleanup;
+    });
+    const backend = await createBackend({
+      config, send() {}, capabilities: { embeddedBrowser: false, externalBrowser: false, localFiles: false, vnc: true },
+    });
+    t.after(async () => { release(); await backend.close(); });
+    const target = action === 'destination' ? { host: '[::1]' } : { profileId: 'first' };
+    const id = await backend.request('connect', [target]);
+    const session = backend.state().connections[0].fileSession;
+    await backend.request('file', [session, { action: 'open', path: '/partial', write: true }]);
+    const args = action === 'reconnect-terminal' ? [backend.state().terminals[0].id]
+      : action === 'reconnect-vnc' ? [id, await backend.request('new-vnc', [id])]
+      : action === 'connect' || action === 'destination' ? [target] : [id];
+    const disconnect = backend.request('disconnect', [id]);
+    const pending = backend.request(action === 'destination' ? 'connect' : action, args);
+    const invalid = action === 'connect' && assert.rejects(Promise.race([
+      backend.request('connect', [{ profileId: 'first', tab: 'missing' }]), setImmediate(),
+    ]), /Unknown or unavailable saved tab/);
+    const other = backend.request('connect', [{ profileId: 'second' }]);
+    await setImmediate();
+    const during = backend.state().connections.map(c => c.status);
+    release();
+    await Promise.all([disconnect, pending, other, invalid]);
+    assert.deepEqual(during, ['closed', 'connected']);
+    const first = backend.state().connections.find(c => c.id === id);
+    if (action === 'remove-connection') assert.equal(first, undefined);
+    else {
+      assert.equal(first?.status, 'connected');
+      assert.notEqual(first?.fileSession, session);
+    }
+  });
+}

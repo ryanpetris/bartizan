@@ -115,6 +115,7 @@ dependencies = [
  "anyhow",
  "base64",
  "fast-socks5",
+ "futures",
  "russh",
  "russh-sftp",
  "serde",

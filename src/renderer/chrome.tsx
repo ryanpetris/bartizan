@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { browserSessionName } from '../shared';
 import { Icon, IconButton, colorStyle, keyHint } from './ui';
-import { api, run, store, select, showConnect, connectionOf, terminalName, activeTab, sessionColor, connectionStatus, statusText, failed, reconnect, onViewActivated, focusView, reconnectTerminal, terminalState, vncName } from './store';
+import { api, run, store, select, showConnect, connectionOf, filesName, terminalName, activeTab, sessionColor, connectionStatus, statusText, failed, reconnect, onViewActivated, focusView, reconnectTerminal, terminalState, vncName } from './store';
 import { vncStatus } from './vnc';
 import { openSettings } from './settings';
 import { openMenu } from './menu';
@@ -14,14 +14,16 @@ export function viewContext() {
   const selection = store.selection;
   const terminal =
     selection?.kind === 'terminal' ? store.state.terminals.find((t) => t.id === selection.id) : undefined;
+  const files = selection?.kind === 'files' ? store.state.files.find(tab => tab.id === selection.id) : undefined;
   const vnc = selection?.kind === 'vnc' ? store.state.vncs.find((v) => v.id === selection.id) : undefined;
   const workspace =
     selection?.kind === 'browser' ? store.state.workspaces.find((w) => w.id === selection.id) : undefined;
   const owner = connectionOf(
-    terminal?.connectionId ?? vnc?.connectionId ?? workspace?.connectionId ?? (selection?.kind === 'connection' || selection?.kind === 'remote' || selection?.kind === 'details' ? selection.id : ''),
+    terminal?.connectionId ?? files?.connectionId ?? vnc?.connectionId ?? workspace?.connectionId ?? (selection?.kind === 'connection' || selection?.kind === 'remote' || selection?.kind === 'details' ? selection.id : ''),
   );
   const name = terminal
     ? terminalName(terminal)
+    : files ? filesName(files)
     : vnc
       ? vncName(vnc)
     : workspace
@@ -31,7 +33,7 @@ export function viewContext() {
         : selection?.kind === 'connect'
           ? pageName.connect
           : '';
-  return { terminal, vnc, workspace, owner, name };
+  return { terminal, files, vnc, workspace, owner, name };
 }
 export function Brand() {
   return (
@@ -64,8 +66,8 @@ export function HomeButton({ children }: { children?: ReactNode }) {
 }
 /** The window's title, which names what is in view. */
 export function windowTitle() {
-  const { owner, name, terminal, vnc, workspace } = viewContext();
-  if (owner && name && (terminal || vnc || workspace)) return `${name} · ${owner.label} — Bartizan`;
+  const { owner, name, terminal, files, vnc, workspace } = viewContext();
+  if (owner && name && (terminal || files || vnc || workspace)) return `${name} · ${owner.label} — Bartizan`;
   if (owner) return `${owner.label}${name ? ` · ${name}` : ''} — Bartizan`;
   return name ? `${name} — Bartizan` : 'Bartizan';
 }

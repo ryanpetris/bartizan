@@ -128,7 +128,8 @@ export type RemoteProcess = {
 export type ProcessReport = RemoteProcess | { id: string; status: 'stopped' };
 export type RemoteSessions = { sessions: RemoteSession[]; loading: boolean; errors: SessionFailure[] };
 /** `installed` lists the optional applications found on the host since it connected; it is absent until they have been looked for. */
-export type Connection = { id: string; profileId?: string; label: string; host: string; username?: string; port?: number; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; failure?: string; lost?: boolean; terminal: NonNullable<Spec['terminal']>; processes: RemoteProcess[]; remoteSessions?: RemoteSessions; installed?: ApplicationId[] };
+export type Connection = { id: string; fileSession?: string; profileId?: string; label: string; host: string; username?: string; port?: number; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; failure?: string; lost?: boolean; terminal: NonNullable<Spec['terminal']>; processes: RemoteProcess[]; remoteSessions?: RemoteSessions; installed?: ApplicationId[] };
+export type FilesTab = { id: string; connectionId: string; saved?: { id: string; name?: string }; directory?: string; localDirectory?: string };
 export type SavedTabRef = { id: string; name: string };
 export type TerminalSession = { manual?: boolean; saved?: SavedTabRef; remoteSession?: RemoteSession; id: string; connectionId: string; status: 'connecting' | 'connected' | 'closed'; attempt?: string; exitCode?: number; failure?: string };
 export const terminalInputInterrupted = 'Terminal input interrupted.';
@@ -150,8 +151,8 @@ export type CertificateChallenge = { id: string; url: string; origin: string; er
  * page's own request until answered, and `blockedCertificate` is one a resource of the page on show was refused for.
  */
 export type BrowserTab = { saved?: SavedTabRef; id: string; title: string; url: string; loading: boolean; canBack: boolean; canForward: boolean; error?: string; certificate?: CertificateChallenge; blockedCertificate?: CertificateChallenge; audible: boolean; muted: boolean; zoom: number; devtools: boolean };
-/** A download whose save location has been chosen; sizes are in bytes, and `total` is 0 when unknown. */
-export type Download = { id: string; name: string; state: 'progressing' | 'completed' | 'cancelled' | 'failed'; received: number; total: number };
+export type SaveDestination = { remote: boolean; path: string; replace: boolean };
+export type Download = { id: string; name: string; state: 'progressing' | 'completed' | 'cancelled' | 'failed'; received: number; total: number; choosing?: boolean; error?: string; saved?: { remote: boolean; path: string } };
 /** A browser session; `name` is the name the user gave it, and `closedTabs` how many closed tabs it can reopen. */
 export type Workspace = { application?: ApplicationState | { application: 'url'; event?: never }; id: string; connectionId: string; color?: number; name?: string; tabs: BrowserTab[]; activeTab?: string; downloads: Download[]; closedTabs: number };
 /** An address as a page is named after it: without its scheme, without a trailing slash, and with its escapes read. */
@@ -221,9 +222,9 @@ export type BrowserChallenge = { id: string; workspaceId: string; tabId: string;
 export type AuthChallenge = Challenge | BrowserChallenge;
 export type AuthAnswer = string | null | { username: string; password: string };
 /** `externalBrowser` is whether links can open in the system browser. */
-export type Capabilities = { embeddedBrowser: boolean; nativeFilePicker: boolean; externalBrowser: boolean; vnc: boolean };
+export type Capabilities = { embeddedBrowser: boolean; localFiles: boolean; externalBrowser: boolean; vnc: boolean };
 export type State = {
-  capabilities: Capabilities; settings: Settings; configError?: string; profiles: PublicProfile[]; defaults: PublicSpec; file: string; connections: Connection[]; terminals: TerminalSession[]; vncs: VncSession[]; workspaces: Workspace[]; challenges: AuthChallenge[] };
+  capabilities: Capabilities; settings: Settings; configError?: string; profiles: PublicProfile[]; defaults: PublicSpec; file: string; connections: Connection[]; terminals: TerminalSession[]; vncs: VncSession[]; files: FilesTab[]; workspaces: Workspace[]; challenges: AuthChallenge[] };
 export type FullscreenMode = false | 'window' | 'content';
 /** `transport` reports the page losing its link to the backend, with `error`, and regaining it, without. */
 export type Event = { type: 'fullscreen'; mode: FullscreenMode } | { type: 'helper'; connectionId: string; message: HelperMessage } | { type: 'transport'; error?: string } | { type: 'select-browser'; id: string } | { type: 'state'; state: State } | { type: 'data'; id: string; data: string } | { type: 'errors'; log: ErrorLog; initial?: boolean } | { type: 'browser-shortcut'; id: string; action: PageKeyAction } | { type: 'open-settings' }
@@ -247,6 +248,7 @@ export type Event = { type: 'fullscreen'; mode: FullscreenMode } | { type: 'help
   | { type: 'favicon'; tabId: string; data?: string } | { type: 'found'; tabId: string; active: number; matches: number } | { type: 'target-url'; tabId: string; url: string };
 /** The name of one of the application's icons. */
 export type IconName =
+  | 'file'
   | 'fullscreen'
   | 'external'
   | 'link'
@@ -344,7 +346,6 @@ export interface API {
   profileConnect(input: ProfileChanges): Promise<string>;
   profileSave(input: ProfileChanges & { id?: string; connect: boolean }): Promise<ProfileSaveResult>;
   reloadConfig(): Promise<void>;
-  chooseFile(): Promise<string | undefined>;
   /** Whether the application window came to the front within the last `milliseconds`. */
   activatedWithin(milliseconds: number): Promise<boolean>;
   /** Acknowledges a `confirm-quit` event: the user is being asked. */
@@ -364,6 +365,9 @@ export interface API {
   onHelperMessage<T extends HelperMessage['type']>(type: T, callback: HelperListener<T>): () => void;
   resumeRemoteSessions(connectionId: string, keys: string[], takeover: boolean): Promise<string[]>;
   killRemoteSession(connectionId: string, key: string): Promise<void>;
+  file(session: string | null, request: import('./file-operations').FileRequest): Promise<import('./file-operations').FileResult>;
+  newFiles(connectionId: string, directory?: string, localDirectory?: string): Promise<string>;
+  closeFiles(connectionId: string, id: string): Promise<void>;
   newTerminal(connectionId: string): Promise<string>;
   reconnectTerminal(id: string): Promise<void>;
   closeTerminal(id: string): Promise<void>;
@@ -402,7 +406,7 @@ export interface API {
   browser(workspaceId: string, action: BrowserAction, tabId?: string, url?: string): Promise<void>;
   /** Finds text in a tab, or the next or previous match of the same text; `null` ends the search. */
   find(workspaceId: string, tabId: string, request: { text: string; forward: boolean; next: boolean } | null): Promise<void>;
-  download(workspaceId: string, action: 'cancel' | 'show' | 'clear', downloadId?: string): Promise<void>;
+  download(workspaceId: string, action: 'cancel' | 'save' | 'clear', downloadId?: string, destination?: SaveDestination): Promise<void>;
   /** Places the selected tab's page, and its developer tools when they are open. */
   showBrowser(workspaceId: string | null, bounds?: Bounds, tools?: Bounds): void;
   /** Places a view for floating interface above the pages, or hides it. */

@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { HelperMessages } from '../helper-messages';
+import type { ConnectTarget } from '../shared';
 import type { Configuration } from '../core/configuration';
 import { resolveSpec, specSchema, type Spec } from '../core/config';
 import { ConnectionController, destination } from './connection';
 import type { Challenges } from './challenges';
 import type { TerminalController } from './terminal';
+
+type Selection = { connection?: ConnectionController; overrides: Spec; profileId?: string; direct?: Spec };
 
 /** Routes requests and collects snapshots; each controller owns its connection's resources. */
 export class Sessions {
@@ -57,31 +60,32 @@ export class Sessions {
   behind(client: string, id: string, limit: number) {
     return (this.terminals.get(id)?.unprocessed.get(client) ?? 0) > limit;
   }
-  /**
-   * Connects to a profile, or to what the overrides describe. A profile has one entry, and so does a `destination`, whose
-   * overrides are a host, username and port alone: a live one is returned as it is, and a disconnected one connects again.
-   */
-  async create(overrides: Spec, profileId?: string, { initialTerminal = true, destination: chosen = false, resolved }: { initialTerminal?: boolean; destination?: boolean; resolved?: Spec } = {}): Promise<string> {
-    if (chosen) overrides = await specSchema.parseAsync(overrides);
-    const direct = chosen && !profileId ? resolveSpec(this.configuration.catalog, undefined, overrides) : undefined;
+  /** Prefer a live connection if changed defaults bring multiple destinations together. */
+  select(input: ConnectTarget): Selection {
+    const profileId = 'profileId' in input ? input.profileId : undefined;
+    const overrides = profileId ? {} : specSchema.parse(input);
+    const direct = profileId ? undefined : resolveSpec(this.configuration.catalog, undefined, overrides);
     const target = direct && destination(direct);
-    const same = profileId || target ? [...this.entries.values()].filter(connection => profileId ? connection.info.profileId === profileId : connection.destination === target) : [];
-    const existing = same.find(connection => connection.info.status !== 'closed');
-    if (existing) {
-      if (initialTerminal) existing.openInitialTerminal();
-      return existing.info.id;
+    const same = [...this.entries.values()].filter(connection => profileId ? connection.info.profileId === profileId : connection.destination === target);
+    const connection = same.find(connection => connection.info.status !== 'closed') ?? same[0];
+    return { connection, overrides, profileId, direct };
+  }
+  async create({ connection, overrides, profileId, direct }: Selection,
+    { initialTerminal = true, filesOnly = false, resolved }: { initialTerminal?: boolean; filesOnly?: boolean; resolved?: Spec } = {}): Promise<string> {
+    if (connection && connection.info.status !== 'closed') {
+      if (initialTerminal) connection.openInitialTerminal();
+      return connection.info.id;
     }
-    const id = same[0]?.info.id ?? randomUUID();
-    let connection = this.entries.get(id);
+    const id = connection?.info.id ?? randomUUID();
     const created = !connection;
     if (!connection) {
       connection = new ConnectionController(id, overrides, profileId, this.configuration, this.challenges,
         this.changed, this.data, this.sshFailure, message => this.messages.publish(id, message), this.terminals, direct ?? resolved);
-      connection.chosen = Boolean(target);
+      connection.chosen = Boolean(direct);
       this.entries.set(id, connection);
       this.added?.(connection);
     }
-    try { await connection.connect(initialTerminal); }
+    try { await connection.connect(initialTerminal, filesOnly); }
     catch (error) { if (created) { await connection.dispose(); this.entries.delete(id); this.changed(); } throw error; }
     return id;
   }

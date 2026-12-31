@@ -7,6 +7,7 @@ import {
   type Connection,
   type ConnectTarget,
   type Workspace,
+  type FilesTab,
   type TerminalSession,
   type VncSession,
   type VncDestination,
@@ -18,21 +19,21 @@ import { themes } from '../themes';
 
 import { createWebAPI } from './web-api';
 export const api = (window.bartizan ??= createWebAPI());
-export type Selection = { kind: 'connect' } | { kind: 'terminal' | 'vnc' | 'browser' | 'connection' | 'remote' | 'details'; id: string } | undefined;
+export type Selection = { kind: 'connect' } | { kind: 'terminal' | 'files' | 'vnc' | 'browser' | 'connection' | 'remote' | 'details'; id: string } | undefined;
 /** A terminal, a VNC tab or a browser session, keyed as in the navigation order. */
-type Entry = { key: string; terminal?: TerminalSession; vnc?: VncSession; workspace?: Workspace };
+type Entry = { key: string; terminal?: TerminalSession; files?: FilesTab; vnc?: VncSession; workspace?: Workspace };
 export type Group = { connection: Connection; entries: Entry[] };
 
 export const store = {
   state: {
-    capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false },
+    capabilities: { embeddedBrowser: false, localFiles: false, externalBrowser: false, vnc: false },
     settings: defaultSettings,
     profiles: [],
     defaults: {},
     file: '',
     connections: [],
     terminals: [],
-    vncs: [],
+    files: [], vncs: [],
     workspaces: [],
     challenges: [],
   } as State,
@@ -106,6 +107,7 @@ export const exists = (state: State, selection: NonNullable<Selection>) =>
     ? true
     : selection.kind === 'terminal'
       ? state.terminals.some((t) => t.id === selection.id)
+      : selection.kind === 'files' ? state.files.some(tab => tab.id === selection.id)
       : selection.kind === 'vnc'
         ? state.vncs.some((v) => v.id === selection.id)
       : selection.kind === 'connection' || selection.kind === 'remote' || selection.kind === 'details'
@@ -119,6 +121,7 @@ const selectionConnection = (selection: Selection) =>
       ? selection.id
       : selection.kind === 'terminal'
         ? store.state.terminals.find((t) => t.id === selection.id)?.connectionId
+        : selection.kind === 'files' ? store.state.files.find(tab => tab.id === selection.id)?.connectionId
         : selection.kind === 'vnc'
           ? store.state.vncs.find((v) => v.id === selection.id)?.connectionId
         : store.state.workspaces.find((w) => w.id === selection.id)?.connectionId;
@@ -134,12 +137,13 @@ export function revisit(connectionId: string) {
   const last = lastShown.get(connectionId);
   const first = groups()
     .find((group) => group.connection.id === connectionId)
-    ?.entries.find((entry) => entry.terminal || entry.vnc || entry.workspace?.tabs.length);
+    ?.entries.find((entry) => entry.terminal || entry.files || entry.vnc || entry.workspace?.tabs.length);
   select(
     last && exists(store.state, last)
       ? { ...last }
       : first?.terminal
         ? { kind: 'terminal', id: first.terminal.id }
+        : first?.files ? { kind: 'files', id: first.files.id }
         : first?.vnc
           ? { kind: 'vnc', id: first.vnc.id }
         : first?.workspace
@@ -202,6 +206,12 @@ export function setTerminalTitle(id: string, value: string) {
   else terminalTitles.delete(id);
   render();
 }
+export const remotePaths = new Map<string, string>();
+export function filesName(tab: FilesTab) {
+  const path = remotePaths.get(tab.id);
+  return tab.saved?.name ?? (path ? path.slice(path.lastIndexOf('/') + 1) || '/' : 'Files');
+}
+
 /** A terminal's application title, the remote session it holds, or Terminal, Terminal 2 and so on; its number stays reserved while it has a title. */
 export function terminalName(terminal: TerminalSession) {
   const value = number(
@@ -257,8 +267,8 @@ export function profileEndpoint(profile: Profile) {
     port = (spec.port === undefined ? defaults.port : spec.port) ?? undefined;
   return host ? endpointParts(host, username, port) : undefined;
 }
-export const tabType = { terminal: 'Terminal', vnc: 'VNC', browser: 'Browser', application: 'Application' };
-export const savedTabIcon = (tab: TabSummary) => tab.type === 'terminal' ? 'terminal' : tab.type === 'vnc' ? 'display'
+export const tabType = { files: 'Files', terminal: 'Terminal', vnc: 'VNC', browser: 'Browser', application: 'Application' };
+export const savedTabIcon = (tab: TabSummary) => tab.type === 'files' ? 'folder' : tab.type === 'terminal' ? 'terminal' : tab.type === 'vnc' ? 'display'
   : tab.type === 'browser' ? 'window' : applicationIcon(tab.builtin ?? 'url');
 
 export function matchProfiles(query: string) {
@@ -323,6 +333,8 @@ export function updateNavigation(moved?: string) {
   const entries = new Map(connections.map(connection => [connection.id, [] as Entry[]]));
   for (const terminal of terminals)
     entries.get(terminal.connectionId)?.push({ key: `terminal:${terminal.id}`, terminal });
+  for (const files of store.state.files)
+    entries.get(files.connectionId)?.push({ key: `files:${files.id}`, files });
   for (const vnc of vncs)
     entries.get(vnc.connectionId)?.push({ key: `vnc:${vnc.id}`, vnc });
   tabs.clear();
@@ -357,7 +369,7 @@ export const activeConnection = (profileId?: string) =>
   profileId ? store.state.connections.find((c) => c.profileId === profileId && c.status !== 'closed') : undefined;
 
 /** A visible navigation row: a connection, a terminal, a VNC tab, or a browser tab. */
-export type Row = { kind: 'connection' | 'terminal' | 'vnc' | 'browser' | 'remote' | 'details'; id: string; tab?: string; connectionId: string };
+export type Row = { kind: 'connection' | 'terminal' | 'files' | 'vnc' | 'browser' | 'remote' | 'details'; id: string; tab?: string; connectionId: string };
 export const sameRow = (a: Row, b: Row) => a.kind === b.kind && a.id === b.id && a.tab === b.tab;
 /** Visible rows in navigation order, each connection first; a browser session contributes its tabs in session order. */
 function groupRows({ connection, entries }: Group): Row[] {
@@ -366,6 +378,7 @@ function groupRows({ connection, entries }: Group): Row[] {
     ...entries.flatMap((entry): Row[] =>
       entry.terminal
         ? [{ kind: 'terminal', id: entry.terminal.id, connectionId: connection.id }]
+        : entry.files ? [{ kind: 'files', id: entry.files.id, connectionId: connection.id }]
         : entry.vnc
           ? [{ kind: 'vnc', id: entry.vnc.id, connectionId: connection.id }]
         : sessionTabs(entry.workspace!).map((tab) => ({
@@ -380,7 +393,7 @@ function groupRows({ connection, entries }: Group): Row[] {
   ];
 }
 export function itemRows(connectionId: string, source = rows()): Row[] {
-  return source.filter(row => row.connectionId === connectionId && (row.kind === 'terminal' || row.kind === 'vnc' || row.kind === 'browser'));
+  return source.filter(row => row.connectionId === connectionId && (row.kind === 'terminal' || row.kind === 'files' || row.kind === 'vnc' || row.kind === 'browser'));
 }
 /** The items reachable by the nine numbered shortcuts, keyed by navigation row. */
 export function itemOrdinals(connectionId: string) {
@@ -458,8 +471,9 @@ export function focusConnection(id: string, saved?: string, token = choice) {
     const selected = choice;
     const focus = () => {
       if (selected !== choice) return true;
-      for (const { terminal, vnc, workspace } of groups().find(group => group.connection.id === id)?.entries ?? []) {
+      for (const { terminal, files, vnc, workspace } of groups().find(group => group.connection.id === id)?.entries ?? []) {
         if (terminal && (!saved || terminal.saved?.id === saved)) select({ kind: 'terminal', id: terminal.id });
+        else if (files && (!saved || files.saved?.id === saved)) select({ kind: 'files', id: files.id });
         else if (vnc && (!saved || vnc.saved?.id === saved)) select({ kind: 'vnc', id: vnc.id });
         else {
           const tab = workspace?.tabs.find(t => !saved || t.saved?.id === saved);
@@ -523,7 +537,10 @@ export function openBrowser(connectionId: string) {
     connectionId,
   );
 }
-/** Opens a VNC tab to a destination as the host resolves it, and shows it unless another selection is made first. */
+export function openFiles(connectionId: string, directory?: string, local?: string) {
+  const token = ++choice;
+  return run('session', api.newFiles(connectionId, directory, local).then(id => selectCreated({ kind: 'files', id }, token)), connectionId);
+}
 export function openVnc(connectionId: string, destination: VncDestination) {
   const token = ++choice;
   return api.newVnc(connectionId, destination).then((id) => selectCreated({ kind: 'vnc', id }, token));
@@ -577,9 +594,10 @@ export function terminalState(terminal: TerminalSession): Pick<TerminalSession, 
     return { status: 'connecting' };
   return terminal;
 }
-/** How many of a connection's terminals, VNC tabs and browser sessions are open. */
+/** How many open items would be affected by disconnecting. */
 export const liveItems = (connectionId: string) =>
   store.state.terminals.filter((t) => t.connectionId === connectionId && t.status !== 'closed').length +
+  store.state.files.filter(tab => tab.connectionId === connectionId).length +
   store.state.vncs.filter((v) => v.connectionId === connectionId && v.status !== 'closed').length +
   store.state.workspaces.filter((w) => w.connectionId === connectionId).length;
 export const removeConnection = (connectionId: string) =>

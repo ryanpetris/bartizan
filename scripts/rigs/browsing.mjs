@@ -1,3 +1,4 @@
+import { saveFile } from './lib/save-file.mjs';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -12,7 +13,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
 await withDirectory('browsing', async (directory, cleanup) => {
   const requests = [];
-  let release, finishNavigation;
+  let startDownload, release, finishNavigation;
   const http = createServer((request, response) => {
     requests.push({ url: request.url, cookie: request.headers.cookie ?? '' });
     if (request.url === '/slow') {
@@ -25,7 +26,8 @@ await withDirectory('browsing', async (directory, cleanup) => {
     if (request.url === '/large.png') { response.setHeader('Content-Type', 'image/png'); response.end(Buffer.concat([png, Buffer.alloc(70 * 1024)])); return; }
     if (request.url === '/file') {
       response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="fixture.bin"', 'Content-Length': 2048 });
-      response.write(Buffer.alloc(1024));
+      response.write(Buffer.alloc(256));
+      startDownload = () => response.write(Buffer.alloc(768));
       release = () => response.end(Buffer.alloc(1024));
       return;
     }
@@ -54,7 +56,7 @@ await withDirectory('browsing', async (directory, cleanup) => {
   await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
   cleanup(() => { http.closeAllConnections(); http.close(); });
   const origin = `http://127.0.0.1:${http.address().port}`;
-  const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
+  const sshd = await startSshd(directory, { config: 'Subsystem sftp internal-sftp\n' });
   cleanup(sshd.stop);
   const config = await writeConfig(directory, { rig: { ...sshProfile(sshd), name: 'Fixture' } }, { terminal: { webgl: false } });
   // Real keys reach the window through a window manager, as they do on a desktop.
@@ -65,13 +67,6 @@ await withDirectory('browsing', async (directory, cleanup) => {
   cleanup(app.close);
   const { application, page, api, waitState, errors } = app;
   const saved = join(directory, 'fixture.bin'), pdf = join(directory, 'page.pdf');
-  await application.evaluate(({ dialog, shell, app }, { saved, pdf }) => {
-    dialog.showSaveDialog = async () => ({ canceled: false, filePath: pdf });
-    globalThis.rigShown = [];
-    shell.showItemInFolder = path => { globalThis.rigShown.push(path); };
-    // Downloads save without a dialog.
-    app.on('session-created', session => session.on('will-download', (_event, item) => item.setSavePath(saved)));
-  }, { saved, pdf });
   const menuLabels = () => app.menu.labels();
   const choose = label => app.menu.choose(label);
   /** Runs a function in the main process with the visible page's web contents. */
@@ -336,6 +331,7 @@ await withDirectory('browsing', async (directory, cleanup) => {
   await mouse('p', 'right');
   await expect.poll(menuLabels).toEqual(['Back', 'Forward (disabled)', 'Reload', '-', 'Copy Page Address', ...external ? ['Open Page in External Browser'] : [], '-', 'Save as PDF…', 'Print…', '-', 'View Page Source', 'Inspect Element']);
   await choose('Save as PDF…');
+  await saveFile(app, directory, 'page.pdf', true);
   await waitFor(async () => (await readFile(pdf).catch(() => Buffer.alloc(0))).subarray(0, 5).toString() === '%PDF-', 'saved PDF');
   console.log('A page menu offers what applies to the image, field or page under the pointer, cuts and pastes in a field, and saves the page as a PDF.');
 
@@ -529,8 +525,11 @@ await withDirectory('browsing', async (directory, cleanup) => {
 
   // Downloads
   const downloads = page.getByRole('button', { name: 'Downloads', exact: true });
+  await api('download', (await app.state()).workspaces[0].id, 'clear');
   await expect(downloads).toBeHidden();
   await mouse('#file', 'left');
+  await saveFile(app, directory, 'fixture.bin');
+  startDownload();
   await waitState(s => s.workspaces[0].downloads[0]?.state === 'progressing' && s.workspaces[0].downloads[0].received >= 1024, 'running download');
   await expect(downloads).toBeVisible();
   await downloads.click();
@@ -543,7 +542,10 @@ await withDirectory('browsing', async (directory, cleanup) => {
   await waitState(s => s.workspaces[0].downloads[0]?.state === 'completed', 'completed download');
   assert.equal((await readFile(saved)).length, 2048);
   await list.getByRole('button', { name: 'Show fixture.bin in Folder', exact: true }).click();
-  await expect.poll(() => application.evaluate(() => globalThis.rigShown)).toEqual([saved]);
+  await expect(page.getByRole('region', { name: 'Local files' }).getByRole('option').filter({ hasText: 'fixture.bin' })).toBeVisible();
+  await api('closeFiles', connection, (await app.state()).files[0].id);
+  await row.click();
+  await downloads.click();
   // Focus inside the list returns to the application when the list goes.
   const listFocused = () => application.evaluate(({ BrowserWindow }, y) => BrowserWindow.getAllWindows()[0].contentView.children.find(view => view.getVisible() && view.webContents.getURL() === 'about:blank' && view.getBounds().y === y)?.webContents.isFocused(), button.bottom);
   await application.evaluate(({ BrowserWindow }, y) => BrowserWindow.getAllWindows()[0].contentView.children.find(view => view.getVisible() && view.webContents.getURL() === 'about:blank' && view.getBounds().y === y).webContents.focus(), button.bottom);

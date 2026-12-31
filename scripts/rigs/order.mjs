@@ -74,7 +74,7 @@ await withDirectory('order', async (directory, cleanup) => {
   }
   await expect.poll(connectionOrder).toEqual([two, one]);
   /** A connected connection's menu, around its Move commands as they are labelled. */
-  const connectionMenu = (...moves) => ['New Terminal', 'New Browser', 'New VNC…', '-', 'Visual Studio Code', '-', 'Connection Details', '-', ...moves, '-', 'Disconnect', 'Remove (disabled)'];
+  const connectionMenu = (...moves) => ['New Terminal', 'New Files', 'New Browser', 'New VNC…', '-', 'Visual Studio Code', '-', 'Connection Details', '-', ...moves, '-', 'Disconnect', 'Remove (disabled)'];
   await menu(rightClick(titles(one)), connectionMenu('Move Up', 'Move Down (disabled)'));
   await choose('Move Up');
   await expect.poll(connectionOrder).toEqual([one, two]);
@@ -97,9 +97,9 @@ await withDirectory('order', async (directory, cleanup) => {
 
   await titles(one).click();
   const add = page.locator('.rail-panel .connection-add');
-  const addItems = ['Terminal', 'Browser', 'VNC…', '-', 'Visual Studio Code'];
+  const addItems = ['Terminal', 'Files', 'Browser', 'VNC…', '-', 'Visual Studio Code'];
   await menu(() => add.click(), addItems);
-  assert.deepEqual(await app.menu.icons(), { Terminal: 'terminal', Browser: 'window', 'VNC…': 'display', 'Visual Studio Code': 'code' });
+  assert.deepEqual(await app.menu.icons(), { Terminal: 'terminal', Files: 'folder', Browser: 'window', 'VNC…': 'display', 'Visual Studio Code': 'code' });
   await expect(add).toHaveAttribute('aria-expanded', 'true');
   assert.equal(await focusedItem(), 'menu');
   // A press on the button that opened the menu closes it.
@@ -113,7 +113,7 @@ await withDirectory('order', async (directory, cleanup) => {
   await add.focus();
   await page.keyboard.press('Enter');
   await expect.poll(focusedItem).toBe('menu');
-  for (const [key, expected] of [['ArrowDown', 'Terminal'], ['ArrowDown', 'Browser'], ['ArrowDown', 'VNC…'], ['ArrowDown', 'Visual Studio Code'], ['ArrowDown', 'Terminal'], ['ArrowUp', 'Visual Studio Code'], ['Home', 'Terminal'], ['v', 'VNC…'], ['v', 'Visual Studio Code'], ['b', 'Browser']]) {
+  for (const [key, expected] of [['ArrowDown', 'Terminal'], ['ArrowDown', 'Files'], ['ArrowDown', 'Browser'], ['ArrowDown', 'VNC…'], ['ArrowDown', 'Visual Studio Code'], ['ArrowDown', 'Terminal'], ['ArrowUp', 'Visual Studio Code'], ['Home', 'Terminal'], ['v', 'VNC…'], ['v', 'Visual Studio Code'], ['b', 'Browser']]) {
     await popup.keyboard.press(key);
     assert.equal(await focusedItem(), expected, key);
   }

@@ -2,7 +2,7 @@
 
 # Architecture
 
-Bartizan has one Electron application window containing a React interface around an xterm terminal, a VNC canvas, or a native browser view. The shared backend owns connections, PTYs, credentials, and configuration writes. Electron adds embedded browser sessions and VNC; a standalone Node server serves the terminal UI in an ordinary browser.
+Bartizan has one Electron application window containing a React interface around an xterm terminal, a file manager, a VNC canvas, or a native browser view. The shared backend owns connections, terminal sessions, file operations, credentials, and configuration writes. Electron adds embedded browser sessions, VNC, and local file access. A standalone Node server serves terminals and Files tabs, including saved ones, in an ordinary browser.
 
 ## Source Map
 
@@ -27,6 +27,7 @@ Bartizan has one Electron application window containing a React interface around
 | [`src/main/certificates.ts`](../src/main/certificates.ts) | TLS warnings and temporary certificate approvals |
 | [`backend/src/`](../backend/src/) | Rust SSH client, channel handling, and SFTP |
 | [`src/main/challenges.ts`](../src/main/challenges.ts) | Authentication prompts and host key confirmations |
+| [`src/backend/files.ts`](../src/backend/files.ts) | File operations and transfer handles |
 | [`src/core/`](../src/core/) | Configuration schemas, profile persistence, and TCP relay |
 | [`src/renderer/`](../src/renderer/) | React UI, selection, ordering, and terminal rendering |
 | [`src/themes/`](../src/themes/) | What both processes know of each theme |
@@ -45,9 +46,9 @@ Terminal output has flow control. The backend counts, for each attached client, 
 
 The web client reconnects a lost socket, waiting longer between attempts up to ten seconds. It names itself with a random identifier for the life of the page, so the backend keeps its profile draft for ten minutes after its last socket closes. The server sends it a fresh snapshot; terminals keep what they show and continue with live output, without replaying what was missed.
 
-`window.bartizan.capabilities()` returns the running backend's capabilities, also included in state snapshots. `vnc` controls desktop VNC actions; `embeddedBrowser` controls browser-session actions; `nativeFilePicker` controls native file-picker buttons; `externalBrowser` says whether links can open in the system browser. Electron provides VNC, embedded browsers, and native file pickers, plus external links where it finds a way to open them; the web server provides none. Unsupported backend operations reject even if a caller bypasses the UI. Published profile snapshots filter saved `tabs` and `default_tab` by these capabilities. The web backend exposes only `terminal` tabs and drops desktop-only `default_tab` values, so connecting to an empty profile opens a normal shell. Profile snapshots include only each tab's ID, name, type, and built-in ID, excluding VNC destinations and credentials.
+`window.bartizan.capabilities()` returns the running backend's capabilities, also included in state snapshots. `vnc` controls desktop VNC actions, `embeddedBrowser` controls browser-session actions, `localFiles` controls local disk access, and `externalBrowser` reports whether links can open in the system browser. Electron provides VNC, embedded browsers, and local files, plus external links where it finds a way to open them. The web server provides none. Unsupported backend operations reject even if a caller bypasses the UI. Published profile snapshots filter saved `tabs` and `default_tab` by these capabilities. The web backend exposes `terminal` and `files` tabs and drops desktop-only `default_tab` values, so connecting to an empty profile opens a normal shell. Profile snapshots include only each tab's ID, name, type, and built-in ID, excluding VNC destinations and credentials.
 
-Web clients share one backend, while each client's profile form has its own draft. The backend serializes connection/configuration mutations. Shutdown rejects queued mutations, waits for the active one, and closes platform resources and SSH sessions.
+Web clients share one backend, while each client's profile form has its own draft. The backend serializes changes to connections and configuration. Reconnect and removal wait outside the shared queue while the connection cleans up unfinished uploads. Shutdown rejects queued mutations, waits for the active one, and closes platform resources and SSH sessions.
 
 The backend publishes state snapshots and separate terminal data events. Tab icons, find results, and the address of a hovered link also arrive as events of their own. The renderer's [store](../src/renderer/store.ts) handles selection and navigation order, and notifies React through `useSyncExternalStore`. Navigation order is stored in `sessionStorage`, and each connection's order goes to the main process, which opens links in the browser session nearest the terminal or application they came from. Terminal titles are renderer state.
 
@@ -74,6 +75,12 @@ A connection controller lives until its connection entry is removed or the appli
 Each connection starts a bundled `bartizan-ssh` process that exchanges newline-delimited JSON with Node over private pipes. Using Tokio and `russh`, the Rust process authenticates and opens channels. Terminals use SSH session channels with a remote PTY, while commands and the remote helper use separate channels. The browser relay connects to a loopback SOCKS5 listener served with `fast-socks5`.
 
 Before authentication, the client checks the server key against configured pinned keys, and any mismatch fails even under `ignore`. Without pinned keys, `reject` refuses the connection and `ignore` skips verification. Saved profiles store the key after approval under `ask` or automatically under `accept-new`, while one-off connections prompt for **Trust Once** in either mode.
+
+## Files
+
+The Rust process opens the SFTP subsystem on demand with `russh-sftp`. Desktop IPC handles both local and remote file operations, while the web server accepts remote operations only. The web client uses browser directory handles for local files and sends file contents over binary WebSocket frames. Open file handles belong to the requesting client and the current SSH transport.
+
+The transfer queue copies files in chunks through a single copy routine for both local and remote destinations. On desktop, the backend writes each file to a temporary sibling before publishing it. Browser downloads, screenshots, and PDFs use a private temporary directory while the browser session manages the save.
 
 ## VNC transport
 
@@ -109,7 +116,7 @@ At startup, Bartizan creates `config.yaml` with only `version: 4` when the file 
 
 [Profile persistence](../src/core/profiles.ts) serializes validated data without wrapping long values, writes the whole target file, and drops comments, formatting, and unknown keys in that file. Saving app settings writes only `settings.yaml` with no `version` key and creates it on first save. Saving a profile writes only `profiles/<id>.yaml` and creates `profiles/` on first save, preserving YAML-configured `tabs` and `default_tab`. A profile draft records that profile file's contents and resolved target, omitting `tabs` and `default_tab` from the snapshot returned to the UI. Bartizan checks that both still match before it replaces an existing file atomically. It preserves symlinks and file permissions. Changes to other files do not invalidate an open draft.
 
-Saved tabs reuse existing SSH terminal channels (`sh` in the remote login shell environment), VNC channels, browser sessions, and built-in application launchers. Literal passwords and passphrases are redacted from state sent to the renderer, and saved VNC credentials are excluded from profile and draft snapshots. Credential files are read by the main process when needed for an SSH prompt or the first VNC read of an attempt.
+Saved tabs use SFTP, SSH terminal channels (`sh` in the remote login shell environment), VNC channels, browser sessions, and built-in application launchers. Literal passwords and passphrases are redacted from state sent to the renderer, and saved VNC credentials are excluded from profile and draft snapshots. Credential files are read by the main process when needed for an SSH prompt or the first VNC read of an attempt.
 
 ## Terminal Rendering and Shutdown
 

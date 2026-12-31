@@ -147,7 +147,7 @@ async function checkDelayedValidation(page) {
 for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`, async (directory, cleanup) => {
   const executable = runtime === 'node' ? process.execPath : process.env.BARTIZAN_EXECUTABLE ?? electron;
   const prefix = runtime === 'node' ? ['out/main/server.cjs'] : [...(process.env.BARTIZAN_EXECUTABLE ? [] : ['.']), 'serve'];
-  const sshd = await startSshd(directory, { config: 'ForceCommand /bin/sh\n' });
+  const sshd = await startSshd(directory, { config: 'Subsystem sftp internal-sftp\n' });
   cleanup(sshd.stop);
   const config = await writeConfig(directory, { fixture: { ...sshProfile(sshd), tags: ['web'] }, untagged: { name: 'Untagged Web', host: longHost } }, { terminal: { webgl: false }, remote_sessions: false });
   const refused = spawn(executable, [...prefix, '--host', '0.0.0.0', '--port', '0'], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -260,7 +260,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await home.click();
   await expect(page.locator('.connect')).toBeHidden();
   const api = (name, ...args) => page.evaluate(({ name, args }) => window.bartizan[name](...args), { name, args });
-  assert.deepEqual(await api('capabilities'), { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false });
+  assert.deepEqual(await api('capabilities'), { embeddedBrowser: false, localFiles: false, externalBrowser: false, vnc: false });
   await assert.rejects(api('newBrowser', 'missing'), /Unsupported operation/);
   await assert.rejects(api('newVnc', 'missing'), /desktop app/);
   await page.evaluate(() => { window.rigOutput = ''; window.bartizan.onEvent(event => { if (event.type === 'state') window.rigState = event.state; if (event.type === 'data') window.rigOutput = (window.rigOutput + event.data).slice(-65536); }); });
@@ -276,13 +276,33 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await fixture.click();
   await page.waitForFunction(() => window.rigState?.terminals[0]?.status === 'connected');
   const connection = await page.evaluate(() => window.rigState.connections[0].id);
+  await assert.rejects(api('file', null, { action: 'list', path: '.' }), /desktop app/);
+  const roundTrip = await page.evaluate(async path => {
+    const file = request => window.bartizan.file(window.rigState.connections[0].fileSession, request);
+    const handle = await file({ action: 'open', path, write: true });
+    const bytes = crypto.getRandomValues(new Uint8Array(65536));
+    await file({ action: 'write', handle, data: bytes });
+    await file({ action: 'close', handle, commit: true });
+    const reader = await file({ action: 'open', path, write: false });
+    let received = 0;
+    for (;;) {
+      const data = await file({ action: 'read', handle: reader });
+      if (!data.length) break;
+      if (!data.every(byte => byte === bytes[received++])) throw new Error('Binary content changed');
+    }
+    await file({ action: 'close', handle: reader });
+    await file({ action: 'delete', path, directory: false });
+    return received;
+  }, join(directory, 'binary'));
+  assert.equal(roundTrip, 65536);
+  console.log('Web clients can exchange binary files over SFTP and cannot browse the server disk.');
   const terminal = await page.evaluate(() => window.rigState.terminals[0].id);
   await expect(page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea')).toBeFocused();
   await page.setViewportSize({ width: 390, height: 600 });
   await home.click();
   await expect(homeView.getByRole('button', { name: 'Show fixture', exact: true })).toBeInViewport();
   await homeFits();
-  await homeView.getByRole('button', { name: 'Terminal', exact: true }).click();
+  await homeView.locator('.home-item').click();
   await expect(page.locator(`.nav-item[data-kind="terminal"][data-id="${terminal}"]`)).toHaveAttribute('aria-current', 'page');
   await page.setViewportSize(desktopSize);
   console.log(`${runtime}: Home fits a narrow window, opens the selected terminal, and opens the full Connect list.`);
@@ -408,6 +428,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
   await api('closeTerminal', sink);
   await api('closeTerminal', missed);
   await page.locator('.connection-add').click();
+  await page.getByRole('menuitem', { name: 'Terminal', exact: true }).click();
   await page.waitForFunction(() => window.rigState.terminals.length === 2);
   await expect(page.getByRole('menu')).toHaveCount(0);
   await page.locator(`[data-kind="terminal"][data-id="${terminal}"]`).click({ button: 'right' });
@@ -465,6 +486,7 @@ for (const runtime of ['node', 'electron']) await withDirectory(`web-${runtime}`
 
     const count = await page.evaluate(() => window.rigState.terminals.length);
     await page.locator('.connection-add').click();
+  await page.getByRole('menuitem', { name: 'Terminal', exact: true }).click();
     await page.waitForFunction(count => window.rigState.terminals.length === count + 1, count);
     await expect(page.getByRole('menu')).toHaveCount(0);
     await page.locator('.connection-chip').click({ button: 'right' });

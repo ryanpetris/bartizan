@@ -37,7 +37,7 @@ export async function serve(args: string[], dataDirectory?: string) {
   };
   const backend = await createBackend({
     config: options.config ?? resolve(directory),
-    capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false },
+    capabilities: { embeddedBrowser: false, localFiles: false, externalBrowser: false, vnc: false },
     send: event => { for (const socket of clients.clients) send(socket, { event }); },
   });
   const allowedHost = (host: string | undefined) => {
@@ -92,12 +92,25 @@ export async function serve(args: string[], dataDirectory?: string) {
     socket.on('pong', () => alive.add(socket));
     backend.attach(id);
     for (const event of backend.snapshot()) send(socket, { event });
+    let upload: import('../transport').Request | undefined;
     socket.on('message', (data, binary) => {
-      if (binary) { socket.close(1003, 'Expected JSON'); return; }
+      if (binary !== !!upload) { socket.close(1003, 'Unexpected frame'); return; }
       void (async () => {
         try {
-          const response = await dispatch(JSON.parse(data.toString()), (method, args) => method === 'graphics' ? undefined : backend.request(method, args, id));
-          send(socket, response);
+          const request = upload ?? JSON.parse(data.toString());
+          if (upload) {
+            upload = undefined;
+            request.args[1].data = data;
+          } else if (request?.method === 'file' && request.args?.[1]?.action === 'write') {
+            upload = request;
+            return;
+          }
+          const response = await dispatch(request, (method, args) => method === 'graphics' ? undefined : backend.request(method, args, id));
+          if (response.result instanceof Uint8Array) {
+            if (socket.readyState !== WebSocket.OPEN) return;
+            socket.send(JSON.stringify({ id: response.id, binary: true }));
+            socket.send(response.result);
+          } else send(socket, response);
         } catch { socket.close(1008, 'Invalid request'); }
       })();
     });

@@ -1,3 +1,4 @@
+import { chooseLocalFile } from './files';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { settings, setting, type SectionId, type Method, type ProfileField } from '../profile-fields';
 import type { Spec } from '../core/config';
@@ -189,11 +190,11 @@ function ItemList({
         >
           Add
         </Button>
-        {browse && store.state.capabilities.nativeFilePicker && (
+        {browse && store.state.capabilities.localFiles && (
           <Button
             className="browse"
             onClick={() =>
-              void api.chooseFile().then((file) => {
+              void chooseLocalFile().then((file) => {
                 if (file) add(file);
               })
             }
@@ -434,9 +435,9 @@ function Control({
           />
           <Button
             className="browse"
-            hidden={value.mode !== 'file' || !store.state.capabilities.nativeFilePicker}
+            hidden={value.mode !== 'file' || !store.state.capabilities.localFiles}
             onClick={() =>
-              void api.chooseFile().then((file) => {
+              void chooseLocalFile().then((file) => {
                 if (file) update({ text: file });
               })
             }

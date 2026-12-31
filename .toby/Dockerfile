@@ -7,7 +7,6 @@ RUN pacman -Syu --noconfirm \
  cmake \
  rust \
  curl \
- dbus \
  git \
  gtk3 \
  gzip \
@@ -31,7 +30,6 @@ RUN pacman -Syu --noconfirm \
  xorg-server-xvfb \
  xorg-xauth \
  xorg-xprop \
- xorg-xwininfo \
  zstd \
  && pacman -Scc --noconfirm
 

@@ -11,6 +11,8 @@ import {
   statusText,
   failed,
   endpointParts,
+  filesName,
+  remotePaths,
   terminalName,
   terminalState,
   sessionTabs,
@@ -78,7 +80,7 @@ function Items({ group: { connection, entries }, target }: { group: Group; targe
   const detached = (connection.remoteSessions?.sessions ?? []).filter(
     (session) => !session.attached && !session.error && !remoteTerminal(id, session),
   ).length;
-  const chips = entries.flatMap(({ key, terminal, vnc, workspace }) => {
+  const chips = entries.flatMap(({ key, terminal, files, vnc, workspace }) => {
     if (terminal) {
       const attention = terminalNeedsAttention(terminal.id);
       return [
@@ -96,6 +98,9 @@ function Items({ group: { connection, entries }, target }: { group: Group; targe
         </button>,
       ];
     }
+    if (files) return [<button type="button" key={key} className="home-item" data-tooltip={remotePaths.get(files.id)} onClick={() => select({ kind: 'files', id: files.id })}>
+      <Icon name="folder" /><span className="home-item-label">{filesName(files)}</span>
+    </button>];
     if (vnc)
       return [
         <button

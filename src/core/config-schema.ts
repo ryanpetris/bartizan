@@ -75,6 +75,7 @@ const url = name.regex(/^https?:\/\//i).refine(value => {
 });
 const tabName = name.optional();
 const savedTabSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('files'), name: tabName, directory: pathValue.optional() }),
   z.object({
     type: z.literal('terminal'), name: tabName, directory: pathValue.optional(),
     command: z.string().min(1).regex(/^[^\0]+$/).optional(), reconnect: z.enum(['manual', 'restart']).optional(),

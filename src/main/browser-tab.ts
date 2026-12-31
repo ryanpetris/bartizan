@@ -1,9 +1,7 @@
-import { WebContentsView, app, dialog, shell, type BrowserWindow, type WebContents } from 'electron';
+import { WebContentsView, shell, type BrowserWindow, type WebContents } from 'electron';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
 import { MIMEType } from 'node:util';
-import { join } from 'node:path';
 import { browserShortcut, namedByAddress, pageAddress, stepZoom, systemLink, untitledName, type SavedTabRef, type BrowserTab, type Bounds } from '../shared';
 import type { BrowserSession } from './browser-session';
 import { linkURL, webAddress } from './link-menu';
@@ -258,8 +256,7 @@ export class BrowserTabController {
         this.printing = true;
         try {
           const data = await view.webContents.printToPDF({ printBackground: true });
-          const { filePath } = await dialog.showSaveDialog(this.owner.window, { title: 'Save as PDF', defaultPath: join(app.getPath('downloads'), `${fileName(tab.title)}.pdf`), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
-          if (filePath) await writeFile(filePath, data);
+          await this.owner.save(`${fileName(tab.title)}.pdf`, data);
         } finally { this.printing = false; }
         return;
       }
@@ -268,8 +265,7 @@ export class BrowserTabController {
         this.printing = true;
         try {
           const image = await view.webContents.capturePage();
-          const { filePath } = await dialog.showSaveDialog(this.owner.window, { title: 'Save Screenshot', defaultPath: join(app.getPath('downloads'), `${fileName(tab.title)}.png`), filters: [{ name: 'PNG', extensions: ['png'] }] });
-          if (filePath) await writeFile(filePath, image.toPNG());
+          await this.owner.save(`${fileName(tab.title)}.png`, image.toPNG());
         } finally { this.printing = false; }
         return;
       }

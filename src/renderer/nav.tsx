@@ -13,13 +13,15 @@ import {
   currentConnection,
   itemOrdinals,
   connectionOf,
+  filesName,
+  remotePaths,
   terminalName,
   sessionColor,
   statusText,
   failed,
   terminalState,
   reconnectTerminal,
-  openTerminal,
+  openTerminal, openFiles,
   openBrowser,
   openApplication,
   openSavedTab,
@@ -215,6 +217,7 @@ function Row({
   className = '',
   outer = {},
   tooltip,
+  iconTooltip = label,
   attention,
   ...props
 }: {
@@ -234,8 +237,9 @@ function Row({
   tag?: 'li' | 'div';
   className?: string;
   outer?: React.HTMLAttributes<HTMLElement>;
-  /** The tooltip, where the theme shows the label; a theme that leaves the label out of sight shows it as the tooltip. */
   tooltip?: string;
+  /** Icon-only rows show the label on hover by default. */
+  iconTooltip?: string;
   attention?: boolean;
   'aria-description'?: string;
   'data-status'?: string;
@@ -267,7 +271,7 @@ function Row({
           event.preventDefault();
           onClose();
         }}
-        data-tooltip={titled ? label : tooltip}
+        data-tooltip={titled ? iconTooltip : tooltip}
         {...props}
       >
         <span className="nav-icon">{icon}</span>
@@ -327,6 +331,17 @@ function TerminalRow({ terminal }: { terminal: TerminalSession }) {
     />
   );
 }
+function FilesRow({ files }: { files: import('../shared').FilesTab }) {
+  const name = filesName(files);
+  const path = remotePaths.get(files.id);
+  const current = store.selection?.kind === 'files' && store.selection.id === files.id;
+  const close = () => void run('session', api.closeFiles(files.connectionId, files.id), files.connectionId);
+  return <Row tag="div" kind="files" id={files.id} label={name} current={current ? 'page' : undefined}
+    tooltip={path} iconTooltip={files.saved?.name && path ? `${name} · ${path}` : path}
+    icon={<Icon name="folder" />} onSelect={() => select({ kind: 'files', id: files.id })} onClose={close}
+    actions={[<IconButton key="close" icon="close" label={`Close ${name}`} className="row-close" onClick={close} />]} />;
+}
+
 function VncRow({ vnc }: { vnc: VncSession }) {
   const name = vncName(vnc),
     closed = reconnectable(vnc),
@@ -565,6 +580,7 @@ function additions(connection: Connection): Addition[][] {
   return [
     [
       { name: 'Terminal', icon: 'terminal', shortcut: embeddedBrowser && id === currentConnection() && (store.selection?.kind === 'terminal' || store.selection?.kind === 'connection') ? keyHint('Ctrl+Shift+T') : undefined, open: () => void openTerminal(id) },
+      { name: 'Files', icon: 'folder', open: () => void openFiles(id) },
       ...(embeddedBrowser ? [{ name: 'Browser', icon: 'window', open: () => void openBrowser(id) } satisfies Addition] : []),
       ...(vnc ? [{ name: 'VNC', icon: 'display', asks: true, open: () => openNewVnc(id) } satisfies Addition] : []),
     ],
@@ -579,22 +595,18 @@ function additions(connection: Connection): Addition[][] {
 const additionLabel = ({ name, application, asks }: Addition, terse: boolean) => `${terse || application ? '' : 'New '}${name}${asks ? '…' : ''}`;
 const additionItems = (connection: Connection, terse: boolean, disabled = false): MenuItem[] =>
   menuGroups(...additions(connection).map((group) => group.map((addition) => ({ label: additionLabel(addition, terse), icon: addition.icon, shortcut: disabled ? undefined : addition.shortcut, disabled, action: addition.open }))));
-/** Opens a terminal, browser session, VNC tab or application on a connection; with a single choice, it opens that. */
+/** Opens the add menu for a connection. */
 export function AddButton({ connection }: { connection: Connection }) {
-  const all = additions(connection).flat(),
-    only = all.length === 1 ? all[0] : undefined;
-  const name = only ? additionLabel(only, false) : 'Add';
   return (
     <IconButton
       icon="plus"
-      label={`${name} ${connection.label}`}
-      tooltip={name}
-      shortcut={only?.shortcut}
+      label={`Add ${connection.label}`}
+      tooltip="Add"
       responsiveLabel
       className="connection-add"
       hidden={connection.status !== 'connected'}
-      aria-haspopup={only ? undefined : 'menu'}
-      onClick={(event) => (only ? only.open() : openMenu(event.currentTarget, additionItems(connection, true), { stale: connectionChanges(connection.id) }))}
+      aria-haspopup="menu"
+      onClick={(event) => openMenu(event.currentTarget, additionItems(connection, true), { stale: connectionChanges(connection.id) })}
     />
   );
 }
@@ -637,7 +649,8 @@ export function ConnectionTools({ connection }: { connection: Connection }) {
   );
 }
 /** The commands of an item's entry besides those that move it. */
-function entryMenu({ terminal, vnc, workspace }: Group['entries'][number], connectionId: string): UnitMenu {
+function entryMenu({ terminal, files, vnc, workspace }: Group['entries'][number], connectionId: string): UnitMenu {
+  if (files) return { connectionId, actions: [], closing: [{ label: 'Close', action: () => void run('session', api.closeFiles(connectionId, files.id), connectionId) }] };
   if (terminal) {
     const others = store.state.terminals.filter((t) => t.connectionId === connectionId && t.id !== terminal.id);
     return {
@@ -684,7 +697,7 @@ export function ConnectionItems({ group: { connection, entries } }: { group: Gro
           {...orderable(`items:${connection.id}`, entry.key, entryMenu(entry, connection.id))}
           style={colorStyle(entry.workspace && sessionColor(entry.workspace))}
         >
-          {entry.terminal ? <TerminalRow terminal={entry.terminal} /> : entry.vnc ? <VncRow vnc={entry.vnc} /> : <Session workspace={entry.workspace!} />}
+          {entry.terminal ? <TerminalRow terminal={entry.terminal} /> : entry.files ? <FilesRow files={entry.files} /> : entry.vnc ? <VncRow vnc={entry.vnc} /> : <Session workspace={entry.workspace!} />}
         </li>
       ))}
     </ul>
@@ -727,7 +740,7 @@ export function ConnectionPages({ connection, compact = false }: { connection: C
 function itemsMenu({ entries, connection }: Group): MenuItem[] {
   const ordinals = itemOrdinals(connection.id);
   const selection = store.selection;
-  const shown = (kind: 'terminal' | 'vnc' | 'browser', id: string) => (selection?.kind === kind && selection.id === id) || undefined;
+  const shown = (kind: 'terminal' | 'files' | 'vnc' | 'browser', id: string) => (selection?.kind === kind && selection.id === id) || undefined;
   const shortcut = (kind: string, id: string) => {
     const ordinal = ordinals.get(`${kind}:${id}`);
     return ordinal === undefined ? undefined : keyHint(`Ctrl+Alt+${ordinal}`);
@@ -738,7 +751,7 @@ function itemsMenu({ entries, connection }: Group): MenuItem[] {
   const names = distinctLabels(sessions.map(browserSessionName));
   const titles = sessions.flatMap(sessionTabs).map((tab) => tab.title || tab.url);
   const shared = new Set(titles.filter((title, index) => titles.indexOf(title) !== index));
-  for (const { terminal, vnc, workspace } of entries) {
+  for (const { terminal, files, vnc, workspace } of entries) {
     const application = workspace?.application;
     if (workspace && !application) {
       loose = undefined;
@@ -765,7 +778,8 @@ function itemsMenu({ entries, connection }: Group): MenuItem[] {
     if (terminal) {
       const attention = terminalNeedsAttention(terminal.id);
       loose.push({ label: terminalName(terminal), icon: 'terminal', attention, description: attention ? terminalBellLabel : undefined, shortcut: shortcut('terminal', terminal.id), checked: shown('terminal', terminal.id), action: () => select({ kind: 'terminal', id: terminal.id }) });
-    } else if (vnc) loose.push({ label: vncName(vnc), icon: 'display', shortcut: shortcut('vnc', vnc.id), checked: shown('vnc', vnc.id), action: () => select({ kind: 'vnc', id: vnc.id }) });
+    } else if (files) loose.push({ label: filesName(files), icon: 'folder', shortcut: shortcut('files', files.id), checked: shown('files', files.id), action: () => select({ kind: 'files', id: files.id }) });
+    else if (vnc) loose.push({ label: vncName(vnc), icon: 'display', shortcut: shortcut('vnc', vnc.id), checked: shown('vnc', vnc.id), action: () => select({ kind: 'vnc', id: vnc.id }) });
     else if (workspace && application)
       for (const tab of sessionTabs(workspace)) loose.push({ label: tab.title, icon: applicationIcon(application.application), shortcut: shortcut('tab', tab.id), checked: shownTab(workspace, tab) || undefined, action: () => selectTab(workspace.id, tab.id) });
   }

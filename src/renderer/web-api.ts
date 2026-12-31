@@ -13,12 +13,21 @@ export function createWebAPI(): API {
   const client = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
   const connect = () => {
     const current = socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/socket?client=${client}`);
+    current.binaryType = 'arraybuffer';
+    let download: number | undefined;
     current.addEventListener('open', () => {
       failures = 0; opened = true;
       if (lost) { lost = false; emit({ type: 'transport' }); }
     });
     current.addEventListener('message', message => {
-      const value: Message = JSON.parse(message.data);
+      if (download !== undefined) {
+        pending.get(download)?.resolve({ id: download, result: new Uint8Array(message.data) });
+        pending.delete(download);
+        download = undefined;
+        return;
+      }
+      const value: Message | { id: number; binary: true } = JSON.parse(message.data);
+      if ('binary' in value) { download = value.id; return; }
       if ('event' in value) emit(value.event);
       else { pending.get(value.id)?.resolve(value); pending.delete(value.id); }
     });
@@ -37,7 +46,14 @@ export function createWebAPI(): API {
       // Requests wait for the first socket; once the page has been connected, calls made while it is away fail at once.
       if (current.readyState === WebSocket.CONNECTING && !opened) await new Promise(resolve => { current.addEventListener('open', resolve, { once: true }); current.addEventListener('close', resolve, { once: true }); });
       if (current.readyState !== WebSocket.OPEN) throw new Error('Bartizan server is disconnected');
-      return new Promise<Response>((resolve, reject) => { current.send(JSON.stringify(request)); pending.set(request.id, { resolve, reject }); });
+      return new Promise<Response>((resolve, reject) => {
+        const file = request.args[1] as import('../file-operations').FileRequest;
+        if (request.method === 'file' && file.action === 'write') {
+          current.send(JSON.stringify({ ...request, args: [request.args[0], { ...file, data: undefined }] }));
+          current.send(file.data);
+        } else current.send(JSON.stringify(request));
+        pending.set(request.id, { resolve, reject });
+      });
     },
     onEvent(callback) {
       listeners.add(callback);
@@ -87,7 +103,6 @@ export function createWebAPI(): API {
       if (!navigator.clipboard) throw new Error('Clipboard access was denied');
       return navigator.clipboard.readText();
     },
-    chooseFile: async () => { throw new Error('Native file selection is unavailable'); },
     activatedWithin: async milliseconds => performance.now() - activatedAt <= milliseconds,
     openLink: async (_id, url) => openLink(url),
     linkMenu: async (_id, urls, at) => {

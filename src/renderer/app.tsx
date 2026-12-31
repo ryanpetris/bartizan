@@ -1,3 +1,6 @@
+import { endTransfers } from './transfers';
+import { Files, FilePickers } from './files';
+import { FileQuestions } from './file-dialogs';
 import { RemoteSessions } from './remote-sessions';
 import '@xterm/xterm/css/xterm.css';
 import { Component, useInsertionEffect, useLayoutEffect, type ReactNode } from 'react';
@@ -117,6 +120,10 @@ function applyState(state: State) {
     if (next) neighbours.set(workspace.id, next.id);
   }
   store.state = state;
+  for (const previous of earlier.connections) {
+    const current = connectionOf(previous.id);
+    if (!current || previous.fileSession && previous.fileSession !== current.fileSession) endTransfers(previous.id, !current);
+  }
   updateNavigation();
   renumber();
   tabState.prune(state);
@@ -154,7 +161,7 @@ function applyState(state: State) {
       earlier.terminals.find(t => t.id === selection.id)?.status !== 'closed' &&
       state.terminals.find(t => t.id === selection.id)?.status === 'closed';
     const lastTabClosed = store.selection?.kind === 'connection' &&
-      (selection?.kind === 'terminal' || selection?.kind === 'vnc' || selection?.kind === 'browser');
+      (selection?.kind === 'terminal' || selection?.kind === 'files' || selection?.kind === 'vnc' || selection?.kind === 'browser');
     if (disconnected || shellEnded || lastTabClosed) void run('window', api.setFullscreen(false));
   }
   // A connecting shell leaves the keyboard with the active editor or search controls.
@@ -410,6 +417,7 @@ function App() {
         <main className="main">
           <terminals.Terminals />
           <Vncs />
+          <Files />
           <browser.Browser />
           <RemoteSessions />
           <Details />
@@ -423,6 +431,8 @@ function App() {
           <Challenges />
           <NewVnc />
           <VncPrompts />
+          <FilePickers />
+          <FileQuestions />
           <Settings />
           <errors.Errors />
           <Quit />

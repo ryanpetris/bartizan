@@ -2,7 +2,7 @@
   <img src="assets/icon.svg" width="80" alt="">
 </p>
 <h1 align="center">Bartizan</h1>
-<p align="center">SSH terminals and web browsing through the same connection.</p>
+<p align="center">SSH terminals, file transfers, and web browsing through one connection.</p>
 <p align="center">
   <a href="https://github.com/ryanpetris/bartizan/releases/latest">Download</a> ·
   <a href="docs/README.md">Documentation</a> ·
@@ -14,6 +14,7 @@
 Keep a shell, build output, logs, and browser tabs together for each remote connection. Bartizan is an open source desktop app for Linux and macOS with a bundled Rust SSH client.
 
 - Open several terminals over one SSH connection.
+- Manage local and remote files side by side. Drag files and folders between panes to transfer them over SFTP.
 - Use VNC desktops reached through that SSH host, with keyboard and mouse input, zoom, remote resizing, special keys, and a clipboard panel.
 - Browse through the connection's SOCKS forward, including DNS lookups. If SSH drops, browser traffic stops until you reconnect.
 - Keep separate browsers, each with its own in-memory cookies and site storage.
@@ -40,7 +41,7 @@ Bartizan bundles its own SSH client. See the [installation guide](docs/installat
 
 ## Get Connected
 
-Bartizan opens on **Connect**. Choose **New Profile**, enter your SSH details, and connect, or enter a hostname or `user@host` in Connect's search to connect directly. Use the connection's add menu for more terminals or a browser. Each browser can hold several tabs, and its traffic goes through that connection.
+Bartizan opens on **Connect**. Choose **New Profile**, enter your SSH details, and connect, or enter a hostname or `user@host` in Connect's search to connect directly. Use the connection's add menu for more terminals, Files, or a browser. Each browser can hold several tabs, and its traffic goes through that connection.
 
 Save a profile to connect again from Connect. Profiles can inherit shared defaults and define saved tabs and a default tab in your [YAML configuration](docs/configuration.md).
 

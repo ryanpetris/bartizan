@@ -61,6 +61,7 @@ await withDirectory('backend', async (root, cleanup) => {
   const handle = 'transfer';
   const data = randomBytes(120000);
   await file('open', { path, handle, write: true });
+  assert.equal((await file('stat', { path })).mode, 0o600);
   await file('write', { handle, data: data.toString('base64') });
   await file('close', { handle });
   assert.deepEqual(await readFile(path), data);

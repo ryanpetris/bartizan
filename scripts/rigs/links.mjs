@@ -1,3 +1,4 @@
+import { saveFile } from './lib/save-file.mjs';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -807,13 +808,12 @@ await withDirectory('links', async (directory, cleanup) => {
 
   // Page tools
   const screenshot = join(directory, 'page.png');
-  await application.evaluate(({ dialog }, path) => { dialog.showSaveDialog = async (_window, options) => { globalThis.rigSaveOptions = options; return { canceled: false, filePath: path }; }; }, screenshot);
   await visible(contents => contents.executeJavaScript('localStorage.setItem("site", "1")'));
   await pageMenu.click();
   await choose('Save Screenshot…');
+  await expect((await app.modal()).getByLabel('File name')).toHaveValue('Fixture cookie.png');
+  await saveFile(app, directory, 'page.png');
   await waitFor(async () => (await readFile(screenshot).catch(() => Buffer.alloc(0))).subarray(1, 4).toString() === 'PNG', 'saved screenshot');
-  const saveOptions = await application.evaluate(({ app }) => ({ path: globalThis.rigSaveOptions.defaultPath, downloads: app.getPath('downloads') }));
-  assert.equal(saveOptions.path, join(saveOptions.downloads, 'Fixture cookie.png'));
   const siteData = () => visible(async contents => ({ cookies: (await contents.session.cookies.get({})).map(cookie => cookie.name), storage: await contents.executeJavaScript('localStorage.getItem("site")') }));
   assert.deepEqual(await siteData(), { cookies: ['site'], storage: '1' });
   const loads = requests.length;
@@ -823,7 +823,7 @@ await withDirectory('links', async (directory, cleanup) => {
   await toolsState(tabs => !tabs[0].loading);
   // The reloaded page sets its cookie again.
   await expect.poll(siteData).toEqual({ cookies: ['site'], storage: null });
-  console.log('Save Screenshot saves the page as a PNG named after it in Downloads, and Clear Site Data clears the site\'s storage and reloads it.');
+  console.log('Save Screenshot suggests the page title and saves a PNG in the selected folder, and Clear Site Data clears the site\'s storage and reloads it.');
 
   // Clipboard
   await visible(contents => contents.focus());

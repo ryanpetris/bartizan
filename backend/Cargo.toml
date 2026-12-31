@@ -8,6 +8,7 @@ publish = false
 anyhow = "1"
 base64 = "0.22"
 fast-socks5 = "1"
+futures = "0.3"
 russh = "0.67.1"
 russh-sftp = "4"
 serde = { version = "1", features = ["derive"] }

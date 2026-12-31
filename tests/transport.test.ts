@@ -10,7 +10,7 @@ test('the client uses the same JSON requests, responses and errors across transp
     onEvent: () => () => {},
     request: request => dispatch(JSON.parse(JSON.stringify(request)), (method, args) => {
       received.push({ ...request, args });
-      if (method === 'capabilities') return { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false };
+      if (method === 'capabilities') return { embeddedBrowser: false, localFiles: false, externalBrowser: false, vnc: false };
       if (method === 'profile-draft') return { token: 'draft' };
       if (method === 'answer') return args[1];
       throw new Error('Unsupported operation');
@@ -73,7 +73,7 @@ test('backend shutdown drains active work and rejects queued work', async () => 
   let finished = false, closed = false, queuedRan = false;
   const backend = await createBackend({
     config: directory,
-    capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false }, send: () => {},
+    capabilities: { embeddedBrowser: false, localFiles: false, externalBrowser: false, vnc: false }, send: () => {},
     extend({ handle, serialize }) {
       handle('hold', () => serialize(async () => { started(); await held; finished = true; }));
       handle('queued', () => serialize(async () => { queuedRan = true; }));
@@ -104,7 +104,7 @@ test('state reuses redacted profiles until a successful configuration change', a
   const file = join(directory, 'profiles/test.yaml');
   const backend = await createBackend({
     config: directory, send() {},
-    capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc: false },
+    capabilities: { embeddedBrowser: false, localFiles: false, externalBrowser: false, vnc: false },
   });
   try {
     const initial = backend.state();
@@ -137,7 +137,7 @@ test('saved tab summaries omit commands and VNC secrets and respect desktop capa
   ].join('\n') });
   for (const vnc of [true, false]) {
     const backend = await createBackend({ config: directory, send() {},
-      capabilities: { embeddedBrowser: false, nativeFilePicker: false, externalBrowser: false, vnc } });
+      capabilities: { embeddedBrowser: false, localFiles: false, externalBrowser: false, vnc } });
     try {
       const draft = await backend.request('profile-draft', ['demo']);
       assert.doesNotMatch(JSON.stringify([draft, backend.snapshot()]), /private-/);

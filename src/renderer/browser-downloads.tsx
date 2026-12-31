@@ -1,7 +1,8 @@
+import { parentPath } from "../file-operations";
 import { useLayoutEffect } from 'react';
 import { formatBytes, type Download, type Workspace } from '../shared';
 import { Icon, IconButton, Button } from './ui';
-import { api, run, render } from './store';
+import { api, run, render, openFiles } from './store';
 import { Overlay } from './overlay';
 
 /** The browser session whose downloads are showing. */
@@ -26,7 +27,7 @@ const status = (item: Download) =>
       ? formatBytes(item.total || item.received)
       : item.state === 'cancelled'
         ? 'Cancelled'
-        : 'Failed';
+        : item.error ?? 'Failed';
 
 /** Appears once the session has downloads, and fills as the running ones progress. */
 export function DownloadsButton({ workspace }: { workspace: Workspace }) {
@@ -65,7 +66,7 @@ export function DownloadsPopover({ workspace }: { workspace: Workspace }) {
     },
     [workspace.id],
   );
-  const act = (action: 'cancel' | 'show' | 'clear', id?: string) =>
+  const act = (action: 'cancel' | 'clear', id?: string) =>
     void run('browser', api.download(workspace.id, action, id), workspace.connectionId);
   return (
     <Overlay
@@ -101,7 +102,11 @@ export function DownloadsPopover({ workspace }: { workspace: Workspace }) {
                   <IconButton icon="close" label={`Cancel ${item.name}`} tooltip="Cancel" onClick={() => act('cancel', item.id)} />
                 )}
                 {item.state === 'completed' && (
-                  <IconButton icon="folder" label={`Show ${item.name} in Folder`} tooltip="Show in Folder" onClick={() => act('show', item.id)} />
+                  <IconButton icon="folder" label={`Show ${item.name} in Folder`} tooltip="Show in Folder" onClick={() => {
+                    dismiss();
+                    const { remote, path } = item.saved!;
+                    void openFiles(workspace.connectionId, remote ? parentPath(path) : undefined, remote ? undefined : parentPath(path));
+                  }} />
                 )}
               </li>
             ))}

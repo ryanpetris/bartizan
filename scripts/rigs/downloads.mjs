@@ -1,8 +1,6 @@
-// Drives the browser sessions' native save dialogs. The rig bundles the browser module and runs it in Electron under a
-// private D-Bus session, so the dialog is a GTK window that xdotool can answer.
 import electron from 'electron';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
@@ -16,8 +14,7 @@ if (typeof electron === 'string') {
   await withDirectory('downloads', async directory => {
     await build({ entryPoints: ['browser', 'browser-window'].map(name => fileURLToPath(new URL(`../../src/main/${name}.ts`, import.meta.url))), outdir: directory, outExtension: { '.js': '.mjs' }, bundle: true, platform: 'node', format: 'esm', external: ['electron'], logLevel: 'error' });
     const home = name => { mkdirSync(join(directory, name)); return join(directory, name); };
-    // Services the session bus starts can keep output pipes open after Electron exits, so the rig waits for the exit.
-    const child = spawn('dbus-run-session', ['--', electron, fileURLToPath(import.meta.url)], {
+    const child = spawn(electron, [fileURLToPath(import.meta.url)], {
       env: { ...process.env, BARTIZAN_DOWNLOADS_RIG: directory, XDG_CONFIG_HOME: home('config'), XDG_CACHE_HOME: home('cache'), XDG_DATA_HOME: home('data'), LC_ALL: 'C' },
     });
     let stdout = '', stderr = '';
@@ -44,11 +41,12 @@ async function run(Browsers, BrowserWindowController) {
   const until = async (predicate, message) => {
     for (const deadline = Date.now() + 20000; !predicate(); await sleep(50)) if (Date.now() > deadline) throw new Error(`Timed out waiting for ${message}`);
   };
-  const dialogs = () => execFileSync('xwininfo', ['-root', '-tree'], { encoding: 'utf8' }).split('\n').filter(line => line.includes('"Save Download"'));
-  /** Answers the open save dialog with keys: Escape cancels it and Alt+S saves under the suggested name. */
-  const press = async key => {
-    execFileSync('xdotool', ['windowfocus', '--sync', dialogs()[0].trim().split(' ')[0], 'key', key]);
-    await until(() => dialogs().length === 0, 'the save dialog to close');
+  const pending = () => [...browsers.entries.values()].find(entry => entry.hasDownloadDialog());
+  const answer = async save => {
+    const entry = pending();
+    const info = entry.info.downloads.find(item => item.choosing);
+    entry.download(save ? 'save' : 'cancel', info.id, save ? { remote: false, path: join(downloads, info.name), replace: false } : undefined);
+    await until(() => !pending(), 'the picker to close');
   };
 
   const server = createServer((request, response) => {
@@ -66,6 +64,8 @@ async function run(Browsers, BrowserWindowController) {
   const origin = `http://127.0.0.1:${server.address().port}`;
   const downloads = app.getPath('downloads');
   mkdirSync(downloads);
+  const downloadsClean = () => !readdirSync(downloads).length &&
+    !readdirSync(app.getPath('userData')).some(name => name.startsWith('download-'));
   const window = new BrowserWindow({ width: 900, height: 700, webPreferences: { sandbox: true } });
   await window.loadURL('data:text/html,Host');
   const host = new BrowserWindowController();
@@ -100,53 +100,52 @@ async function run(Browsers, BrowserWindowController) {
 
   const a = await tab();
   await burst(a.view);
-  await until(() => total() === 10 && dialogs().length === 1, 'the first burst');
+  await until(() => total() === 10 && pending(), 'the first burst');
   assert.equal(counts.accepted, 1);
   const b = await tab(a.id);
   await burst(b.view);
   await until(() => total() === 20, 'the second tab burst');
   assert.equal(counts.accepted, 1);
-  assert.equal(dialogs().length, 1);
+  assert.ok(pending());
   await assert.rejects(a.entry.close(), /Close the download dialog first/);
   await assert.rejects(host.action(a.id, 'close', b.tabId), /Close the download dialog first/);
   assert.equal(a.entry.tabs.size, 2);
   console.log('A browser session shows one save dialog at a time and keeps its tabs while it is open.');
 
-  await press('Escape');
-  await until(() => counts.cancelled === 1, 'the cancelled download');
+  await answer(false);
+  await until(() => a.entry.info.downloads[0].state === 'cancelled', 'the cancelled download');
   await burst(a.view);
   await until(() => total() === 30, 'the burst after cancelling');
   assert.equal(counts.accepted, 1);
-  assert.equal(dialogs().length, 0);
+  assert.equal(pending(), undefined);
   await burst(b.view);
-  await until(() => total() === 40 && dialogs().length === 1, 'the other tab dialog');
+  await until(() => total() === 40 && pending(), 'the other tab dialog');
   assert.equal(counts.accepted, 2);
-  await press('Escape');
+  await answer(false);
   await host.action(a.id, 'select', a.tabId);
   for (const type of ['mouseDown', 'mouseUp']) a.view.webContents.sendInputEvent({ type, button: 'left', x: 30, y: 30, clickCount: 1 });
   await burst(a.view);
-  await until(() => total() === 50 && dialogs().length === 1, 'the dialog after a click');
+  await until(() => total() === 50 && pending(), 'the dialog after a click');
   assert.equal(counts.accepted, 3);
-  await press('Escape');
-  await until(() => counts.cancelled === 3, 'the cancelled downloads');
+  await answer(false);
+  await until(() => a.entry.info.downloads.filter(item => item.state === 'cancelled').length === 3, 'the cancelled downloads');
   a.entry.session.off('will-download', observe);
   await a.entry.close();
   const late = new Promise(resolve => a.entry.session.once('will-download', event => resolve(event.defaultPrevented)));
   a.entry.session.downloadURL(`${origin}/download?closed`);
   assert.equal(await late, true);
-  assert.equal(dialogs().length, 0);
+  assert.equal(pending(), undefined);
   console.log('Cancelling a save dialog quiets only its tab until the user clicks in it, and a closed session refuses downloads.');
 
   const d = await tab();
   await burst(d.view);
-  await until(() => counts.accepted === 4 && dialogs().length === 1, 'the dialog before the page closes');
+  await until(() => counts.accepted === 4 && pending(), 'the dialog before the page closes');
   await closeItself(d.view);
   await until(() => d.entry.tabs.size === 0, 'the page to close');
   assert.deepEqual(d.entry.info.tabs, []);
-  await press('alt+s');
-  await until(() => counts.completed === 1, 'the saved download');
+  await answer(true);
+  await until(() => d.entry.info.downloads[0].state === 'completed', 'the saved download');
   assert.ok(browsers.entries.has(d.id));
-  assert.equal(counts.cancelled, 3);
   const saved = join(downloads, 'fixture.txt');
   assert.equal(readFileSync(saved, 'utf8'), 'fixture');
   rmSync(saved);
@@ -155,21 +154,20 @@ async function run(Browsers, BrowserWindowController) {
 
   const c = await tab();
   await burst(c.view);
-  await until(() => counts.accepted === 5 && dialogs().length === 1, 'the dialog before disconnecting');
+  await until(() => counts.accepted === 5 && pending(), 'the dialog before disconnecting');
   await browsers.closeConnection();
   assert.equal(browsers.entries.size, 0);
-  await press('alt+s');
-  await sleep(500);
-  assert.deepEqual(readdirSync(downloads), []);
-  console.log('Removing the connection closes its sessions, and saving a download from a dialog left open creates no file.');
+  assert.equal(pending(), undefined);
+  await until(downloadsClean, 'the pending save to remove its files');
+  console.log('Removing the connection closes its sessions, and cancels a pending save.');
 
   const unrelated = await tab();
   const e = await tab();
   await inPage(e.view, 'const frame = document.createElement("iframe"); frame.src = "/slow1"; document.body.append(frame)');
-  await until(() => dialogs().length === 1, 'the dialog for the transfer');
+  await until(() => pending(), 'the dialog for the transfer');
   await closeItself(e.view);
   await until(() => e.entry.tabs.size === 0, 'the page to close');
-  await press('alt+s');
+  await answer(true);
   await until(() => counts.last.getReceivedBytes() > 0, 'the transfer to run');
   assert.equal(counts.last.getState(), 'progressing');
   let cancelled = counts.cancelled;
@@ -183,8 +181,8 @@ async function run(Browsers, BrowserWindowController) {
 
   const f = await tab();
   await inPage(f.view, 'const frame = document.createElement("iframe"); frame.src = "/slow2"; document.body.append(frame)');
-  await until(() => dialogs().length === 1, 'the dialog before disconnecting');
-  await press('alt+s');
+  await until(() => pending(), 'the dialog before disconnecting');
+  await answer(true);
   await until(() => counts.last.getReceivedBytes() > 0, 'the transfer before disconnecting');
   assert.equal(counts.last.getState(), 'progressing');
   cancelled = counts.cancelled;
@@ -194,7 +192,7 @@ async function run(Browsers, BrowserWindowController) {
   assert.equal(counts.cancelled, cancelled + 1);
   assert.ok(browsers.entries.has(f.id));
   await f.entry.close();
-  await until(() => readdirSync(downloads).length === 0, 'the cancelled transfers to remove their files');
+  await until(downloadsClean, 'the cancelled transfers to remove their files');
   console.log('Disconnecting cancels running downloads and keeps the session.');
   server.close();
 }

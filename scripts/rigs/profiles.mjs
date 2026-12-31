@@ -263,12 +263,10 @@ await withDirectory('profiles', async (directory, cleanup) => {
   await section('Authentication');
   await expect(form.locator('[name="auth.password"]')).toHaveAttribute('value', 'literal');
   await expect(form.locator('[name="auth.password.value"]')).toHaveAttribute('placeholder', '••••••••');
-  await application.evaluate(electron => {
-    globalThis.rigBrowsed = 0;
-    electron.dialog.showOpenDialog = async () => { globalThis.rigBrowsed++; return { canceled: true, filePaths: [] }; };
-  });
   await form.locator('[data-path="auth.passphrase"]').getByRole('button', { name: 'Browse…' }).click();
-  await expect.poll(() => application.evaluate(() => globalThis.rigBrowsed)).toBe(1);
+  const picker = dialogs.getByRole('dialog', { name: 'Open File' });
+  await expect(picker.locator('.file-crumbs button').last()).toBeVisible();
+  await picker.getByRole('button', { name: 'Cancel' }).click();
   await expect(form.locator('[name="auth.passphrase.value"]')).toHaveValue('keys/passphrase ');
   await section('Connection');
   await form.locator('[name="name"]').fill('Alpha edited');

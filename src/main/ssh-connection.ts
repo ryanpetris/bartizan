@@ -18,6 +18,7 @@ export class SshConnection {
   private stopping = false;
   private finish!: () => void;
   readonly ended = new Promise<void>(resolve => { this.finish = resolve; });
+  get closing() { return this.stopping && this.child ? this.ended : undefined; }
   private observed: Partial<ConnectionInfo> = {};
   private channels = new Map<string, SshChannel>();
   private files = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
@@ -52,8 +53,8 @@ export class SshConnection {
       agent: typeof auth?.agent === 'string' ? auth.agent : auth?.agent === false ? undefined : process.env.SSH_AUTH_SOCK,
       pins: trust?.pinned?.map(keyMaterial) ?? [], trust: trust?.on_unknown ?? 'ask', ...ssh });
     createInterface({ input: child.stdout }).on('line', line => {
-      if (this.stopping) return;
       const message = JSON.parse(line);
+      if (this.stopping && message.event !== 'file') return;
       const { event, id, error, ...fields } = message;
       switch (event) {
         case 'info': Object.assign(this.observed, fields); break;
@@ -94,8 +95,10 @@ export class SshConnection {
     });
   }
   private establish() { this.connected = true; this.started = Date.now(); this.ready(); }
-  async stop() {
+  async stop(cleanup?: Promise<void>) {
+    if (this.stopping) return this.ended;
     this.stopping = true;
+    if (cleanup) await cleanup;
     this.child?.kill();
     await this.ended;
   }

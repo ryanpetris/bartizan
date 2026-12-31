@@ -98,7 +98,7 @@ async function openWindow() {
   const trusted = (event: IpcMainInvokeEvent | IpcMainEvent) => event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && event.senderFrame?.url === origin;
   const backend = await createBackend({
     config,
-    capabilities: { embeddedBrowser: true, nativeFilePicker: true, externalBrowser: externalBrowserAvailable(), vnc: true }, send,
+    capabilities: { embeddedBrowser: true, localFiles: true, externalBrowser: externalBrowserAvailable(), vnc: true }, send,
     appearance(value) { settings = value; nativeTheme.themeSource = settings.ui.color_mode; updateTitleBar(); },
     extend({ sessions, send, handle, serialize, terminalConnection, reportError }) {
   const browsers = new BrowserWindowController();
@@ -215,7 +215,6 @@ async function openWindow() {
   });
   handle('certificate-answer', (id: unknown, allow: unknown) => browsers.answerCertificate(z.string().uuid().parse(id), z.boolean().parse(allow)));
   handle('set-fullscreen', (mode: unknown) => setFullscreen(z.union([z.literal(false), z.enum(['window', 'content'])]).parse(mode)));
-  handle('choose-file', async () => { const result = await dialog.showOpenDialog(window, { properties: ['openFile'] }); return result.filePaths[0]; });
   handle('copy', (text: unknown) => clipboard.writeText(z.string().parse(text)));
   handle('read-clipboard', () => clipboard.readText());
   // A click that brings the window to the front also reaches the page, which learns of it from here. A window that is not
@@ -252,7 +251,7 @@ async function openWindow() {
   });
   const findSchema = z.strictObject({ text: z.string(), forward: z.boolean(), next: z.boolean() }).nullable();
   handle('find', (id: unknown, tab: unknown, request: unknown) => browsers.find(z.string().parse(id), z.string().parse(tab), findSchema.parse(request)));
-  handle('download', (id: unknown, action: unknown, download: unknown) => browsers.download(z.string().parse(id), z.enum(['cancel', 'show', 'clear']).parse(action), z.string().optional().parse(download)));
+  handle('download', (id: unknown, action: unknown, download: unknown, destination: unknown) => browsers.download(z.string().parse(id), z.enum(['cancel', 'save', 'clear']).parse(action), z.string().optional().parse(download), z.object({ remote: z.boolean(), path: z.string(), replace: z.boolean() }).optional().parse(destination)));
   const dimension = z.number().int().nonnegative();
   const boundsSchema = z.object({ x: dimension, y: dimension, width: dimension, height: dimension }).refine(bounds =>
     Object.values(bounds).every(value => Math.round(value * window.webContents.getZoomFactor()) <= 0x7fffffff));

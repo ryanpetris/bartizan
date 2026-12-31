@@ -225,7 +225,7 @@ The `ssh` mapping controls the bundled SSH client.
 
 Profiles can define optional `tabs` and `default_tab` fields in `profiles/<id>.yaml`. Both are YAML-only. The profile editor does not display or edit them, and saving other profile fields leaves them unchanged.
 
-`tabs` is a mapping whose keys follow profile ID syntax: letters, digits, `_`, and `-`, excluding `__proto__`. Each entry requires `type` (`terminal`, `vnc`, `browser`, or `application`) and accepts an optional single-line `name` without control characters, defaulting to the tab key. `default_tab` references one key in `tabs` to open when you connect to the profile with no items open. An unknown `default_tab` key makes the profile file invalid.
+`tabs` is a mapping whose keys follow profile ID syntax: letters, digits, `_`, and `-`, excluding `__proto__`. Each entry requires `type` (`terminal`, `files`, `vnc`, `browser`, or `application`) and accepts an optional single-line `name` without control characters. The launcher uses the tab key when you omit `name`. `default_tab` references one key in `tabs` to open when you connect to the profile with no items open. An unknown `default_tab` key makes the profile file invalid.
 
 ```yaml
 name: Production
@@ -264,7 +264,7 @@ tabs:
 
 If you change a profile's SSH host, user, or port, close its saved tabs and reconnect before launching saved tabs at the new destination.
 
-In the browser server (`bartizan serve`), only `terminal` tabs are offered. When `default_tab` points to a desktop-only tab (`vnc`, `browser`, or `application`), selecting an empty profile opens a normal shell.
+The browser server (`bartizan serve`) offers `terminal` and `files` tabs. When `default_tab` points to a desktop-only tab (`vnc`, `browser`, or `application`), selecting an empty profile opens a normal shell.
 
 ### Terminal tabs
 
@@ -273,6 +273,10 @@ In the browser server (`bartizan serve`), only `terminal` tabs are offered. When
 | `directory` | Remote login directory | Remote path without control characters or `$` environment variable expansion. `~` and `~/` expand to the remote user's home directory, and relative paths resolve from the remote login directory. |
 | `command` | Interactive shell | Non-empty command string without NUL bytes, run with `sh` inside the remote login shell environment. When `directory` is set without `command`, Bartizan changes into `directory` and starts an interactive shell. |
 | `reconnect` | `manual` when `command` is set, `restart` for shells | `manual` leaves an interrupted tab closed after SSH reconnects until you reconnect it or open the saved tab again. `restart` starts the tab again when an interrupted SSH connection reconnects. |
+
+### Files tabs
+
+Set `type: files` to open the file manager. The optional `directory` field sets the initial remote folder, defaulting to the SFTP server's starting directory. The open tab shows the current remote folder name unless you set `name`. Hover over the tab to see the full remote path.
 
 ### VNC tabs
 

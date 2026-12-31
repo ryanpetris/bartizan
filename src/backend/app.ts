@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { loadCatalog, settingsFile, resolveSpec, redactSpec, portSchema, type Catalog } from '../core/config';
 import { Challenges } from '../main/challenges';
+import { Files } from './files';
+import type { ConnectionController } from '../main/connection';
 import { Sessions } from '../main/sessions';
 import { maxPtyDimension } from '../main/terminal';
 import { Configuration } from '../core/configuration';
@@ -37,7 +39,7 @@ export async function createBackend(options: BackendOptions) {
     file: settingsFile(root), settings, defaults: redactSpec(defaults),
     profiles: profiles.map(({ id, tags, spec, tabs, default_tab }) => {
       const available = Object.entries(tabs ?? {}).filter(([, tab]) =>
-        tab.type === 'terminal' || (tab.type === 'vnc' ? capabilities.vnc : capabilities.embeddedBrowser));
+        tab.type === 'terminal' || tab.type === 'files' || (tab.type === 'vnc' ? capabilities.vnc : capabilities.embeddedBrowser));
       return {
         id, tags, spec: redactSpec(spec),
         ...(tabs && { tabs: available.map(([id, tab]) => ({
@@ -63,6 +65,7 @@ export async function createBackend(options: BackendOptions) {
       ...published, capabilities, configError,
       connections: connections.map(connection => connection.info),
       terminals: connections.flatMap(connection => [...connection.terminals.values()].map(terminal => terminal.info)),
+      files: connections.flatMap(connection => [...connection.files.values()]),
       vncs: connections.flatMap(connection => [...connection.vncs.values()].map(vnc => vnc.info)),
       workspaces: desktop?.workspaces ?? [],
       challenges: [...challenges.challenges, ...(desktop?.challenges ?? [])],
@@ -87,6 +90,17 @@ export async function createBackend(options: BackendOptions) {
   const serialize = <T>(work: () => Promise<T>) => {
     const result = connecting.then(() => { if (closed) throw new Error('Backend is closed'); return work(); }); connecting = result.then(() => {}, () => {}); return result;
   };
+  // Check in queue order so a preceding Disconnect is visible. Wait outside the queue and look up the target again.
+  const afterDisconnect = async <C extends { connection?: ConnectionController }, T>(find: () => C, work: (entry: C) => Promise<T>): Promise<T> => {
+    for (;;) {
+      const result = await serialize(async () => {
+        const entry = find(), closing = entry.connection?.closing;
+        return closing ? { closing } : { value: await work(entry) };
+      });
+      if (!result.closing) return result.value;
+      await result.closing;
+    }
+  };
   const terminalConnection = (id: unknown) => {
     const connection = sessions.terminalOwner(z.string().parse(id));
     if (!connection) throw new Error('Terminal is closed');
@@ -104,7 +118,7 @@ export async function createBackend(options: BackendOptions) {
   });
   handle('reconnect-vnc', (connectionId: unknown, id: unknown) => {
     const entry = vnc(connectionId, id);
-    return serialize(async () => { if (entry.connection.vncs.get(entry.info.id) === entry) await entry.connection.reconnectVnc(entry.info.id); });
+    return afterDisconnect(() => entry, async () => { if (entry.connection.vncs.get(entry.info.id) === entry) await entry.connection.reconnectVnc(entry.info.id); });
   });
   handle('close-vnc', (connectionId: unknown, id: unknown) => { vnc(connectionId, id).close(); });
   handle('stop-vnc', (connectionId: unknown, id: unknown, attempt: unknown) => {
@@ -134,6 +148,23 @@ export async function createBackend(options: BackendOptions) {
   // Each client keeps its latest form draft.
   const drafts = new Map<string, { token: string; draft: Promise<Draft> }>();
   let client = 'desktop';
+  const files = new Files();
+  handle('file', (id: unknown, request: unknown) => {
+    if (id === null) {
+      if (!capabilities.localFiles) throw new Error('Local files require the desktop app');
+      return files.run(client, request);
+    }
+    const session = z.uuid().parse(id);
+    const remote = [...sessions.entries.values()].find(entry => entry.info.fileSession === session)?.remoteFiles;
+    if (!remote) throw new Error('SSH connection closed');
+    return remote.run(client, request);
+  });
+  handle('new-files', (id: unknown, directory: unknown, local: unknown) =>
+    sessions.get(z.uuid().parse(id)).newFiles(z.string().optional().parse(directory), undefined, capabilities.localFiles ? z.string().optional().parse(local) : undefined));
+  handle('close-files', (id: unknown, tab: unknown) => {
+    sessions.get(z.uuid().parse(id)).files.delete(z.uuid().parse(tab));
+    changed();
+  });
   const getDraft = (token: string, owner: string) => {
     const current = drafts.get(owner);
     if (current?.token !== token) throw new Error('Profile draft expired; reopen the profile');
@@ -157,7 +188,7 @@ export async function createBackend(options: BackendOptions) {
     const changes = await profileChangesSchema.parseAsync(input);
     const draft = await getDraft(changes.token, owner);
     if (draft.id) throw new Error('Save the profile before connecting');
-    return sessions.create(draftSpec(draft, changes));
+    return sessions.create({ overrides: draftSpec(draft, changes) });
   }); });
   handle('profile-save', (input: unknown) => { const owner = client; return serialize(async () => {
     const { id, connect, ...changes } = await profileSaveSchema.parseAsync(input);
@@ -170,46 +201,60 @@ export async function createBackend(options: BackendOptions) {
     const result: import('../shared').ProfileSaveResult = { profileId: prepared.id };
     changed();
     if (spec) {
-      try { result.connectionId = await sessions.create({}, prepared.id, { resolved: spec }); }
+      try { result.connectionId = await sessions.create(sessions.select({ profileId: prepared.id }), { resolved: spec }); }
       catch (error) { result.connectionError = String(error); }
     }
     return result;
   }); });
   handle('details', (id: unknown) => sessions.get(z.string().parse(id)).details());
   const targetSchema = z.union([z.strictObject({ profileId: z.string().min(1), tab: z.string().optional() }), z.strictObject({ host: z.string(), user: z.string().optional(), port: portSchema.optional() })]);
-  handle('connect', (input: unknown) => serialize(async () => {
+  handle('connect', (input: unknown) => {
     const target = targetSchema.parse(input);
-    if (!('profileId' in target)) return sessions.create(target, undefined, { destination: true });
-    const profile = published.profiles.find(p => p.id === target.profileId);
-    const key = target.tab ?? profile?.default_tab;
-    if (key === undefined) return sessions.create({}, target.profileId);
-    if (!profile?.tabs?.some(tab => tab.id === key)) throw new Error('Unknown or unavailable saved tab');
-    const tab = configuration.catalog.profiles.find(p => p.id === target.profileId)!.tabs![key];
-    const id = await sessions.create({}, target.profileId, { initialTerminal: false });
-    const connection = sessions.get(id);
-    if (!target.tab && connection.hasTabs) return id;
-    const launch = () => connection.openSavedTab(key, tab);
-    if (connection.info.status === 'connecting') {
-      connection.pendingTabs.set(key, () => { void serialize(launch).catch(error => reportError('session', String(error), id)); });
-    } else await launch();
-    return id;
-  }));
+    if (!('profileId' in target)) return afterDisconnect(() => sessions.select(target), selection => sessions.create(selection));
+    return afterDisconnect(() => {
+      const profile = published.profiles.find(p => p.id === target.profileId);
+      const key = target.tab ?? profile?.default_tab;
+      if (key !== undefined && !profile?.tabs?.some(tab => tab.id === key)) throw new Error('Unknown or unavailable saved tab');
+      return { ...sessions.select(target), key };
+    }, async selection => {
+      const { key } = selection;
+      if (key === undefined) return sessions.create(selection);
+      const tab = configuration.catalog.profiles.find(p => p.id === target.profileId)!.tabs![key];
+      const id = await sessions.create(selection, { initialTerminal: false, filesOnly: tab.type === 'files' });
+      const connection = sessions.get(id);
+      if (!target.tab && connection.hasTabs) return id;
+      const launch = () => connection.openSavedTab(key, tab);
+      if (connection.info.status === 'connecting') {
+        connection.pendingTabs.set(key, () => { void serialize(launch).catch(error => reportError('session', String(error), id)); });
+      } else await launch();
+      return id;
+    });
+  });
   const disconnect = (id: string) => sessions.entries.get(id)?.disconnect() ?? Promise.resolve();
-  handle('disconnect', (id: unknown) => serialize(() => disconnect(z.string().parse(id))));
-  handle('remove-connection', (id: unknown) => serialize(() => sessions.remove(z.string().parse(id))));
-  handle('reconnect', (id: unknown) => serialize(async () => {
-    const entry = sessions.entries.get(z.string().parse(id)); if (!entry) throw new Error('Unknown connection');
-    if (entry.info.status !== 'connecting') await entry.connect(false);
-    return entry.info.id;
-  }));
+  handle('disconnect', async (id: unknown) => {
+    // Serialize the state change, but let other connections run while this one drains uploads.
+    const { done } = await serialize(async () => ({ done: disconnect(z.string().parse(id)) }));
+    return done;
+  });
+  handle('remove-connection', (input: unknown) => {
+    const id = z.string().parse(input);
+    return afterDisconnect(() => ({ connection: sessions.entries.get(id) }), () => sessions.remove(id));
+  });
+  handle('reconnect', (input: unknown) => {
+    const id = z.string().parse(input);
+    return afterDisconnect(() => ({ connection: sessions.get(id) }), async ({ connection }) => {
+      if (connection.info.status !== 'connecting') await connection.connect(false);
+      return id;
+    });
+  });
   handle('helper-message', (id: unknown, message: unknown) => sessions.messages.send(z.string().parse(id), z.object({ type: z.literal('sessions.refresh') }).parse(message)));
   handle('resume-remote-sessions', (id: unknown, keys: unknown, takeover: unknown) => sessions.get(z.string().parse(id)).resumeRemoteSessions(z.array(z.string().max(8192)).parse(keys), z.boolean().parse(takeover)));
   handle('kill-remote-session', (id: unknown, key: unknown) => sessions.get(z.string().parse(id)).killRemoteSession(z.string().max(8192).parse(key)));
   handle('new-terminal', (id: unknown) => serialize(async () => sessions.get(z.string().parse(id)).newTerminal()));
-  handle('reconnect-terminal', (id: unknown) => serialize(async () => {
-    const terminal = sessions.terminals.get(z.string().parse(id));
-    if (terminal) await terminal.connection.reconnectTerminal(terminal.info.id);
-  }));
+  handle('reconnect-terminal', (input: unknown) => {
+    const id = z.string().parse(input);
+    return afterDisconnect(() => ({ connection: sessions.terminalOwner(id) }), async ({ connection }) => connection?.reconnectTerminal(id));
+  });
   handle('close-terminal', (id: unknown) => serialize(async () => sessions.terminals.get(z.string().parse(id))?.close()));
   handle('answer', (id: unknown, value: unknown) => {
     const challengeId = z.string().parse(id);
@@ -252,9 +297,13 @@ export async function createBackend(options: BackendOptions) {
     attach(owner: string) { sessions.attach(owner); },
     behind: (owner: string, id: string, limit: number) => sessions.behind(owner, id, limit),
     /** Stops counting a client's terminal output and pacing terminals to it. */
-    detach(owner: string) { sessions.detach(owner); },
+    detach(owner: string) {
+      void files.release(owner);
+      for (const entry of sessions.entries.values()) void entry.remoteFiles?.release(owner);
+      sessions.detach(owner);
+    },
     release(owner: string) { drafts.delete(owner); },
-    async close() { closed = true; await connecting; extension?.close(); await sessions.close(); challenges.close(); },
+    async close() { closed = true; await connecting; extension?.close(); await files.release(); await sessions.close(); challenges.close(); },
   };
 }
 export type Backend = Awaited<ReturnType<typeof createBackend>>;

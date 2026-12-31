@@ -30,6 +30,7 @@ pub enum Request {
     },
     Mkdir {
         path: String,
+        mode: Option<u32>,
     },
     Rename {
         path: String,
@@ -43,6 +44,8 @@ pub enum Request {
     Chmod {
         path: String,
         mode: u32,
+        #[serde(default)]
+        optional: bool,
     },
     Open {
         path: String,
@@ -59,6 +62,13 @@ pub enum Request {
     Close {
         handle: String,
     },
+}
+
+fn permissions(mode: u32) -> FileAttributes {
+    FileAttributes {
+        permissions: Some(mode),
+        ..FileAttributes::empty()
+    }
 }
 
 fn entry(name: &str, attrs: FileAttributes) -> Value {
@@ -96,6 +106,7 @@ impl Files {
             Request::List { path } => {
                 let dir = session.canonicalize(path).await?;
                 let mut entries = Vec::new();
+                let mut links = Vec::new();
                 for item in session.read_dir(dir.clone()).await? {
                     let filename = item.file_name();
                     let name = filename.as_str();
@@ -103,7 +114,22 @@ impl Files {
                         !name.contains(['/', '\0']) && !name.is_empty(),
                         "Invalid remote filename"
                     );
-                    entries.push(entry(name, item.metadata()));
+                    let attrs = item.metadata();
+                    if attrs.is_symlink() {
+                        let index = entries.len();
+                        let path = item.path();
+                        links.push(async move { (index, session.metadata(path).await) });
+                    }
+                    entries.push(entry(name, attrs));
+                }
+                for (index, result) in futures::future::join_all(links).await {
+                    if let Ok(target) = result {
+                        if target.is_dir() {
+                            entries[index]["linkTarget"] = json!("directory");
+                        } else if target.is_regular() {
+                            entries[index]["linkTarget"] = json!("file");
+                        }
+                    }
                 }
                 return Ok(json!({"path":dir,"entries":entries}));
             }
@@ -116,7 +142,25 @@ impl Files {
                     Err(e) => Err(e.into()),
                 };
             }
-            Request::Mkdir { path } => session.create_dir(path).await?,
+            Request::Mkdir { path, mode } => {
+                session.create_dir(&path).await?;
+                if let Some(mode) = mode
+                    && let Err(error) = session.set_metadata(&path, permissions(mode)).await
+                {
+                    if matches!(&error, Error::Status(s) if s.status_code == StatusCode::OpUnsupported)
+                        && session
+                            .symlink_metadata(&path)
+                            .await
+                            .ok()
+                            .and_then(|attrs| attrs.permissions)
+                            .is_some_and(|actual| actual & 0o777 & !mode == 0)
+                    {
+                        return Ok(Value::Null);
+                    }
+                    let _ = session.remove_dir(path).await;
+                    return Err(error.into());
+                }
+            }
             Request::Rename { path, to, replace } => {
                 if replace {
                     ensure!(
@@ -134,16 +178,17 @@ impl Files {
                     session.remove_file(path).await?;
                 }
             }
-            Request::Chmod { path, mode } => {
-                session
-                    .set_metadata(
-                        path,
-                        FileAttributes {
-                            permissions: Some(mode),
-                            ..FileAttributes::empty()
-                        },
-                    )
-                    .await?
+            Request::Chmod {
+                path,
+                mode,
+                optional,
+            } => {
+                let result = session.set_metadata(path, permissions(mode)).await;
+                match result {
+                    Err(Error::Status(s))
+                        if optional && s.status_code == StatusCode::OpUnsupported => {}
+                    other => other?,
+                }
             }
             Request::Open {
                 path,
@@ -155,10 +200,7 @@ impl Files {
                         .open_with_flags_and_attributes(
                             path,
                             OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
-                            FileAttributes {
-                                permissions: Some(0o600),
-                                ..FileAttributes::empty()
-                            },
+                            permissions(0o600),
                         )
                         .await?
                 } else {
