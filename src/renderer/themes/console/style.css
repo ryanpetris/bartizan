@@ -312,6 +312,8 @@
   .console-windows .connection-pages .nav-item { justify-content: center; width: 26px; min-width: 0; padding: 0; }
   .console-windows .connection-pages :is(.nav-icon, .nav-icon .icon) { width: 14px; height: 14px; }
   .console-windows .connection-pages :is(.nav-label, .nav-meta) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .console-windows .connection-pages [aria-current] .transfer-count { color: inherit; }
+  .console-windows .connection-pages [aria-current] .transfer-ring { stroke: currentColor; }
   .console-windows .connection-pages .nav-item:focus { outline-offset: -2px; }
   .console-windows .connection-pages .nav-item[aria-current="page"]:focus { outline-color: var(--console-inverse); }
   .console-windows .connection-tools { align-items: stretch; padding: 0 2px; border-left: 1px solid var(--border); }
@@ -363,7 +365,7 @@
     :is(.connection-tools > .icon-button, .console-windows .connection-add) .icon { display: none; }
     :is(.connection-tools > .icon-button, .console-windows .connection-add) .icon-button-label { display: inline; }
     .console-windows .connection-pages .nav-item { width: auto; padding: 0 1ch; }
-    .console-windows .connection-pages .nav-icon { display: none; }
+    .console-windows .connection-pages .nav-icon:not(:has(.transfer-ring)) { display: none; }
     .console-windows .connection-pages .nav-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
   }
 
@@ -386,7 +388,6 @@
   .address-field.zoomed .address { padding-right: 58px; }
   .zoom-level { top: 3px; right: 3px; height: 18px; padding: 0 6px; border-radius: 0; background: var(--accent); color: var(--on-accent); font-weight: 700; }
   .zoom-level:hover { background: var(--accent-hover); }
-  .downloads-button progress { right: 6px; bottom: 3px; left: 6px; }
   .find-bar { gap: 0; height: 32px; padding: 0 6px; }
   .find-bar .icon-button { width: 28px; height: 26px; }
   .find-field .icon { left: 8px; width: 14px; height: 14px; }
@@ -418,6 +419,8 @@
   .picker-search .input { padding-left: 29px; }
   .picker { --picker-inset: 1ch; }
   .picker-body { padding-bottom: 14px; }
+  .transfer-list .transfer-row { padding-block: 6px; }
+  .transfer-row .tile { background: none; }
   .picker-list { gap: 0 2ch; }
   .picker-group { margin-block: 10px 2px; }
   .picker-item { gap: 1.5ch; padding-block: 4px; }
@@ -444,7 +447,6 @@
 
   /* Overlays */
   .popover { box-shadow: none; }
-  .download-list { padding: 0; }
 
   /* Dialogs are ruled boxes over the view, clear of the lines below it; a heading in one reads as a comment line. */
   dialog { bottom: var(--console-bottom); max-height: calc(100vh - var(--chrome-top) - var(--console-bottom) - 24px); }

@@ -176,7 +176,7 @@ await withDirectory('order', async (directory, cleanup) => {
   await page.locator('.rail-panel').getByRole('button', { name: 'Close Browser', exact: true }).focus();
   await page.keyboard.press('Enter');
   await waitState(s => !s.workspaces.some(w => w.connectionId === two), 'browser session closed');
-  await expect(page.locator('.rail-panel .nav-item[data-kind="details"]')).toBeFocused();
+  await expect(page.locator('.rail-panel .nav-item[data-kind="transfers"]')).toBeFocused();
   console.log('Closing a session row moves focus to the next navigation item.');
 
   const input = page.locator('.terminal-surface:not([hidden]) .xterm-helper-textarea');

@@ -44,7 +44,7 @@ async function run(Browsers, BrowserWindowController) {
   const pending = () => [...browsers.entries.values()].find(entry => entry.hasDownloadDialog());
   const answer = async save => {
     const entry = pending();
-    const info = entry.info.downloads.find(item => item.choosing);
+    const info = connection.info.downloads.find(item => item.workspaceId === entry.info.id && item.state === 'progressing' && !item.destination);
     entry.download(save ? 'save' : 'cancel', info.id, save ? { remote: false, path: join(downloads, info.name), replace: false } : undefined);
     await until(() => !pending(), 'the picker to close');
   };
@@ -113,7 +113,7 @@ async function run(Browsers, BrowserWindowController) {
   console.log('A browser session shows one save dialog at a time and keeps its tabs while it is open.');
 
   await answer(false);
-  await until(() => a.entry.info.downloads[0].state === 'cancelled', 'the cancelled download');
+  await until(() => connection.info.downloads[0].state === 'cancelled', 'the cancelled download');
   await burst(a.view);
   await until(() => total() === 30, 'the burst after cancelling');
   assert.equal(counts.accepted, 1);
@@ -128,7 +128,7 @@ async function run(Browsers, BrowserWindowController) {
   await until(() => total() === 50 && pending(), 'the dialog after a click');
   assert.equal(counts.accepted, 3);
   await answer(false);
-  await until(() => a.entry.info.downloads.filter(item => item.state === 'cancelled').length === 3, 'the cancelled downloads');
+  await until(() => connection.info.downloads.filter(item => item.state === 'cancelled').length === 3, 'the cancelled downloads');
   a.entry.session.off('will-download', observe);
   await a.entry.close();
   const late = new Promise(resolve => a.entry.session.once('will-download', event => resolve(event.defaultPrevented)));
@@ -144,7 +144,7 @@ async function run(Browsers, BrowserWindowController) {
   await until(() => d.entry.tabs.size === 0, 'the page to close');
   assert.deepEqual(d.entry.info.tabs, []);
   await answer(true);
-  await until(() => d.entry.info.downloads[0].state === 'completed', 'the saved download');
+  await until(() => connection.info.downloads[0].state === 'completed', 'the saved download');
   assert.ok(browsers.entries.has(d.id));
   const saved = join(downloads, 'fixture.txt');
   assert.equal(readFileSync(saved, 'utf8'), 'fixture');

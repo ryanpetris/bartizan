@@ -7,7 +7,6 @@ import type { BrowserTab, CertificateChallenge } from '../shared';
 import { currentTab as current, findText, setFindText, targetOf } from './tab-state';
 import { openMenu } from './menu';
 import { FindBar, focusFind } from './browser-find';
-import { DownloadsButton, DownloadsPopover } from './browser-downloads';
 import { LinkStatus } from './browser-status';
 import { AddressSuggestions, remember, suggestionId, suggestionLimit, suggestions } from './browser-suggestions';
 
@@ -369,7 +368,6 @@ export function Browser() {
             {tab?.zoom}%
           </button>
         </div>
-        {workspace && <DownloadsButton workspace={workspace} />}
         <IconButton
           icon="code"
           label="Developer Tools"
@@ -561,7 +559,6 @@ export function Browser() {
           <div ref={(node) => { toolsSlot = node; }} className="tools-slot" />
         </div>
       </div>
-      {workspace && <DownloadsPopover workspace={workspace} />}
       {/*
         The list drawn over the page is in a document of its own, so assistive technology reads this copy of it. Its rows
         stay in place and carry their addresses as labels: text taken out of the document while Address is being typed in

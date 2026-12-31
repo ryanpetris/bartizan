@@ -43,7 +43,7 @@ export class Browsers {
     const siblings = [...this.entries.values()].filter(entry => !entry.info.application);
     const used = new Set(siblings.map(entry => entry.info.color));
     const color = application ? undefined : Array.from({ length: 9 }, (_, index) => index).find(index => !used.has(index)) ?? siblings.length % 9;
-    const entry = new BrowserSession(this, { id: randomUUID(), connectionId: this.connection.info.id, ...color !== undefined && { color }, tabs: [], downloads: [], closedTabs: 0, ...application });
+    const entry = new BrowserSession(this, { id: randomUUID(), connectionId: this.connection.info.id, ...color !== undefined && { color }, tabs: [], closedTabs: 0, ...application });
     await entry.start();
     this.entries.set(entry.info.id, entry); this.host.entries.set(entry.info.id, entry);
     entry.sync();

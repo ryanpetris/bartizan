@@ -128,7 +128,7 @@ export type RemoteProcess = {
 export type ProcessReport = RemoteProcess | { id: string; status: 'stopped' };
 export type RemoteSessions = { sessions: RemoteSession[]; loading: boolean; errors: SessionFailure[] };
 /** `installed` lists the optional applications found on the host since it connected; it is absent until they have been looked for. */
-export type Connection = { id: string; fileSession?: string; profileId?: string; label: string; host: string; username?: string; port?: number; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; failure?: string; lost?: boolean; terminal: NonNullable<Spec['terminal']>; processes: RemoteProcess[]; remoteSessions?: RemoteSessions; installed?: ApplicationId[] };
+export type Connection = { id: string; fileSession?: string; downloads?: Download[]; profileId?: string; label: string; host: string; username?: string; port?: number; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; failure?: string; lost?: boolean; terminal: NonNullable<Spec['terminal']>; processes: RemoteProcess[]; remoteSessions?: RemoteSessions; installed?: ApplicationId[] };
 export type FilesTab = { id: string; connectionId: string; saved?: { id: string; name?: string }; directory?: string; localDirectory?: string };
 export type SavedTabRef = { id: string; name: string };
 export type TerminalSession = { manual?: boolean; saved?: SavedTabRef; remoteSession?: RemoteSession; id: string; connectionId: string; status: 'connecting' | 'connected' | 'closed'; attempt?: string; exitCode?: number; failure?: string };
@@ -152,9 +152,14 @@ export type CertificateChallenge = { id: string; url: string; origin: string; er
  */
 export type BrowserTab = { saved?: SavedTabRef; id: string; title: string; url: string; loading: boolean; canBack: boolean; canForward: boolean; error?: string; certificate?: CertificateChallenge; blockedCertificate?: CertificateChallenge; audible: boolean; muted: boolean; zoom: number; devtools: boolean };
 export type SaveDestination = { remote: boolean; path: string; replace: boolean };
-export type Download = { id: string; name: string; state: 'progressing' | 'completed' | 'cancelled' | 'failed'; received: number; total: number; choosing?: boolean; error?: string; saved?: { remote: boolean; path: string } };
+export type Download = {
+  id: string; workspaceId: string; source: string; name: string;
+  state: 'progressing' | 'completed' | 'cancelled' | 'failed';
+  received: number; total: number; started: number; finished?: number; error?: string;
+  destination?: SaveDestination; publishing?: boolean;
+};
 /** A browser session; `name` is the name the user gave it, and `closedTabs` how many closed tabs it can reopen. */
-export type Workspace = { application?: ApplicationState | { application: 'url'; event?: never }; id: string; connectionId: string; color?: number; name?: string; tabs: BrowserTab[]; activeTab?: string; downloads: Download[]; closedTabs: number };
+export type Workspace = { application?: ApplicationState | { application: 'url'; event?: never }; id: string; connectionId: string; color?: number; name?: string; tabs: BrowserTab[]; activeTab?: string; closedTabs: number };
 /** An address as a page is named after it: without its scheme, without a trailing slash, and with its escapes read. */
 const bareAddress = (text: string) => {
   try { text = decodeURI(text); } catch { /* A malformed escape stands as it is. */ }
@@ -277,6 +282,8 @@ export type IconName =
   | 'agent'
   | 'volume'
   | 'volume-off'
+  | 'transfers'
+  | 'upload'
   | 'download'
   | 'folder'
   | 'more'
@@ -330,7 +337,7 @@ export type ProfileChanges = { token: string; values: Spec; reset: ProfileField[
 export type ProfileSaveResult = { profileId: string; connectionId?: string; connectionError?: string };
 export type Bounds = { x: number; y: number; width: number; height: number };
 /** Overlays from the bottom up. */
-export const overlayNames = ['status', 'popover', 'suggestions', 'toasts', 'fullscreen', 'modal', 'popup', 'tooltip'] as const;
+export const overlayNames = ['status', 'suggestions', 'toasts', 'fullscreen', 'modal', 'popup', 'tooltip'] as const;
 export type OverlayName = (typeof overlayNames)[number];
 export const browserActions = ['new', 'close', 'select', 'focus', 'navigate', 'back', 'forward', 'reload', 'hard-reload', 'stop', 'close-workspace', 'reopen', 'devtools', 'mute', 'zoom-in', 'zoom-out', 'zoom-reset', 'print', 'pdf', 'screenshot', 'clear-site-data', 'external'] as const;
 export type BrowserAction = (typeof browserActions)[number];
@@ -406,7 +413,7 @@ export interface API {
   browser(workspaceId: string, action: BrowserAction, tabId?: string, url?: string): Promise<void>;
   /** Finds text in a tab, or the next or previous match of the same text; `null` ends the search. */
   find(workspaceId: string, tabId: string, request: { text: string; forward: boolean; next: boolean } | null): Promise<void>;
-  download(workspaceId: string, action: 'cancel' | 'save' | 'clear', downloadId?: string, destination?: SaveDestination): Promise<void>;
+  download(connectionId: string, action: 'cancel' | 'save' | 'clear', downloadId?: string, destination?: SaveDestination): Promise<void>;
   /** Places the selected tab's page, and its developer tools when they are open. */
   showBrowser(workspaceId: string | null, bounds?: Bounds, tools?: Bounds): void;
   /** Places a view for floating interface above the pages, or hides it. */

@@ -523,46 +523,53 @@ await withDirectory('browsing', async (directory, cleanup) => {
   await expect.poll(async () => (await views()).some(view => view.url === 'about:blank')).toBe(false);
   console.log('The address of a hovered link shows over the corner of the page and goes when the pointer leaves the link.');
 
-  // Downloads
-  const downloads = page.getByRole('button', { name: 'Downloads', exact: true });
-  await api('download', (await app.state()).workspaces[0].id, 'clear');
-  await expect(downloads).toBeHidden();
+  const transfers = page.locator('.nav-item[data-kind="transfers"]');
+  const history = s => s.connections.find(c => c.id === connection).downloads;
+  assert.equal(history(await app.state()).filter(item => item.destination?.path === pdf && item.destination.remote).length, 1);
   await mouse('#file', 'left');
   await saveFile(app, directory, 'fixture.bin');
   startDownload();
-  await waitState(s => s.workspaces[0].downloads[0]?.state === 'progressing' && s.workspaces[0].downloads[0].received >= 1024, 'running download');
-  await expect(downloads).toBeVisible();
-  await downloads.click();
-  const list = await overlay('.downloads');
-  await expect(list.locator('.download-name')).toHaveText('fixture.bin');
-  await expect(list.locator('.download-status')).toHaveText('1.0 KB / 2.0 KB');
-  const button = await downloads.evaluate(node => { const r = node.getBoundingClientRect(); return { right: Math.round(r.right), bottom: Math.round(r.bottom) }; });
-  await expect.poll(async () => (await views()).some(view => view.url === 'about:blank' && view.y === button.bottom && view.x + view.width === button.right + 16)).toBe(true);
+  await waitState(s => history(s)[0]?.received >= 1024, 'running download');
+  await expect(transfers.locator('.nav-meta')).toHaveText('1');
+  await transfers.click();
+  const list = page.getByRole('region', { name: 'Transfers' });
+  const running = list.getByRole('region', { name: 'In progress' });
+  const completed = list.getByRole('region', { name: 'Completed' });
+  await expect(completed).toContainText('page.pdf');
+  await expect(running.locator('.transfer-name')).toHaveText('fixture.bin');
+  await expect(running.locator('.transfer-size')).toHaveText('1.0 KB / 2.0 KB');
+  await expect(running.locator('.transfer-body strong')).toHaveText('50%');
+  await expect(list.locator('.transfer-summary')).toContainText('50%');
+  await page.getByRole('button', { name: 'Collapse Sidebar' }).click();
+  await expect(transfers.locator('.transfer-count')).toHaveText('1');
+  await page.getByRole('button', { name: 'Expand Sidebar' }).click();
+  for (const theme of ['tabs', 'console']) {
+    await api('settings', { ui: { theme } });
+    await expect(transfers.locator('.transfer-count')).toHaveText('1');
+    await expect(transfers.locator('.transfer-count')).toBeInViewport({ ratio: 1 });
+  }
+  await api('settings', { ui: { theme: 'rail' } });
   release();
-  await waitState(s => s.workspaces[0].downloads[0]?.state === 'completed', 'completed download');
+  await waitState(s => history(s)[0]?.state === 'completed', 'completed download');
   assert.equal((await readFile(saved)).length, 2048);
+  await expect(running).toHaveCount(0);
+  await expect(completed.locator('.transfer-name')).toHaveText(['fixture.bin', 'page.pdf']);
   await list.getByRole('button', { name: 'Show fixture.bin in Folder', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Local files' }).getByRole('option').filter({ hasText: 'fixture.bin' })).toBeVisible();
   await api('closeFiles', connection, (await app.state()).files[0].id);
+  await transfers.click();
+  await list.getByRole('button', { name: 'Clear Finished' }).click();
+  await waitState(s => history(s).length === 0, 'cleared downloads');
   await row.click();
-  await downloads.click();
-  // Focus inside the list returns to the application when the list goes.
-  const listFocused = () => application.evaluate(({ BrowserWindow }, y) => BrowserWindow.getAllWindows()[0].contentView.children.find(view => view.getVisible() && view.webContents.getURL() === 'about:blank' && view.getBounds().y === y)?.webContents.isFocused(), button.bottom);
-  await application.evaluate(({ BrowserWindow }, y) => BrowserWindow.getAllWindows()[0].contentView.children.find(view => view.getVisible() && view.webContents.getURL() === 'about:blank' && view.getBounds().y === y).webContents.focus(), button.bottom);
-  await expect.poll(listFocused).toBe(true);
-  await list.getByRole('button', { name: 'Clear', exact: true }).click();
-  await waitState(s => s.workspaces[0].downloads.length === 0, 'cleared downloads');
-  await expect(downloads).toBeHidden();
-  await expect.poll(async () => (await views()).some(view => view.url === 'about:blank' && view.y === button.bottom)).toBe(false);
   await expect.poll(() => inPage(contents => contents.isFocused())).toBe(true);
-  console.log('Downloads list over the page with their progress, show in their folder and clear; focus returns to the page once the list and its button go.');
+  console.log('Transfers tracks browser downloads, opens the destination folder, and clears completed downloads.');
 
   // Only the application's own overlays open as child windows.
   assert.equal(await page.evaluate(() => window.open('about:blank', 'other')), null);
   assert.equal(await page.evaluate(() => window.open('about:blank', '_blank', 'overlay-status')), null);
   assert.equal(await page.evaluate(() => window.open('https://example.invalid/', '_blank', 'overlay-status')), null);
-  // The status, downloads and address suggestions overlays are open, and the modal, popup and tooltip overlays, which open at launch.
-  assert.deepEqual(await application.evaluate(({ webContents }) => webContents.getAllWebContents().map(contents => contents.getURL()).filter(url => !/^(file|http):/.test(url))), ['about:blank', 'about:blank', 'about:blank', 'about:blank', 'about:blank', 'about:blank']);
+  // The thin sidebar opens the toast overlay alongside status, suggestions, modal, popup, and tooltip.
+  assert.deepEqual(await application.evaluate(({ webContents }) => webContents.getAllWebContents().map(contents => contents.getURL()).filter(url => !/^(file|http):/.test(url))), Array(6).fill('about:blank'));
   assert.equal(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
   await api('settings', { ui: { theme: 'tabs' } });
   // The connection's pill alone shows its status.

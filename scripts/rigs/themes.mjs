@@ -609,7 +609,7 @@ await withDirectory('themes', async (directory, cleanup) => {
     if (id === 'console') {
       const checkPageAlignment = async () => {
         const disconnect = await box(page.locator('.console-windows .connection-disconnect'));
-        for (const name of ['Remote Sessions', 'Connection Details']) {
+        for (const name of ['Remote Sessions', 'Transfers', 'Connection Details']) {
           const button = await box(page.getByRole('button', { name, exact: true }));
           assert.deepEqual([button.y, button.height], [disconnect.y, disconnect.height], `${name} lines up with Disconnect`);
         }

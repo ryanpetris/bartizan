@@ -35,7 +35,6 @@ export class BrowserWindowController {
   leave(id: string, tab?: string) { const owner = this.entries.get(id); return owner?.tabs.get(tab ?? owner.info.activeTab ?? '')?.leave() ?? Promise.resolve(true); }
   rename(id: string, name: string) { const session = this.owner(id); session.info.name = name.trim() || undefined; session.changed(); }
   find(id: string, tab: string, request: Parameters<BrowserTabController['find']>[0]) { return this.owner(id).tabs.get(tab)?.find(request); }
-  download(id: string, ...args: Parameters<BrowserSession['download']>) { return this.owner(id).download(...args); }
   contents(id: string, tab: string) { const contents = this.entries.get(id)?.tabs.get(tab)?.view.webContents; return contents && !contents.isDestroyed() ? contents : undefined; }
   inspect(id: string, tab: string, x: number, y: number) { return this.owner(id).tabs.get(tab)?.inspect(x, y); }
   allowPrompts(id: string) { this.tabs.get(id)?.allowPrompts(); }

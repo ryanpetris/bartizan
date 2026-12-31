@@ -251,7 +251,19 @@ async function openWindow() {
   });
   const findSchema = z.strictObject({ text: z.string(), forward: z.boolean(), next: z.boolean() }).nullable();
   handle('find', (id: unknown, tab: unknown, request: unknown) => browsers.find(z.string().parse(id), z.string().parse(tab), findSchema.parse(request)));
-  handle('download', (id: unknown, action: unknown, download: unknown, destination: unknown) => browsers.download(z.string().parse(id), z.enum(['cancel', 'save', 'clear']).parse(action), z.string().optional().parse(download), z.object({ remote: z.boolean(), path: z.string(), replace: z.boolean() }).optional().parse(destination)));
+  handle('download', (id: unknown, action: unknown, download: unknown, destination: unknown) => {
+    const connection = sessions.entries.get(z.string().parse(id));
+    const items = connection?.info.downloads;
+    if (!items) return;
+    if (action === 'clear') {
+      connection.info.downloads = items.filter(item => item.state === 'progressing');
+      connection.changed();
+      return;
+    }
+    const item = items.find(item => item.id === download);
+    if (item) browsers.entries.get(item.workspaceId)?.download(z.enum(['cancel', 'save']).parse(action), item.id,
+      z.object({ remote: z.boolean(), path: z.string(), replace: z.boolean() }).optional().parse(destination));
+  });
   const dimension = z.number().int().nonnegative();
   const boundsSchema = z.object({ x: dimension, y: dimension, width: dimension, height: dimension }).refine(bounds =>
     Object.values(bounds).every(value => Math.round(value * window.webContents.getZoomFactor()) <= 0x7fffffff));

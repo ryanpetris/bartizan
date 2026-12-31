@@ -17,6 +17,11 @@ await withDirectory('details', async (directory, cleanup) => {
   const details = page.locator('.connection-details');
   for (const theme of ['rail', 'tabs', 'console']) {
     await api('settings', { ui: { theme } });
+    const transfers = page.locator('.nav-item[data-kind="transfers"]');
+    await expect(transfers).toHaveAttribute('draggable', 'false');
+    await transfers.click();
+    await expect(page.getByRole('searchbox', { name: 'Search transfers' })).toBeFocused();
+    await expect(page.getByText('No transfers yet')).toBeVisible();
     await expect(tab).toBeVisible();
     await expect(tab).toHaveAttribute('draggable', 'false');
     await tab.click();

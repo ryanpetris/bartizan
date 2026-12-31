@@ -58,7 +58,7 @@ await withDirectory('sessions', async (directory, cleanup) => {
   assert.equal(new Set(listed.map(s => s.key)).size, 5);
   assert.notEqual(listed.find(s => s.label === 'build').source, listed.find(s => s.label === 'other-server').source);
   for (const theme of ['tabs', 'console', 'rail']) { await api('settings', { ui: { theme } }); await tab().click(); await expect(page.locator('.remote-sessions')).toBeVisible(); }
-  await expect(page.locator('.remote-entry + .details-entry')).toBeVisible();
+  await expect(page.locator('.remote-entry + .transfers-entry + .details-entry')).toBeVisible();
   await page.locator('.nav-item[data-kind="details"]').click();
   await expect(page.locator('.process-row').filter({ hasText: 'Bartizan Helper' }).locator('.process-status')).toHaveText('Running');
   await tab().click();

@@ -1,3 +1,4 @@
+import { saveFile } from './lib/save-file.mjs';
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -237,7 +238,7 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await api('browser', declined, 'close-workspace');
   await api('settings', { remote_sessions: true });
   await waitState(s => s.connections[0].remoteSessions?.sessions.some(x => x.label === 'application-rig'), 'discovery enabled alongside application');
-  await expect(page.locator('.remote-entry + .details-entry')).toBeVisible();
+  await expect(page.locator('.remote-entry + .transfers-entry + .details-entry')).toBeVisible();
   await page.locator('.nav-item[data-kind="details"]').click();
   await expect(page.locator('.process-row').filter({ hasText: 'Bartizan Helper' }).locator('.process-status')).toHaveText('Running');
   // Both pinned pages share a connection ID; opening either one marks its own control. Rail reveals its row in the
@@ -375,6 +376,11 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await waitState(s => t3Sessions(s)[0]?.tabs[0]?.url === `http://127.0.0.1:${port}/` && t3Sessions(s)[0].tabs[0].title === 'T3 fixture', 'the paired page names its tab');
   await expect(page.locator('.browser-toolbar')).toBeHidden();
   await expect(page.locator('.application-status')).toHaveCount(0);
+  await application.evaluate(({ webContents }) => webContents.getAllWebContents().find(w => w.getTitle() === 'T3 fixture')
+    .executeJavaScript(`const link = document.createElement('a'); link.href = 'data:text/plain,instant'; link.download = 'instant.txt'; link.click()`, true));
+  await saveFile(app, directory, 'instant.txt');
+  await waitState(s => s.connections[0].downloads?.[0].state === 'completed', 'T3 Code download');
+  await expect(page.locator('.nav-item[aria-current="page"]')).toHaveAttribute('data-workspace', t3.id);
   // Choosing T3 Code again opens another session, which is shown and signs in to the same server with a link of its own.
   await openT3();
   current = await t3Ready(2, 'second T3 Code');
@@ -395,6 +401,12 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await expect.poll(t3Pages).toEqual([`${port} paired`, `${port} paired`]);
   // The server outlasts the session that started it while another uses it.
   await closeT3(t3);
+  await page.locator('.nav-item[data-kind="transfers"]').click();
+  const download = page.getByRole('region', { name: 'Completed' }).getByRole('listitem').filter({ hasText: 'instant.txt' });
+  await expect(download.locator('.transfer-path')).toContainText('T3 Code');
+  await page.getByRole('searchbox', { name: 'Search transfers' }).fill('t3 code');
+  await expect(download).toBeVisible();
+  assert.equal(await readFile(join(directory, 'instant.txt'), 'utf8'), 'instant');
   assert.ok(alive((await starts())[0].pid));
   await expect.poll(t3Pages).toEqual([`${port} paired`]);
   await openT3();
@@ -406,6 +418,10 @@ os.execv('/usr/bin/python3', ['python3'] + sys.argv[1:])
   await api('disconnect', connection);
   await waitState(s => t3Sessions(s).length === 2 && t3Sessions(s).every(w => w.application.event.type === 'applications.ended'), 'disconnected T3 Code');
   await expect.poll(() => alive(firstServer)).toBe(false);
+  await page.locator('.nav-item[data-kind="transfers"]').click();
+  await download.getByRole('button', { name: 'Show instant.txt in Folder' }).click();
+  await expect(page.getByRole('region', { name: 'Local files' }).getByRole('option').filter({ hasText: 'instant.txt' })).toBeVisible();
+  await api('closeFiles', connection, (await app.state()).files[0].id);
   await api('reconnect', connection);
   await waitState(s => s.connections[0].status === 'connected');
   await t3Ready(2, 'relaunched T3 Code', before);

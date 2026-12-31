@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { Files } from '../backend/files';
 import { copy, type FileSystem } from '../file-system';
 import { Relay } from '../core/relay';
-import { pagePermitted, type Workspace, type BrowserChallenge, type Download, type SaveDestination, type PageShortcut } from '../shared';
+import { browserSessionName, pagePermitted, type Workspace, type BrowserChallenge, type Download, type SaveDestination, type PageShortcut } from '../shared';
 import { Certificates } from './certificates';
 import { BrowserTabController, type TabOptions } from './browser-tab';
 import { webAddress } from './link-menu';
@@ -17,7 +17,6 @@ import type { ApplicationSession } from './application-session';
 const stage = () => join(mkdtempSync(join(app.getPath('userData'), 'download-')), 'download');
 const discard = (path: string) => rmSync(dirname(path), { recursive: true, force: true });
 const rejectDownload = (event: Event) => event.preventDefault();
-const downloadLimit = 100;
 /** How many closed tabs a session can reopen. */
 const reopenLimit = 25;
 type PendingLogin = { info: BrowserChallenge; callbacks: ((username?: string, password?: string) => void)[] };
@@ -25,7 +24,7 @@ const credentialField = z.string().max(4096).regex(/^[^\0\r\n]*$/, 'Credentials 
 const browserCredentials = z.strictObject({ username: credentialField, password: credentialField });
 
 type Transfer = {
-  info: Download; path: string; item?: DownloadItem; tab?: string; destination?: SaveDestination;
+  info: Download; path: string; item?: DownloadItem; tab?: string;
   controller: AbortController;
 };
 
@@ -50,7 +49,7 @@ export class BrowserSession {
   private progress = () => {};
   private stopDownloads = () => {};
   private cancelDownloads = () => {};
-  hasDownloadDialog = () => this.info.downloads.some(item => item.choosing);
+  hasDownloadDialog = () => [...this.transfers.values()].some(({ info }) => !info.destination);
   get window() { return this.owner.window; }
   get display() { return this.owner.host.display; }
   get send() { return this.owner.send; }
@@ -127,7 +126,7 @@ export class BrowserSession {
           update();
           transfer.item = undefined;
           if (state === 'completed' && !transfer.controller.signal.aborted) {
-            if (transfer.destination) void this.publish(transfer);
+            if (info.destination) void this.publish(transfer);
           } else this.finish(transfer, interrupted || state === 'interrupted' ? 'failed' : 'cancelled');
         });
         item.on('updated', (_event, state) => {
@@ -168,25 +167,26 @@ export class BrowserSession {
   }
 
   private addDownload(path: string, name: string, total: number, item?: DownloadItem, tab?: string) {
-    const info: Download = { id: randomUUID(), name, total, received: 0, state: 'progressing', choosing: true };
+    const info: Download = {
+      id: randomUUID(), workspaceId: this.info.id, source: browserSessionName(this.info),
+      name, total, received: 0, state: 'progressing', started: Date.now(),
+    };
     const transfer: Transfer = { info, item, path, tab, controller: new AbortController() };
     this.transfers.set(info.id, transfer);
-    this.info.downloads.unshift(info);
+    (this.owner.connection.info.downloads ??= []).unshift(info);
     this.changed();
     return transfer;
   }
   private finish({ info, path }: Transfer, state: Download['state']) {
     this.transfers.delete(info.id);
     discard(path);
-    info.choosing = false;
+    info.finished = Date.now();
     info.state = state;
-    let finished = 0;
-    this.info.downloads = this.info.downloads.filter(item => item.state === 'progressing' || ++finished <= downloadLimit);
     this.changed();
   }
   private async publish(transfer: Transfer) {
     const { info, path, controller } = transfer;
-    const { remote, path: to, replace } = transfer.destination!;
+    const { remote, path: to, replace } = info.destination!;
     try {
       const files = new Files();
       const endpoint = (remote: boolean): FileSystem => {
@@ -194,6 +194,9 @@ export class BrowserSession {
         if (!target) throw new Error('SSH connection closed');
         return { connectionId: remote ? this.info.connectionId : null, label: '', run: request => target.run(info.id, request) };
       };
+      info.publishing = true;
+      info.started = Date.now();
+      info.total = info.received || info.total;
       info.received = 0;
       this.changed();
       await copy({
@@ -204,7 +207,6 @@ export class BrowserSession {
         },
         progress: bytes => { info.received += bytes; this.progress(); },
       }, path, to);
-      info.saved = { path: to, remote };
       this.finish(transfer, 'completed');
     } catch (error) {
       if (!controller.signal.aborted) info.error = (error as Error).message;
@@ -218,24 +220,19 @@ export class BrowserSession {
     if (this.closed) { discard(path); return; }
     this.addDownload(path, name, data.length);
   }
-  download(action: 'cancel' | 'save' | 'clear', downloadId?: string, destination?: SaveDestination) {
-    if (action === 'clear') {
-      this.info.downloads = this.info.downloads.filter(item => item.state === 'progressing');
-      this.changed();
-      return;
-    }
-    const transfer = this.transfers.get(downloadId ?? '');
+  download(action: 'cancel' | 'save', downloadId: string, destination?: SaveDestination) {
+    const transfer = this.transfers.get(downloadId);
     if (!transfer) return;
     const { info, item, tab, controller } = transfer;
     if (action === 'cancel') {
-      if (tab && info.choosing) this.muted.add(tab);
+      if (tab && !info.destination) this.muted.add(tab);
       controller.abort();
       if (item) item.cancel();
-      else if (info.choosing) this.finish(transfer, 'cancelled');
-    } else if (info.choosing && destination) {
-      info.choosing = false;
+      else if (!info.destination) this.finish(transfer, 'cancelled');
+    } else if (!info.destination && destination) {
+      info.started = Date.now();
       info.name = basename(destination.path);
-      transfer.destination = destination;
+      info.destination = destination;
       if (item) item.resume();
       else void this.publish(transfer);
       this.changed();

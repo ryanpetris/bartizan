@@ -1,13 +1,13 @@
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { childPath, parentPath, type FileEntry, type Listing } from '../file-operations';
-import { formatBytes, type FilesTab, type Download, type Workspace } from '../shared';
+import { formatBytes, type FilesTab, type Download, type Connection } from '../shared';
 import { api, connectionOf, remotePaths, render, store, useStore } from './store';
 import { Button, Icon, IconButton } from './ui';
 import { openMenu, type MenuItem } from './menu';
 import { askFile, FileDialog } from './file-dialogs';
 import { browserFolder } from './browser-folder';
 import { list, remove, stat, type FileSystem } from '../file-system';
-import { queue, refresh, onRefresh, Transfers, type Side } from './transfers';
+import { queue, refresh, onRefresh, type Side } from './transfers';
 import './files.css';
 
 const names = new Intl.Collator(undefined, { numeric: true });
@@ -290,7 +290,6 @@ function Explorer({ tab }: { tab: FilesTab }) {
         <section className="file-pane file-empty"><Button icon="folder" onClick={choose}>Choose Local Folder</Button>{error && <p role="alert">{error}</p>}</section>}
       <Pane fs={remote} start={tab.directory ?? '.'} location={setRight} target={left} transfer={transfer} />
     </div>
-    <Transfers connectionId={tab.connectionId} />
   </div>;
 }
 export function Files() {
@@ -303,25 +302,25 @@ export function chooseLocalFile() {
   return new Promise<string | undefined>(resolve => { choose = resolve; render(); });
 }
 
-type Save = { workspace: Workspace; item: Download };
+type Save = { connection: Connection; item: Download };
 export function FilePickers() {
   if (choose) return <FilePicker done={path => { choose?.(path); choose = undefined; render(); }} />;
-  for (const workspace of store.state.workspaces) {
-    const item = workspace.downloads.find(download => download.choosing);
-    if (item) return <FilePicker key={item.id} save={{ workspace, item }} />;
+  for (const connection of store.state.connections) {
+    const item = connection.downloads?.find(download => download.state === 'progressing' && !download.destination);
+    if (item) return <FilePicker key={item.id} save={{ connection, item }} />;
   }
   return null;
 }
 
 function FilePicker({ done, save }: { done?(path?: string): void; save?: Save }) {
   const [remote, setRemote] = useState(false);
-  const id = remote ? save!.workspace.connectionId : null;
+  const id = remote ? save!.connection.id : null;
   const fs = useEndpoint(id);
   const [folder, setFolder] = useState('');
   const [name, setName] = useState(save?.item.name ?? '');
   const [error, setError] = useState('');
   const cancel = () => {
-    if (save) void api.download(save.workspace.id, 'cancel', save.item.id);
+    if (save) void api.download(save.connection.id, 'cancel', save.item.id);
     else done?.();
   };
   const accept = async (path: string) => {
@@ -331,7 +330,7 @@ function FilePicker({ done, save }: { done?(path?: string): void; save?: Save })
       const existing = await stat(fs, path);
       if (existing && existing.kind !== 'file') throw new Error('Destination already exists');
       if (existing && !await askFile({ title: 'Replace file?', detail: existing.name, actions: ['Replace'] })) return;
-      await api.download(save.workspace.id, 'save', save.item.id, { path, remote, replace: !!existing });
+      await api.download(save.connection.id, 'save', save.item.id, { path, remote, replace: !!existing });
     } catch (error) { setError(message(error)); }
   };
   function submit() {
@@ -342,7 +341,7 @@ function FilePicker({ done, save }: { done?(path?: string): void; save?: Save })
     {save && <div className="file-picker-sources">
       {[false, true].map(side => <Button key={String(side)} aria-pressed={side === remote}
         onClick={() => { if (side !== remote) { setFolder(''); setRemote(side); setError(''); } }}>
-        {side ? connectionOf(save.workspace.connectionId)?.label ?? 'Remote' : 'Local'}
+        {side ? save.connection.label : 'Local'}
       </Button>)}
     </div>}
     <Pane key={id ?? 'local'} fs={fs} start="." picker={{

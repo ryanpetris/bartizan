@@ -1,4 +1,4 @@
-import { endTransfers } from './transfers';
+import { endTransfers, Transfers } from './transfers';
 import { Files, FilePickers } from './files';
 import { FileQuestions } from './file-dialogs';
 import { RemoteSessions } from './remote-sessions';
@@ -149,7 +149,7 @@ function applyState(state: State) {
     const index = before.findIndex((row) => sameRow(row, shown));
     const candidates = [...before.slice(index + 1), ...before.slice(0, index).reverse()];
     const next = candidates.find(
-      (row) => row.kind !== 'details' && row.kind !== 'remote' && row.connectionId === shown.connectionId && after.some((a) => sameRow(a, row)),
+      (row) => row.kind !== 'transfers' && row.kind !== 'details' && row.kind !== 'remote' && row.connectionId === shown.connectionId && after.some((a) => sameRow(a, row)),
     );
     store.selection = next && { kind: next.kind, id: next.id };
     if (next?.tab) activateTab(next.id, next.tab);
@@ -420,6 +420,7 @@ function App() {
           <Files />
           <browser.Browser />
           <RemoteSessions />
+          {store.selection?.kind === 'transfers' && <Transfers key={store.selection.id} connectionId={store.selection.id} />}
           <Details />
           <Connect />
           <NothingOpen />

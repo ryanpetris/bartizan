@@ -47,6 +47,7 @@ import { showDragPreview } from './popup';
 import { openMenu, connectionChanges, type MenuItem } from './menu';
 import { faviconOf, dropFavicon } from './tab-state';
 import { hasOtherError } from './errors';
+import { transferIndicator } from './transfers';
 import { openDetails } from './details';
 import { Identicon, destinationSeed } from './identicon';
 import { disconnect } from './disconnect';
@@ -708,15 +709,25 @@ export function ConnectionItems({ group: { connection, entries } }: { group: Gro
  * shows them by their icons and names them in their tooltips.
  */
 export function ConnectionPages({ connection, compact = false }: { connection: Connection; compact?: boolean }) {
-  const page = (kind: 'remote' | 'details', icon: IconName, open: () => void) => (
+  const { count, error, ring } = transferIndicator(connection);
+  const compactCount = useContext(LabelTitles) || compact;
+  const title = count ? `Transfers (${count})` : pageName.transfers;
+  const page = (kind: 'remote' | 'transfers' | 'details', icon: IconName, open: () => void) => (
     <li className={`pinned-entry ${kind}-entry`}>
       <Row
         tag="div"
         kind={kind}
         id={connection.id}
         label={pageName[kind]}
-        tooltip={compact ? pageName[kind] : undefined}
-        icon={<Icon name={icon} />}
+        tooltip={compact ? kind === 'transfers' ? title : pageName[kind] : undefined}
+        iconTooltip={kind === 'transfers' ? title : undefined}
+        icon={kind === 'transfers' && count ? <>
+          {compactCount ? <span className="transfer-count" style={{ scale: `${Math.min(1, 3 / String(count).length)} 1` }}>{count}</span> : <Icon name={icon} />}
+          {ring}
+        </> : <Icon name={icon} />}
+        aria-description={kind === 'transfers' && error ? 'Failed transfers' : undefined}
+        data-failed={kind === 'transfers' && error ? '' : undefined}
+        meta={kind === 'transfers' && !compactCount && count ? String(count) : undefined}
         draggable={false}
         actions={[]}
         current={store.selection?.kind === kind && store.selection.id === connection.id ? 'page' : undefined}
@@ -727,6 +738,7 @@ export function ConnectionPages({ connection, compact = false }: { connection: C
   return (
     <ul className="connection-pages">
       {remoteVisible(connection) && page('remote', 'sessions', () => select({ kind: 'remote', id: connection.id }))}
+      {page('transfers', 'transfers', () => select({ kind: 'transfers', id: connection.id }))}
       {page('details', 'info', () => openDetails(connection.id))}
     </ul>
   );
