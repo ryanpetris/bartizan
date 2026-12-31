@@ -396,7 +396,11 @@ await withDirectory('themes', async (directory, cleanup) => {
     await expect.poll(() => page.evaluate(id => { const focused = document.activeElement; return focused?.classList.contains('nav-item') && focused.dataset.id !== id; }, terminal), `${id}: arrow keys move along the list`).toBe(true);
 
     // The page view fills its slot, and an error notification shows where the page cannot cover it.
+    const topbar = page.locator('.rail-topbar');
+    const divider = id === 'rail' && await topbar.evaluate(node => getComputedStyle(node).borderBottom);
     await page.locator(`[data-kind="tab"][data-id="${tab}"]`).click();
+    await expect(page.locator('.browser-toolbar')).toHaveCSS('box-shadow', 'none');
+    if (id === 'rail') await expect(topbar).toHaveCSS('border-bottom', divider);
     const slot = await box(page.locator('.browser-slot'));
     await expect.poll(async () => (await pageViews()).find(view => view.url.startsWith('http:'))).toMatchObject({ x: slot.x, y: slot.y, width: slot.width, height: slot.height });
     if (id === 'tabs') {

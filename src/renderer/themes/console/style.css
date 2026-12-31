@@ -372,7 +372,7 @@
   /* Main */
   .terminal-surface { inset: 6px 0 4px var(--console-inset); }
   .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider { left: 0 !important; width: var(--scroll-size) !important; }
-  .browser-toolbar { gap: 0; height: 34px; padding: 0 6px 0 9px; box-shadow: inset 3px 0 0 var(--session-color); }
+  .browser-toolbar { gap: 0; height: 34px; padding: 0 6px 0 9px; }
   .browser-toolbar .icon-button { width: 28px; height: 26px; }
   .browser-toolbar .icon-button .icon, .find-bar .icon-button .icon { width: 14px; height: 14px; }
   .vnc-toolbar { gap: 2px 0; min-height: 34px; padding: 4px 6px 4px 9px; }

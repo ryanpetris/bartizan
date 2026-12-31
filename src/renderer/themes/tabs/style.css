@@ -307,7 +307,7 @@
 :root[data-theme="tabs"] .tabs-context { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Shared surfaces, in the theme's shapes. */
-:root[data-theme="tabs"] .browser-toolbar { height: 42px; padding: 0 10px 0 8px; box-shadow: none; }
+:root[data-theme="tabs"] .browser-toolbar { height: 42px; }
 :root[data-theme="tabs"] .vnc-toolbar { min-height: 42px; padding-block: 7px; }
 /* The tabs above the toolbar open and close tabs. */
 :root[data-theme="tabs"] .browser-toolbar > .icon-button:is([aria-label="New Tab"], [aria-label="Close Tab"]) { display: none; }
