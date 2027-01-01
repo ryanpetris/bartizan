@@ -44,7 +44,7 @@ await withDirectory('quit', async (directory, cleanup) => {
   await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
   await expect(dialog.getByRole('button', { name: 'Quit', exact: true })).toHaveClass(/\bdanger\b/);
   await dialogs.keyboard.press('Enter');
-  await expect(dialog).toBeHidden();
+  await expect(dialog).toHaveCount(0);
   const [first] = (await app.state()).connections;
   await app.api('disconnect', first.id);
   await app.waitState(s => s.connections.some(c => c.id === first.id && c.status === 'closed'), 'disconnected');

@@ -192,6 +192,7 @@ export function ModalLayer({ children }: { children: ReactNode }) {
 
 function ModalBounds({ child }: { child?: Popout }) {
   const probe = useRef<HTMLDivElement>(null), shown = useRef('null');
+  const applicationDialog = useRef(false);
   const view = child?.content.ownerDocument.defaultView ?? window;
   const sync = () => {
     const held = holdPage(child);
@@ -200,9 +201,12 @@ function ModalBounds({ child }: { child?: Popout }) {
     const target = child?.modal ?? modalDocument;
     if (target) documentOrigins.set(target, { x: 0, y: top });
     const key = JSON.stringify(bounds);
-    if (key === shown.current) return;
+    const asking = !child && !!target?.querySelector('dialog[open]:not([data-tab-dialog])');
+    const activate = asking && !applicationDialog.current;
+    applicationDialog.current = asking;
+    if (!activate && key === shown.current) return;
     shown.current = key;
-    api.overlay('modal', bounds, child?.key);
+    api.overlay('modal', bounds, child?.key, activate);
   };
   const latest = useRef(sync);
   latest.current = sync;

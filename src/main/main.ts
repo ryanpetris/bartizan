@@ -305,7 +305,7 @@ async function openWindow() {
     if (typeof key === 'string') popouts.windows.get(key)?.tab?.place(id ? parsed.data : undefined, parsedTools.data);
     else browsers.show(id, parsed.data, parsedTools.data);
   });
-  handle('overlay', (name, bounds, key) => {
+  handle('overlay', (name, bounds, key, activate) => {
     const parsedName = z.enum(overlayNames).safeParse(name), parsed = boundsSchema.nullable().safeParse(bounds);
     if (!parsedName.success || !parsed.success) return;
     const child = typeof key === 'string' ? popouts.windows.get(key) : undefined;
@@ -314,7 +314,7 @@ async function openWindow() {
       overlays.show(name, parsed.data, host);
     } else if (typeof key === 'string') child?.overlays.show(parsedName.data, parsed.data);
     else {
-      if (name === 'modal' && parsed.data && !overlays.holdsModal() && focusedPopout()) reveal();
+      if (name === 'modal' && activate && parsed.data && focusedPopout()) reveal();
       overlays.show(parsedName.data, parsed.data);
     }
   });

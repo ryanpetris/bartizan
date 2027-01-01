@@ -1,25 +1,24 @@
-import { useLayoutEffect, useRef, type MouseEvent } from 'react';
+import { useRef, type MouseEvent } from 'react';
 import type { Question } from '../shared';
-import { api, render } from './store';
+import { api, popouts, render, type Popout } from './store';
 import { Button, Icon } from './ui';
-import { openModal } from './dialogs';
-import { dismissPopups } from './popup';
+import { TabDialog } from './tab-dialog';
+import { dismissPopups, popupOwner } from './popup';
 
-type Asked = { id: string; question: Question; withdrawn?: boolean };
-/** Questions from the main process, asked one at a time in the order they came. */
+type Asked = { id: string; question: Question };
+/** Questions from the main process, asked in order within each window. */
 const asked: Asked[] = [];
-/** Asks a question, which closes any open popup as Escape would, so that the question has the keyboard. */
+/** Give the question the keyboard without closing a menu in another window. */
 export function ask(id: string, question: Question) {
   if (asked.some((entry) => entry.id === id)) return;
   asked.push({ id, question });
-  dismissPopups('escape');
+  if (popupOwner() === popouts.get('tab:' + question.tabId)) dismissPopups('escape');
   render();
 }
 /** Drops a question that no longer needs an answer, closing it if it is being asked. */
 export function withdraw(id: string) {
   const index = asked.findIndex((entry) => entry.id === id);
-  if (index > 0) asked.splice(index, 1);
-  else if (index === 0) asked[0]!.withdrawn = true;
+  if (index >= 0) asked.splice(index, 1);
   render();
 }
 /** How long after a question appears a click on its buttons is taken as the end of one meant for the page. */
@@ -30,53 +29,44 @@ const wording = {
 } as const;
 /** Asks whether to leave a page that asks before it is left, or to open a link in another application. */
 export function Questions() {
-  const current = asked[0];
-  return current ? <QuestionDialog key={current.id} entry={current} /> : null;
+  const shown = new Set<Popout | undefined>();
+  return asked.map(entry => {
+    const owner = popouts.get('tab:' + entry.question.tabId);
+    const active = !shown.has(owner);
+    shown.add(owner);
+    return <QuestionDialog key={entry.id} entry={entry} owner={owner} active={active} />;
+  });
 }
-function QuestionDialog({ entry }: { entry: Asked }) {
+function QuestionDialog({ entry, owner, active }: { entry: Asked; owner?: Popout; active: boolean }) {
   const {
     id,
     question: { kind, detail },
   } = entry;
-  const dialog = useRef<HTMLDialogElement>(null),
-    proceeded = useRef(false),
-    opened = useRef(0);
+  const opened = useRef(0);
   const { title, icon, proceed, decline } = wording[kind];
-  // Leave is the default for a page, and Cancel for another application; Escape and a click outside decline either.
-  useLayoutEffect(() => {
-    // The question is on show from the frame after it opens.
+  const onShow = (view: Window) => {
     opened.current = Date.now();
-    dialog.current!.ownerDocument.defaultView!.requestAnimationFrame(() => {
-      opened.current = Date.now();
-    });
-    openModal(dialog.current!, dialog.current!.querySelector<HTMLElement>(kind === 'leave' ? '.primary' : 'button')!, undefined, entry.question.page);
-  }, []);
-  useLayoutEffect(() => {
-    if (entry.withdrawn) dialog.current?.close();
-  });
-  // A click from the pointer, unlike one from the keyboard, counts once the question has been on show for a moment; until
-  // then a press leaves the keyboard on the default button.
+    view.requestAnimationFrame(() => { opened.current = Date.now(); });
+  };
+  const finish = (value: boolean) => {
+    api.answerQuestion(id, value);
+    withdraw(id);
+  };
   const early = () => Date.now() - opened.current < settling;
   const answer = (value: boolean) => (event: MouseEvent) => {
-    if (event.detail && early()) return;
-    proceeded.current = value;
-    dialog.current!.close();
+    if (!event.detail || !early()) finish(value);
   };
   const hold = (event: MouseEvent) => {
     if (early()) event.preventDefault();
   };
   return (
-    <dialog
-      ref={dialog}
+    <TabDialog
+      owner={owner} active={active} returnToPage={entry.question.page}
+      initial={kind === 'leave' ? '.primary' : 'button'} onShow={onShow} cancel={() => finish(false)}
       id="question-dialog"
       className="prompt-dialog"
       aria-labelledby="question-title"
       aria-describedby="question-detail"
-      onClose={() => {
-        if (!entry.withdrawn) api.answerQuestion(id, proceeded.current);
-        asked.shift();
-        render();
-      }}
     >
       <div className="dialog-form">
         <header className="dialog-header">
@@ -99,6 +89,6 @@ function QuestionDialog({ entry }: { entry: Asked }) {
           </Button>
         </footer>
       </div>
-    </dialog>
+    </TabDialog>
   );
 }

@@ -133,8 +133,31 @@ await withDirectory('vnc', async (directory, cleanup) => {
   await expect(page.locator('.vnc-view:not([hidden]) .vnc-error')).toContainText(/auth|password/i);
   await expect(page.locator('.vnc-view').getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible();
   const failed = await session(first);
-  await reconnect(first);
-  await credentials(password);
+  const mainDialog = await app.modal();
+  const detached = application.waitForEvent('window');
+  await page.getByRole('button', { name: 'Pop Out', exact: true }).click();
+  const guest = await detached;
+  await guest.getByRole('button', { name: 'Reconnect', exact: true }).click();
+  const prompt = await waitFor(async () => {
+    for (const win of application.windows())
+      if (win !== mainDialog && await win.locator('#vnc-auth-dialog[open]').count()) return win;
+  }, 'the detached password prompt');
+  const field = win => win.getByLabel('Password', { exact: true });
+  await field(prompt).fill(password);
+  const guestWindow = await application.browserWindow(guest);
+  await guestWindow.evaluate(w => w.focus());
+  const otherPrompt = await api('newVnc', connection);
+  await expect(field(mainDialog)).toHaveValue('');
+  assert.equal(await guestWindow.evaluate(w => w.isFocused()), true);
+  await field(mainDialog).fill('separate draft');
+  await guestWindow.evaluate(w => w.close());
+  await expect(field(mainDialog)).toHaveValue(password);
+  await mainDialog.getByRole('button', { name: 'Sign In', exact: true }).click();
+  await expect(field(mainDialog)).toHaveValue('separate draft');
+  await mainDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await closed(otherPrompt);
+  await api('closeVnc', connection, otherPrompt);
+  await row(first).click();
   await painted(red);
   assert.notEqual((await session(first)).attempt, failed.attempt);
   assert.equal((await session(first)).host, 'localhost');

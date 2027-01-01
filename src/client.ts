@@ -82,7 +82,7 @@ return {
   find: (id, tab, request) => call('find', id, tab, request),
   saveDownload: (workspace, id, destination) => call('save-download', workspace, id, destination),
   showBrowser: (id, bounds, tools, key) => notify('show-browser', id, bounds, tools, key),
-  overlay: (name, bounds, key) => notify('overlay', name, bounds, key),
+  overlay: (name, bounds, key, activate) => notify('overlay', name, bounds, key, activate),
   onEvent: transport.onEvent,
 };
 }

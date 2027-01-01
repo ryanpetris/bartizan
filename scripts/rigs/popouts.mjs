@@ -8,7 +8,10 @@ import { launch, sshProfile, startSshd, waitFor, withDirectory, writeConfig } fr
 await withDirectory('popouts', async (directory, cleanup) => {
   const sshd = await startSshd(directory, { config: 'MaxSessions 32\nSubsystem sftp internal-sftp' });
   cleanup(sshd.stop);
-  const config = await writeConfig(directory, { first: sshProfile(sshd), second: sshProfile(sshd) }, { remote_sessions: false });
+  const config = await writeConfig(directory, {
+    first: sshProfile(sshd), second: sshProfile(sshd),
+    ask: { ...sshProfile(sshd), host: 'localhost', trust: { on_unknown: 'ask' } },
+  }, { remote_sessions: false });
   const app = await launch(directory, config);
   cleanup(app.close);
   const { application, page, api, waitState, errors } = app;
@@ -161,6 +164,14 @@ await withDirectory('popouts', async (directory, cleanup) => {
   await copy(otherFiles, 'second.txt');
   const secondConflict = await childDialog('File already exists');
   const otherWindow = await application.browserWindow(otherFiles);
+  await otherWindow.evaluate(w => w.focus());
+  const asking = await api('connect', { profileId: 'ask' });
+  await expect(mainModal.locator('#auth-dialog')).toBeVisible();
+  await expect.poll(() => otherWindow.evaluate(w => w.isFocused())).toBe(false);
+  await api('disconnect', asking);
+  await expect(mainModal.locator('#auth-dialog')).toBeHidden();
+  await api('removeConnection', asking);
+  await otherWindow.evaluate(w => w.focus());
   await apply(secondConflict).check();
   await secondConflict.getByRole('button', { name: 'Replace' }).click();
   await expect(apply(secondConflict)).toBeHidden();
@@ -323,6 +334,29 @@ await withDirectory('popouts', async (directory, cleanup) => {
   await filename(mainModal).click();
   await expect(path(mainModal)).toHaveCount(0);
   await mainModal.getByRole('button', { name: 'Cancel' }).click();
+  const leaving = await detach();
+  const leavingWindow = await application.browserWindow(leaving);
+  await row('tab').last().click();
+  await expect.poll(() => live(primary)).toBe(siblingContents);
+  await api('browser', session, 'reload', sibling.id);
+  await waitState(s => !s.workspaces[0].tabs.find(t => t.id === sibling.id).loading);
+  await leavingWindow.evaluate(w => w.focus());
+  await application.evaluate(({ webContents }, id) => webContents.fromId(id).executeJavaScript(
+    "addEventListener('beforeunload', event => event.preventDefault()); document.body.click()", true), contents);
+  const leave = api('browser', session, 'close', tab).catch(error => error);
+  const leaveDialog = await childDialog('Leave Page?');
+  await expect(leaveDialog.getByRole('button', { name: 'Leave' })).toBeFocused();
+  await primary.evaluate(w => w.focus());
+  await application.evaluate(({ webContents }, id) => webContents.fromId(id).executeJavaScript(
+    "location.href = 'mailto:someone@example.com'", true), siblingContents);
+  await expect(mainModal.getByRole('dialog', { name: 'Open in Another Application?' })).toBeVisible();
+  await leaveDialog.getByRole('button', { name: 'Stay' }).focus();
+  await leavingWindow.evaluate(w => w.close());
+  await expect(mainModal.getByRole('button', { name: 'Stay' })).toBeFocused();
+  await mainModal.keyboard.press('Escape');
+  assert.equal(await leave, undefined);
+  await expect(mainModal.getByRole('dialog', { name: 'Open in Another Application?' })).toBeVisible();
+  await mainModal.keyboard.press('Escape');
   const popped = [];
   for (let i = 0; i < 17; i++) {
     const key = await api('newTerminal', id);

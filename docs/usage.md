@@ -73,7 +73,7 @@ In the desktop app, choose **Pop Out** beside fullscreen in the title bar or fro
 
 Each tab has one live view. Selecting a detached tab in the main window offers **Bring to Front** and **Return to Main Window**. Closing a pop-out returns its tab to the main window; closing the tab in the main window closes the pop-out. F11 toggles fullscreen only for the active window. Closing the main window closes all pop-outs, and pop-out layouts are not saved across restarts.
 
-File dialogs follow the tab that opened them, including **Transfers** for a retry. Returning the tab to the main window keeps the dialog open with your entries and selections intact.
+File dialogs, **Leave Page?**, **Open in Another Application?**, and VNC sign-in and server verification follow the tab that opened them, including **Transfers** for a retry. Separate windows can ask independently. Returning a tab to the main window keeps its pending dialog open with your entries and selections intact.
 
 ## Work in terminals
 
@@ -192,7 +192,7 @@ Website permission requests such as camera, microphone, and geolocation are deni
 
 Right-click a link in a page or terminal to open it in a new browser or another browser on the same connection. On a page, **Open Link in New Tab**, Ctrl+click, or middle-click opens it behind the current tab, and **Copy Link** copies the URL. **Open in External Browser** opens the URL in your system browser outside SSH routing. It is available on macOS through Launch Services and on Linux when `xdg-open` is on `PATH`.
 
-When a page activates a `mailto:`, `tel:`, or `sms:` link, **Open in Another Application?** prompts before handing it to your system handler via Launch Services on macOS or `xdg-open` on Linux. `mailto:` links keep only recipients, subject, and body, rejecting malformed recipient syntax. Only the active tab in a focused window can prompt, one question at a time. Other schemes such as `file:` are ignored.
+When a page activates a `mailto:`, `tel:`, or `sms:` link, **Open in Another Application?** prompts before handing it to your system handler via Launch Services on macOS or `xdg-open` on Linux. `mailto:` links keep only recipients, subject, and body, rejecting malformed recipient syntax. Only the active tab in a focused window can prompt, one question at a time per window. Other schemes such as `file:` are ignored.
 
 Page context menus adapt to images, editable fields, and selections, and otherwise offer navigation, address copy, external browser open, PDF, print, and **View Page Source** on ordinary pages. Every page context menu ends with **Inspect Element**.
 

@@ -319,7 +319,7 @@ export type MenuEntry = { id: number; label: string; icon?: IconName; color?: nu
  * Whether to leave a page that asks before it is left, named by `detail`, or to open the link in `detail` in another
  * application; `page` is whether the page had the keyboard when it asked.
  */
-export type Question = { kind: 'leave' | 'hand-off'; detail: string; page?: boolean };
+export type Question = { tabId: string; kind: 'leave' | 'hand-off'; detail: string; page?: boolean };
 export type ErrorEntry = { id: number; source: string; kind: 'current' | 'event'; message: string; connectionId?: string; terminalId?: string; label: string; time: number; lastTime: number; count: number; resolvedAt?: number };
 export type ErrorLog = { current: ErrorEntry[]; history: ErrorEntry[] };
 export type ErrorReport = { source: string; message: string; connectionId?: string; terminalId?: string; label?: string };
@@ -433,7 +433,7 @@ export interface API {
   /** Places the selected tab's page, and its developer tools when they are open. */
   showBrowser(workspaceId: string | null, bounds?: Bounds, tools?: Bounds, key?: string): void;
   /** Places a view for floating interface above the pages, or hides it. */
-  overlay(name: OverlayName, bounds: Bounds | null, key?: string): void;
+  overlay(name: OverlayName, bounds: Bounds | null, key?: string, activate?: boolean): void;
   onEvent(callback: (event: Event) => void): () => void;
 }
 declare global { interface Window { bartizan: API } }

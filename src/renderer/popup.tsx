@@ -163,6 +163,7 @@ watchChildDocuments(watchPopupPresses);
 const roots = new Set<(reason: DismissReason) => void>();
 /** Whether a root popup, such as a menu, is open. */
 export const popupOpen = () => roots.size > 0;
+export const popupOwner = () => popups.owner;
 /** Asks every open popup to close, as when the main process reports a press in a page. */
 export function dismissPopups(reason: DismissReason = 'closed') {
   for (const dismiss of [...roots]) dismiss(reason);

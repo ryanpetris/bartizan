@@ -325,7 +325,7 @@ export class BrowserTabController {
     const detail = target.replace(/[\u202a-\u202e\u2066-\u2069]/g, ''), cut = detail.search(/[?&](?:subject|body)=/);
     const recipients = cut < 0 ? detail : detail.slice(0, cut);
     asking.add(window);
-    void entry.owner.host.ask({ kind: 'hand-off', detail: detail.length <= 300 || cut < 0 ? detail : recipients.length >= 299 ? `${recipients}…` : `${detail.slice(0, 299)}…`, page: this.view.webContents.isFocused() }, this.questions.signal).then(open => {
+    void entry.owner.host.ask({ tabId: this.info.id, kind: 'hand-off', detail: detail.length <= 300 || cut < 0 ? detail : recipients.length >= 299 ? `${recipients}…` : `${detail.slice(0, 299)}…`, page: this.view.webContents.isFocused() }, this.questions.signal).then(open => {
       if (open && !this.closed) entry.owner.openExternal?.(entry.info.connectionId, target);
       else if (open === false) entry.muted.add(this.info.id);
     }).finally(() => asking.delete(window));
@@ -540,7 +540,7 @@ export class BrowserTabController {
       const ask = () => {
         if (!waiting) return;
         const detail = (this.info.title || this.info.url).replace(/[\u202a-\u202e\u2066-\u2069]/g, '').slice(0, 160);
-        done(this.owner.owner.host.ask({ kind: 'leave', detail }, this.questions.signal).then(leave => leave === true));
+        done(this.owner.owner.host.ask({ tabId: this.info.id, kind: 'leave', detail }, this.questions.signal).then(leave => leave === true));
       };
       const gone = () => done(true);
       contents.once('destroyed', gone);

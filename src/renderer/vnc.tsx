@@ -6,6 +6,7 @@ import { normalizeHost, type VncSession } from '../shared';
 import { mainSelection, popouts, type Popout, api, store, render, run, report, connectionOf, describeError, dialogOpen, onViewActivated, openVnc, vncName } from './store';
 import { Button, Icon, IconButton, NumberField, wholeNumber, SecretInput, useUnsavedNotice } from './ui';
 import { openModal } from './dialogs';
+import { TabDialog } from './tab-dialog';
 import { openMenu } from './menu';
 import { Select } from './select';
 import { VncChannel } from './vnc-channel';
@@ -202,7 +203,7 @@ function create(RFBViewer: typeof RFB, vnc: VncSession): Viewer {
     render();
     const document = element.ownerDocument;
     const focused = document.activeElement;
-    if (!element.hidden && !dialogOpen() && (focused === document.body || element.closest('.vnc-view')?.contains(focused)))
+    if (!element.hidden && !dialogOpen(popouts.get('vnc:' + vnc.id)) && (focused === document.body || element.closest('.vnc-view')?.contains(focused)))
       requestAnimationFrame(() => rfb.focus({ preventScroll: true }));
   });
   rfb.addEventListener('disconnect', ({ detail }) => {
@@ -815,48 +816,37 @@ function NewVncDialog({ connectionId }: { connectionId: string }) {
   );
 }
 
-/** Asks for the sign-in or server approval a VNC attempt is waiting for, one attempt at a time. */
+/** Each window presents one VNC sign-in or server verification at a time. */
 export function VncPrompts() {
-  const vnc = store.state.vncs.find((v) => {
-    const viewer = viewerOf(v);
-    return viewer && (viewer.credentials || viewer.verification);
+  const shown = new Set<Popout | undefined>();
+  return store.state.vncs.map(vnc => {
+    const viewer = viewerOf(vnc);
+    if (!viewer || !(viewer.credentials || viewer.verification)) return null;
+    const owner = popouts.get('vnc:' + vnc.id);
+    const active = !shown.has(owner);
+    shown.add(owner);
+    return <PromptDialog key={viewer.attempt + (viewer.verification ? ':verify' : ':sign-in')}
+      vnc={vnc} viewer={viewer} owner={owner} active={active} />;
   });
-  const viewer = vnc && viewerOf(vnc);
-  return vnc && viewer ? (
-    <PromptDialog key={`${viewer.attempt}:${viewer.verification ? 'verify' : 'sign-in'}`} vnc={vnc} viewer={viewer} />
-  ) : (
-    <dialog id="vnc-auth-dialog" className="prompt-dialog" />
-  );
 }
-function PromptDialog({ vnc, viewer }: { vnc: VncSession; viewer: Viewer }) {
-  const dialog = useRef<HTMLDialogElement>(null),
-    form = useRef<HTMLFormElement>(null);
+function PromptDialog({ vnc, viewer, owner, active }: { vnc: VncSession; viewer: Viewer; owner?: Popout; active: boolean }) {
+  const form = useRef<HTMLFormElement>(null);
   const [unsavedNotice, hold] = useUnsavedNotice();
   const verification = viewer.verification,
     types = verification ? [] : (viewer.credentials ?? []);
   const fields = { username: 'Username', password: 'Password', target: 'Target' } as const;
   const inputs = () => [...form.current!.querySelectorAll('input')];
-  useLayoutEffect(() => {
-    const node = dialog.current!;
-    openModal(node, inputs()[0] ?? node.querySelector('button')!, () => {
-      if (inputs().some((input) => input.value)) hold();
-      else cancel(viewer);
-    });
-    return () => {
-      if (node.open) node.close();
-    };
-  }, []);
+  const dismiss = () => {
+    if (inputs().some((input) => input.value)) hold();
+    else cancel(viewer);
+  };
   const context = `${connectionOf(vnc.connectionId)?.label ?? ''} · ${vncName(vnc)}`;
   return (
-    <dialog
-      ref={dialog}
+    <TabDialog
+      owner={owner} active={active} initial="input, button" dismiss={dismiss} cancel={() => cancel(viewer)}
       id="vnc-auth-dialog"
       className="prompt-dialog"
       aria-labelledby="vnc-auth-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        cancel(viewer);
-      }}
     >
       <form
         ref={form}
@@ -925,6 +915,6 @@ function PromptDialog({ vnc, viewer }: { vnc: VncSession; viewer: Viewer }) {
           </button>
         </footer>
       </form>
-    </dialog>
+    </TabDialog>
   );
 }
