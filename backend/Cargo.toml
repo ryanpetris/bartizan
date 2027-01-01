@@ -9,12 +9,12 @@ anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }
 bytes = "1"
 clap = { version = "4", features = ["derive"] }
-dirs = "6"
+dirs = "7"
 fast-socks5 = "1"
 futures = "0.3"
 indexmap = { version = "2", features = ["serde"] }
 libc = "0.2"
-parking_lot = "0.12"
+parking_lot = "0.13"
 regex = "1"
 russh = "0.67.1"
 russh-sftp = "4"
@@ -26,7 +26,7 @@ serde_yaml_ng = "0.10"
 tempfile = "3"
 tokio = { version = "1", features = ["full"] }
 tokio-util = "0.7"
-tower-http = { version = "0.6", features = ["fs"] }
+tower-http = { version = "0.7", features = ["fs"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 whoami = "2"

@@ -9,7 +9,7 @@ use axum::{
     http::{HeaderMap, Method, StatusCode, Uri, header, uri::Authority},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, get_service},
 };
 use clap::Parser;
 use serde_json::json;
@@ -145,7 +145,6 @@ struct Server {
     pages: socket::Pages,
     local: bool,
     stop: CancellationToken,
-    assets: ServeDir,
     index: Bytes,
 }
 
@@ -194,6 +193,7 @@ async fn asset(
     state: State<Arc<Server>>,
     path: Result<Path<String>, PathRejection>,
     mut request: Request,
+    next: Next,
 ) -> Response {
     let Ok(Path(path)) = path else {
         return StatusCode::NOT_FOUND.into_response();
@@ -220,10 +220,7 @@ async fn asset(
         return index(state).await;
     }
     request.headers_mut().remove(header::IF_MODIFIED_SINCE);
-    let Ok(file) = state.assets.clone().try_call(request).await else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
-    let mut response = file.into_response();
+    let mut response = next.run(request).await;
     if normalized.starts_with("licenses") {
         response.headers_mut().insert(
             header::CONTENT_TYPE,
@@ -260,12 +257,15 @@ pub async fn serve(args: Vec<String>, renderer: PathBuf, default_config: PathBuf
         pages: socket::Pages::default(),
         local: address.ip().is_loopback(),
         stop: CancellationToken::new(),
-        assets: ServeDir::new(renderer).append_index_html_on_directories(false),
         index: html.into(),
     });
+    let assets = ServeDir::new(renderer).append_index_html_on_directories(false);
     let router = Router::new()
         .route("/", get(index))
-        .route("/{*path}", get(asset))
+        .route(
+            "/{*path}",
+            get_service(assets).layer(middleware::from_fn_with_state(server.clone(), asset)),
+        )
         .layer(middleware::from_fn_with_state(server.clone(), handle))
         .with_state(server.clone());
     let mut term = signal::unix::signal(signal::unix::SignalKind::terminate())?;
