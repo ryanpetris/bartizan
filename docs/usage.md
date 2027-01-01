@@ -1,236 +1,277 @@
-[Documentation](README.md) · [Project home](../README.md)
+[Documentation](README.md) | [Project home](../README.md)
 
 # Using Bartizan
 
-## Connect and Save Profiles
+## Connect and save profiles
 
-Bartizan opens on the **Connect** page with its search field focused, whether you have saved profiles or none yet. **New Connection** on the rail returns to Connect at any time, and **Home**, the Bartizan mark at the top of the rail, opens the home page, which also appears whenever nothing is selected. Both pages stand on their own, without the panel or tabs of a connection.
+Bartizan opens on **Connect** with its search field focused. **New Connection** returns to Connect at any time. **Home**, the Bartizan mark, opens the home page, which also shows when nothing is selected.
 
-Home offers **Connect**, and also **New Profile** when you have no connections or saved profiles. Without connections, it shows a keyboard shortcut reference. With connections, it shows a card for each connection with its status, open items (terminals, browsers, VNC tabs, and remote applications), and any detached remote sessions. Click anywhere on a connection card outside its own controls to switch to that connection, returning to the last item viewed on it when available. Click a terminal, specific browser tab, VNC tab, remote application, or detached sessions entry to open it directly. A connected connection with nothing open offers **New Terminal**, and a closed or failed one offers **Reconnect**, showing the error when it failed.
+### Home
 
-Connect lists your saved profiles with each profile's name, destination, and tags, marking those that are connecting or connected. Each result wraps to show all of a profile's tags. Profiles with saved tabs are collapsible: click a profile's chevron to show or hide its saved tabs. Click a profile or saved tab to open it, or use a profile's Edit button to change its settings. When no profiles are saved, Connect shows **No Profiles** with a **New Profile** button. **New Profile** opens the connection form to enter a host, port, and authentication settings.
+Without connections, Home shows **Connect**, a keyboard shortcut summary, and **New Profile** when no profiles are saved yet. With connections, Home shows a card for each connection with its status, open items, and any detached remote sessions. Open items include terminals, Files, browsers, VNC tabs, and remote applications.
 
-Choose a section in the sidebar. Only its panel scrolls, keeping the sidebar and action buttons in view. **Host** comes first and is required to connect. **Save** can store an incomplete profile without a host. For a new profile, **Profile ID** appears at the end of the Connection section. **Port**, **Scrollback**, and the SSH timeout and keepalive fields show their configured or built-in default as a placeholder, and unset fields with a configured default or global setting show that inherited value. Profile tags appear as removable chips in **Tags**. For a new profile, **Save and Connect** is the primary action, while **More Actions** offers **Save** to store the profile and **Connect** to connect without saving. When editing a profile, **Save** is the primary action. Password, passphrase, authentication, and sign-in prompts let you reveal or hide what you type.
+Click anywhere on a card outside its controls to return to the last item viewed on that connection, or click a specific item or detached sessions badge to open it directly. A connected host with nothing open offers **New Terminal**. A closed or failed host offers **Reconnect** and shows the failure reason.
 
-Connect's search matches across profile names, IDs, hosts, usernames, and tags, as well as saved tab names, IDs, types (`terminal`, `files`, `vnc`, `browser`, `application`), and built-in names (`vscode`, `t3`), such as `prod grafana` or `vnc`. Once the search has text, its first result is highlighted and Enter opens it; Up and Down move the highlight from one result to the next. When a search matches a saved tab, Connect expands that profile automatically and selects the first matching tab so Enter opens it directly. Tab moves from the search through **Reload Configuration** and **New Profile** to the highlighted result, which is the only Tab stop in the results. In the results, Up and Down move through visible profiles and expanded tabs, Right expands a collapsed profile or moves to its Edit button, Left collapses an expanded profile or moves back to its profile from Edit or a saved tab, Enter opens the selected row, and Escape returns to the search. When the cursor is at the end of the search text, Right and Left also expand or collapse the highlighted profile and move between it and its saved tabs. An ASCII or internationalized hostname or `user@host` also offers a direct connection, listed after the profiles, using your configured defaults. A username may contain spaces or `@`, and the last `@` separates it from the destination. Direct connections do not create profiles. Append `:port` to specify a port, such as `host:222` or `user@host:222`. IPv6 addresses with a port require brackets, such as `[2001:db8::1]:222`. Unbracketed IPv6 addresses use the configured default port. Ports must be integers from 1 to 65535. Connect keeps your search and scroll position when you leave and return or reload configuration. When you return to the search field, Connect selects the text so you can type a new search. Click again to place the cursor or drag to select part of the text. Editing the search returns to the first results.
+### Connect and search
 
-A connection with no terminals, file managers, browsers, or VNC tabs open shows **Nothing Open**. While it is connected, you can choose **New Terminal** there, or **New Browser** where embedded browsers are available, or use the connection's add menu.
+Connect lists your saved profiles with each profile's name, destination, and tags, marking those that are connecting or connected. Profiles with saved tabs expand and collapse via their chevron. Click a profile or saved tab to open it, or click its Edit button to change its settings.
 
-Each profile has one connection, and so does each destination chosen from Connect's search, which matches an existing direct connection with the same host, username, and port, counting omitted ones as their defaults. Selecting a profile or direct connection that already has items open, including non-terminal tabs, returns to its last selected item, just like selecting it in navigation, without opening an extra shell. Selecting an empty profile connects if needed and opens its `default_tab`, or a normal shell when none is set or available, including when a desktop-only `default_tab` is opened from the browser server. Selecting an empty direct connection connects if needed and opens a normal shell. Choosing a saved tab connects the profile if needed without opening another shell, opens only that tab or focuses its existing instance, and restarts a closed saved terminal or VNC tab. If an existing saved browser or application tab failed to load or stopped, choosing it reloads or retries it. Reconnecting a disconnected connection alone creates no new tabs, and **New Terminal** always opens an ordinary shell. A profile and a direct connection to the same host stay separate. Each connection shares one SSH transport across its terminals, files, browsers, and VNC tabs.
+Search matches profile names, IDs, hosts, usernames, and tags, as well as saved tab names, IDs, types (`terminal`, `files`, `vnc`, `browser`, `application`), and built-in names (`vscode`, `t3`), such as `prod grafana` or `vnc`.
 
-## Arrange Your Workspace
+- When search has text, Enter opens the highlighted result and Up and Down move the highlight. Matching a saved tab expands its profile and selects that tab automatically.
+- Tab moves from the search field through **Reload Configuration** and **New Profile** to the highlighted result.
+- In the results, Up and Down move across visible profiles and expanded tabs, Right expands a collapsed profile or moves to Edit, Left collapses a profile or moves back to it, Enter opens the row, and Escape returns to search. With the cursor at the end of search text, Right and Left also expand, collapse, and move into saved tabs.
+- Connect keeps your search and scroll position when you switch away or reload configuration, and selects the search text when you return so you can type immediately.
 
-When you switch tabs or close a tab and another takes its place, keyboard focus moves to the terminal, remote desktop, or browser page. A blank browser tab focuses the address field.
+Typing an ASCII or internationalized hostname or `user@host` also offers a direct connection after matching profiles, using your configured defaults without creating a profile. A username may contain spaces or `@`; the last `@` separates username from host. Append `:port`, from 1 to 65535, for a custom port, using brackets around IPv6 addresses such as `[2001:db8::1]:222`. Unbracketed IPv6 addresses use the default port.
 
-The connection's add menu offers **Terminal**, **Files**, **Browser**, **VNC…**, and available remote applications, followed by the profile's saved tabs in configuration order. In the browser server, it offers **Terminal**, **Files**, and the profile's saved `terminal` and `files` tabs. Right-clicking a connection offers **New Terminal**, **New Files**, **New Browser**, **New VNC…**, **T3 Code**, **Visual Studio Code**, and the profile's available saved tabs, along with **Disconnect**, **Cancel** while connecting, or **Reconnect** when closed, plus **Remove**, **Connection Details**, and reorder commands. Drag navigation items to reorder connections, terminals, browsers, VNC tabs, or browser tabs within their group; every reorderable row's context menu also offers **Move Up** and **Move Down** (or **Move Left** and **Move Right** where lists run across the window). Navigation order lasts for the current app session. When viewing a terminal, VNC tab, browser, or remote application, the window title lists that item first followed by its connection name (`item · connection — Bartizan`). A control shown by its icon alone shows a tooltip once the pointer or keyboard focus rests on it. Where a browser's tab row shows the tab's title, its tooltip is the tab's address.
+### Profile form
 
-A terminal row's context menu offers **Reconnect** when its shell has closed and the connection is connected, **Close**, and **Close Other Terminals**, which closes only the other terminals on the same connection. A VNC row's context menu offers **Reconnect** when the session has closed and the connection is connected, **Close**, and **Close Other VNC Sessions**, which closes only the other VNC sessions on the same connection. A remote application row's context menu offers **Close**. Middle-click a terminal, VNC tab, browser tab, or remote application in navigation to close it.
+Choose **New Profile**, or a profile's Edit button, to open the connection form. Only the selected section scrolls, keeping the sidebar and action buttons visible. **Host** is required to connect, though **Save** can store a draft without a host. For a new profile, **Profile ID** sits at the end of **Connection**.
 
-**Disconnect** ends the SSH transport, SFTP transfers, running shells, and VNC channels, and cancels running browser downloads. When a connected connection has active items, Bartizan asks **Disconnect from `<connection name>`?** with **Cancel** focused by default and **Disconnect** to confirm; cancelling a connecting connection, or disconnecting a connected connection with nothing active open, acts immediately. A deliberate disconnect leaves the connection in the list as **Disconnected**. When SSH cannot connect it shows **Connection failed**, and when an established connection drops unexpectedly it shows **Connection lost**. Browser pages stay open offline, and remote sessions running on the host continue there. Settings rejected before SSH starts are reported to the initiating form or action and do not keep a new connection. Use **Reconnect** beside **Remove**, or in the title bar when Rail is collapsed, to reconnect a disconnected connection. **Reconnect** creates no new tabs. It restores the transport and browser access, reloads each page that failed while the connection was down without resending a form, and starts a fresh shell in each interrupted terminal configured to restart (ordinary shells and saved terminals with `reconnect: restart`), keeping its scrollback. A terminal whose shell exited, or a saved terminal with `reconnect: manual`, stays closed, and one whose shell channel is refused or cannot open fails without failing the connection. Either keeps its scrollback, and while the connection is connected, **Reconnect Terminal** beside its status, **Reconnect** in the terminal's context menu, or the reconnect button on an unselected row starts a fresh shell. Remove a disconnected connection to close its browsers and remove its navigation entry. Closing the main window while a connection is active asks before quitting.
+**Port**, **Scrollback**, and the SSH timeout and keepalive fields display their configured or built-in defaults as placeholders; unset fields with inherited defaults show those values. Tags appear as removable chips. For a new profile, **Save and Connect** is the primary action, with **Save** and **Connect** under **More Actions**. When editing a profile, **Save** is primary. Password, passphrase, authentication, and sign-in prompts include a reveal toggle.
 
-**Connection Details** shows the connection state, duration, network endpoints, SSH server, sign-in method, negotiated algorithms, and remote processes. You can copy the destination address and the SHA-256 fingerprint of the server host key.
+### How connections and tabs open
+
+Each profile and each direct destination gets one connection. Direct destinations match on `host`, `user`, and `port`, with omitted fields resolved to defaults. A profile and a direct connection to the same host remain separate. Each connection shares one SSH transport across all of its terminals, Files tabs, browsers, VNC tabs, and remote applications.
+
+- Selecting a profile or direct connection that already has items open returns to its last viewed item without opening a new shell.
+- Selecting an empty profile connects if needed and opens its `default_tab`, or an ordinary shell if none is set or available, such as a desktop-only `default_tab` in the browser server.
+- Selecting an empty direct connection connects if needed and opens a normal shell.
+- Choosing a saved tab connects the profile if needed without opening an extra shell, opens or focuses that tab, restarts a closed saved terminal or VNC tab, and reloads or retries a failed or stopped saved browser or application tab.
+- A connected host with nothing open shows **Nothing Open** with **New Terminal**, plus **New Browser** on desktop.
+
+## Arrange your workspace
+
+Switching tabs or closing the active tab moves keyboard focus to the newly visible terminal, Files pane, VNC desktop, or browser page, or to the address field on a blank browser tab. When viewing a terminal, Files tab, VNC tab, browser, or remote application, the window title shows that item name followed by the connection name and `Bartizan`. Icon-only controls show tooltips on hover or keyboard focus; browser tab rows show the tab's URL in their tooltip.
+
+### Menus and reordering
+
+The connection's add menu offers **Terminal**, **Files**, **Browser**, **VNC...**, available remote applications, and the profile's saved tabs in configuration order. In the browser server, it offers **Terminal**, **Files**, and saved `terminal` and `files` tabs.
+
+Right-clicking a connection offers **New Terminal**, **New Files**, **New Browser**, **New VNC...**, available remote applications (**T3 Code** when installed on the host, and **Visual Studio Code**), and available saved tabs. It also offers **Disconnect**, or **Cancel** while connecting and **Reconnect** when closed, along with **Remove**, **Connection Details**, and reorder commands.
+
+- Drag navigation items to reorder connections, terminals, Files tabs, browsers, VNC tabs, or browser tabs within their group. Each row's context menu also offers **Move Up** and **Move Down**, or **Move Left** and **Move Right** in horizontal themes. Order lasts for the current app session.
+- Middle-click a terminal, Files tab, VNC tab, browser tab, or remote application in navigation to close it.
+- Terminal and VNC row context menus offer **Reconnect** when closed on a connected host, **Close**, and **Close Other Terminals** or **Close Other VNC Sessions**. Files and remote application row context menus offer **Close**.
+
+### Disconnecting, reconnecting, and Connection Details
+
+**Disconnect** ends the SSH transport, SFTP transfers, running shells, and VNC channels, and cancels active browser downloads. If the connection has active items, Bartizan asks for confirmation with **Cancel** focused by default. Cancelling a connecting session or disconnecting an idle one acts immediately.
+
+A deliberate disconnect leaves the connection as **Disconnected**. Failed sign-in or network setup shows **Connection failed**, and unexpected drops show **Connection lost**. Browser pages stay open offline, and remote sessions running on the host continue there. Settings rejected before SSH starts report to the initiating form or action without creating a connection entry.
+
+Use **Reconnect** to restore a closed connection without creating new tabs. Reconnecting restores SSH and browser access, reloads pages that failed while offline without resending forms, and restarts interrupted ordinary shells and saved terminals with `reconnect: restart` while keeping their scrollback. Terminals that exited cleanly or use `reconnect: manual` stay closed; reconnect them individually with **Reconnect Terminal**, the row's **Reconnect** button, or its context menu. Remove a disconnected connection to close its browsers and remove it from navigation. Closing the main window while a connection is active asks before quitting.
+
+**Connection Details** shows connection status, duration, local and remote endpoints, SSH server banner, host key SHA-256 fingerprint, authentication method, negotiated algorithms, and active remote processes. Copy buttons let you copy the destination address and host key fingerprint.
 
 ![Connection Details with SSH endpoints, server identity, negotiated algorithms, and remote processes](images/connection-details.png)
 
 ### Pop-out windows
 
-In the desktop app, choose **Pop Out** beside fullscreen in the title bar or in a connection tab's context menu to move that tab into its own window. Any terminal, **Files**, VNC, browser tab, remote application tab, **Remote Sessions**, **Transfers**, **System Monitor**, or **Connection Details** can occupy its own window.
+In the desktop app, choose **Pop Out** beside fullscreen in the title bar or from an item's context menu to detach it into its own window. Terminals, **Files**, VNC tabs, browser tabs, remote applications, **Remote Sessions**, **Transfers**, **System Monitor**, and **Connection Details** can all pop out.
 
-Each tab has one live view. Selecting a detached tab in the main window offers **Bring to Front** and **Return to Main Window**. Closing a pop-out window or choosing **Return to Main Window** returns the tab to the main window. Closing the tab in the main window closes it.
+Each tab has one live view. Selecting a detached tab in the main window offers **Bring to Front** and **Return to Main Window**. Closing a pop-out returns its tab to the main window; closing the tab in the main window closes the pop-out. F11 toggles fullscreen only for the active window. Closing the main window closes all pop-outs, and pop-out layouts are not saved across restarts.
 
-F11 toggles fullscreen for the active window alone. The main window manages connections and dialogs, and closing it closes all pop-out windows. Bartizan does not save pop-out window layouts across restarts.
+## Work in terminals
 
-## Work in Terminals
-
-Each terminal runs a separate remote shell. A program that prints faster than the terminal can show waits for it, so after Ctrl+C little of its output remains to be shown. Programs can set its navigation and window title with OSC 0 or OSC 2. For example:
+Each terminal runs its own remote shell. Backpressure pauses fast remote output so little buffered output remains after Ctrl+C. Remote programs can set the tab and window title with OSC 0 or OSC 2:
 
 ```sh
 printf '\033]2;Build & tests\007'
 ```
 
-While a terminal is not connected, its status appears in the top bar in Rail, Tabs, and Console, and disappears once the shell connects. **Connecting…** means a connection or shell is starting. **Connection failed** means SSH could not connect, **Connection lost** means an established connection dropped unexpectedly, and **Disconnected** follows a deliberate disconnect. **Terminal closed** and **Terminal failed** describe just that shell. The terminal keeps its size and scrollback, and you can select and copy output. When a shell stops on a connected connection, **Reconnect Terminal** appears beside the status to start a fresh shell while keeping its scrollback.
+While a terminal is not connected, its status appears in the top bar as **Connecting...**, **Connection failed**, **Connection lost**, **Disconnected**, **Terminal closed**, or **Terminal failed**, and clears once connected. Closed terminals keep their size and scrollback so you can select and copy output, and show **Reconnect Terminal** while the SSH connection stays up.
 
-When a terminal that is not in view rings the bell, a bell indicator marks its row, its connection when that connection is not in view, and, when items overflow, **List All Items** (and the terminal's entry in that menu) until you view that terminal. In the desktop app, a terminal bell while Bartizan's window is unfocused also requests attention from the operating system until the window is focused.
+When an off-screen terminal rings the bell, a bell indicator marks its row, its connection if not in view, and **List All Items** when items overflow, until you view it. On desktop, a bell while Bartizan is unfocused also requests OS window attention until you focus the window.
 
-Drag to select text. Releasing the mouse copies nonblank text to the clipboard and keeps the selection. Ctrl+Shift+C (or Cmd+C on macOS) also copies selected text. Hold Shift while dragging when a remote program handles mouse input. Remote programs can also write to the clipboard using OSC 52; clipboard queries are ignored.
+### Selection, clipboard, search, and links
 
-Right-click a terminal away from links for **Copy**, **Paste**, **Select All**, and **Find…**. Select All (or Cmd+A on macOS) selects the whole scrollback for **Copy**. When a remote program handles mouse input, right clicks go to the program; hold Shift for the menu. Ctrl+Shift+V and Shift+Insert also paste, or Cmd+V on macOS. Bartizan sends each paste in one request and never replays terminal input after a disconnect or reconnect.
+- Drag to select text; releasing copies nonblank text to the clipboard and keeps the selection. Ctrl+Shift+C, or Cmd+C on macOS, also copies. Hold Shift while dragging or right-clicking when a remote program captures mouse events.
+- Remote programs can write to the clipboard with OSC 52; clipboard reads are ignored.
+- Right-click away from links for **Copy**, **Paste**, **Select All**, and **Find...**. Ctrl+Shift+V or Shift+Insert, or Cmd+V on macOS, pastes in a single request and never replays input across reconnects. Cmd+A on macOS selects the whole scrollback.
+- Ctrl+Shift+F, or Cmd+F on macOS, opens **Find in Terminal**. Enter and Shift+Enter step through matches; Escape closes it.
+- Ctrl+=, Ctrl+-, and Ctrl+0, with Cmd on macOS, adjust that terminal's text size without changing Settings.
+- Ctrl+Shift+T opens another terminal on the current connected host; Ctrl+Shift+W closes the current terminal.
+- Ctrl+click an HTTP or HTTPS link, or Cmd+click on macOS, to open it, or press Shift+F10 to open a menu of visible and recent links from the keyboard, passing the key to the remote program if there are none. On desktop, links open in the nearest browser below the terminal, or the nearest above it, creating a browser if none exists, and right-clicking a link lets you pick a destination. In the browser server, links open in an ordinary tab of your browser using your computer's network instead of SSH routing.
 
-Ctrl+Shift+F (or Cmd+F on macOS) opens **Find in Terminal** above the terminal to search its scrollback. Enter and Shift+Enter move between matches, and Escape closes it. Ctrl+=, Ctrl+-, and Ctrl+0 (with Cmd on macOS) increase, decrease, and reset that terminal's text size without changing Settings. Ctrl+Shift+T opens another terminal on the current connected connection, and Ctrl+Shift+W closes the current terminal.
+## Manage files and transfers
 
-Ctrl+click an HTTP or HTTPS link (Cmd+click on macOS) to open it in the nearest browser below the terminal in navigation, or else the nearest one above it. Without a browser, Bartizan creates one at the end of the list. Right-click a link to choose a different destination. Shift+F10 offers links from the terminal, each with its destinations in a submenu when there are several; when there are none, the key goes to the remote program.
-
-## Manage files
-
-Choose **Files** in the connection's add menu, or **New Files** in its context menu, to view the local folder on the left and the remote folder on the right. The host must offer SFTP, and a saved Files tab can open on an SFTP-only account.
+Choose **Files** in the connection's add menu, or **New Files** in its context menu, to open the local folder on the left and the remote folder on the right. The host must support SFTP; a saved Files tab can connect to an SFTP-only account.
 
 ![Files with a local release archive selected beside the remote deployment folder](images/files.png)
 
-Double-click a folder to open it, or a file to copy it into the folder shown in the other pane. Enter does the same for the focused item. Click the last part of a path to type a location. Right-click an item for **Rename**, **Move**, **Delete**, and **Properties**. Deleting a folder permanently removes its contents.
+Double-click or press Enter on a folder to open it, or on a file to copy it into the opposite pane. Click the last breadcrumb segment to type a path. Right-click an item for **Rename**, **Move**, **Delete**, and **Properties**. Deleting a folder permanently removes its contents.
 
-A small link badge marks symbolic links to files and folders, while a link with an unavailable target shows just the link icon. Folder links sort with folders and accept drops, and opening one takes you to its target. **Rename**, **Move**, and **Delete** act on the link itself. Transfers fail on directly selected symbolic links and skip symbolic links inside transferred folders.
+A link badge marks symbolic links to files and folders; broken links show only the link icon. Folder links sort with folders, accept drops, and open their target. **Rename**, **Move**, and **Delete** act on the link itself. Transfers fail on directly selected symbolic links and skip symbolic links inside transferred folders.
 
-To copy selected files or folders, drag them into the other pane or onto a folder there. You can also choose **Upload** or **Download** from the context menu or **File actions**. On a name conflict, choose **Keep Both**, **Skip**, or **Replace** when available. **Apply to remaining conflicts** repeats that choice for compatible conflicts in the batch, including nested folders. Replacing a remote file requires the server's atomic rename extension.
+Drag selected items into the opposite pane or onto a folder, or use **Upload** and **Download** from the context menu or **File actions**. On a name conflict, choose **Keep Both**, **Skip**, or **Replace**. Replacing a remote file requires the SFTP server's atomic rename extension. **Apply to remaining conflicts** reuses that choice for compatible conflicts in the batch, including nested folders.
 
-Open **Transfers** beside **System Monitor** and **Connection Details** to see the connection's file transfers and downloads. The badge counts running and queued transfers. The ring shows combined progress and spins when the total size is unknown. The red dot clears when you see the latest failure in **Failed**, unless a filter hides other failures.
+In the browser server, choose **Choose Local Folder** to grant folder access through the File System Access API. Available local actions depend on browser support. Because browsers do not expose Unix permissions, uploaded files default to private permissions for your SSH account; change them with **Properties > Permissions (octal)**.
+
+### Transfers
+
+Open **Transfers** beside **System Monitor** and **Connection Details** to track file copies and browser downloads for the connection. Its badge counts active and queued transfers, its progress ring shows combined progress or spins when total size is unknown, and its red dot clears once you view the latest failure in **Failed** unless a filter hides other failures.
 
 ![Transfers with an upload in progress, two queued files, and two completed downloads](images/transfers.png)
 
-Each **Files** transfer row shows the local folder on the left and the remote folder on the right, with both item names when they differ. Search by name, path, or application, filter by status, or collapse a group by clicking its heading. **Completed** includes skipped items. **Clear Finished** removes all finished entries, including those hidden by a filter. You can cancel active transfers and retry failed or cancelled **Files** transfers during the same SSH session. Cancelling a folder transfer leaves completed files in place. On desktop and SFTP destinations, new folders give the owner full access and grant group and other users at most the source permissions. Existing folders keep their permissions.
+Each **Files** transfer row shows the local path on the left and the remote path on the right. Search by name, path, or application, filter by status, or collapse groups by clicking their headings. **Completed** includes skipped items, and **Clear Finished** removes all finished items including filtered ones. You can cancel active transfers and retry failed or cancelled **Files** transfers during the same SSH session. Cancelling a folder copy leaves already-finished files in place. New destination folders on desktop and SFTP grant full owner access and at most the source permissions for group and other; existing folders keep their permissions.
 
-In the web app, select **Choose Local Folder** to grant access to a folder on your computer. Available local actions depend on the permissions and operations your browser supports. Browsers do not supply Unix permissions, so new uploads are private to your SSH account. To grant access to other users, open **Properties** and edit **Permissions (octal)**.
+## Remote sessions
+
+When **Remote Sessions** is enabled, Bartizan discovers running tmux, Screen, and Herdr sessions on the connected host through the Python 3.9+ remote helper. It is on by default in **Settings > General** and can be overridden per profile with `remote_sessions`. Open **Remote Sessions** in the connection's pinned pages to view and manage them.
+
+Sessions are grouped by backend and can be filtered by name, detail, or group from **Search Sessions**. Click a session row or use its context menu to act on it:
+
+- **Resume** attaches to a detached session in a new terminal tab.
+- **Take Over** detaches other clients and attaches in a new terminal tab.
+- **Go To** switches to the terminal tab where the session is already open in Bartizan.
+- **Kill Session** stops the session on the remote host after confirmation.
+
+Use **Resume All**, or **Take Over All** in the split button menu, to open all matching resumable sessions at once, and **Refresh** to trigger an immediate scan. Detached session counts also appear on connection cards on **Home**. See [Remote helper](remote-helper.md) for socket discovery paths and requirements.
 
 ## System monitor
 
-Open **System Monitor** between **Transfers** and **Connection Details** on desktop or web to inspect a connected Linux host. It collects whole-machine and device metrics readable by your SSH account over the existing Python 3.9+ remote helper, with no process inspection, extra permissions, extra network ports, or required packages.
+Open **System Monitor** between **Transfers** and **Connection Details** on desktop or web to inspect a connected Linux host. Monitoring works even when **Remote Sessions** is turned off, and stops automatically when you close or leave the view.
 
 ![System Monitor with CPU, memory, swap, GPU, network, and disk activity over the last minute](images/system-monitor.png)
 
-While at least one viewer has **System Monitor** open on a connection, Bartizan samples once per second and shares that stream across viewers. On desktop, each visible **System Monitor** view subscribes independently across the main window and pop-out windows. Monitoring works independently of **Remote Sessions**. When the last viewer leaves, collection stops and Bartizan discards the rolling one-minute chart history, leaving any running helper available.
+The dashboard displays overall and per-core CPU utilization, CPU frequency, memory, swap, uptime, 1-, 5-, and 15-minute load averages, PSI, network and disk throughput, filesystem capacity, hardware sensors, and all detected GPUs. Unavailable readings are omitted. GPU metrics vary by vendor and driver, and suspended GPUs stay listed without active sensor polling; on some drivers, reading sensors on an awake GPU can delay automatic suspension. CPU and throughput charts appear on the first reading with a dash until the second reading yields a rate. All graphs cover a 60-second window.
 
-The page shows CPU utilization overall and per core, CPU frequency, memory, swap, uptime, 1-, 5-, and 15-minute load averages, PSI, network and disk throughput, filesystem capacity, hardware sensors, and multiple GPUs. Readings come from procfs, sysfs, hwmon, PCI and DRM interfaces, and `nvidia-smi` when already installed with the NVIDIA driver. Bartizan omits unavailable readings. Available metrics vary by vendor and driver, with no guaranteed parity across GPUs, and suspended GPUs remain listed without active sensor polling. On some drivers, reading sensors on an awake GPU can delay automatic suspension. CPU and throughput charts appear on the first reading and show a dash until the second reading supplies a value. All graphs use a fixed 60-second window.
+See [Remote helper](remote-helper.md#system-monitor) for metric sources, sampling cadence, and multi-viewer behavior.
 
 ## Use VNC through SSH
 
-In the desktop app, choose **VNC…** from a connection's add menu, or **New VNC…** from the connection's context menu. Enter **Hostname** and **Port**, then **Connect**. The defaults are `localhost` and `5900`. Each VNC tab keeps its destination for its lifetime; open another tab to use a different destination. You can also define saved VNC tabs in `profiles/<id>.yaml` with a destination, optional sign-in credentials, and initial display and input preferences. See [Saved tabs](configuration.md#saved-tabs).
+VNC is available in the desktop app only and requires no remote helper or Python on the host. Choose **VNC...** from a connection's add menu, or **New VNC...** from its context menu, enter **Hostname** and **Port** (default `localhost` and `5900`), and click **Connect**. Each VNC tab keeps its destination for its lifetime; open another tab for a different destination. You can also define saved VNC tabs with optional credentials and initial preferences in `profiles/<id>.yaml`; see [Saved tabs](configuration.md#saved-tabs).
 
-The SSH server resolves the hostname and opens the TCP connection. `localhost` means the SSH host, not the machine running Bartizan. A different hostname or IP address can reach a VNC server elsewhere on the SSH host's network. SSH encrypts traffic up to the selected SSH host. The onward connection uses the VNC server's security settings.
+The SSH server resolves the hostname and opens the TCP connection, so `localhost` refers to the SSH host rather than your local computer. SSH encrypts traffic to the SSH host; any hop beyond it uses the VNC server's own security.
 
-Click the remote desktop to send keyboard and mouse input. Password prompts belong to the VNC server and are separate from SSH authentication. Interactive VNC dialogs do not save destinations or passwords. When a saved VNC tab in `profiles/<id>.yaml` configures `username` or `password`, Bartizan submits those credentials once for the attempt and prompts only for missing fields or retries.
+Click the desktop to send keyboard and mouse input. VNC password prompts come from the VNC server and are separate from SSH sign-in. Interactive dialogs do not save destinations or passwords. Saved VNC tabs with `username` or `password` submit them once per attempt and prompt only for missing fields or retries.
 
-While the desktop is connected, the toolbar above it sets how it is shown. **Scale to Fit**, the default, scales the desktop to the view. **Zoom** shows it at the percentage in the zoom field: type one from 10 to 500, or step with the minus and plus buttons or the Up and Down keys. A zoomed desktop larger than the view scrolls with the view's scroll bars, or turn on **Pan** to move the view by dragging the desktop with the mouse or a finger, or with the mouse wheel. While Pan is on, the desktop receives no pointer or touch input. Choosing another scaling turns it off. **Resize Remote** asks the VNC server to resize its desktop to the view and scales what it sends to fit, so a server that refuses keeps its size. A view-only desktop keeps its size until input returns. The zoom field shows the scale the desktop is drawn at in every mode. **View Only** stops sending keyboard and mouse input.
+### Display, input, and clipboard controls
 
-**Send Keys** sends Ctrl+Alt+Del, Tab, or Esc, and holds Ctrl, Alt, or Super down for the keys and clicks that follow. A held key shows in the toolbar until you click it there or choose it again. Pressing Ctrl, Alt, Option, Command, or the Windows key on the keyboard while the desktop has focus releases every held key, and the keyboard's modifiers apply from then on. Ctrl+Alt+Del releases Ctrl and Alt. Hiding the tab, **Fullscreen Content**, and **View Only** release held keys.
+- **Scale to Fit.** Default mode; scales the remote desktop to fit the view.
+- **Zoom.** Renders from 10 to 500 percent. Type a percentage or step with minus, plus, Up, or Down. Turn on **Pan** to drag or scroll a zoomed desktop without sending pointer or touch events to the server; changing scaling mode turns Pan off.
+- **Resize Remote.** Asks the VNC server to match the view size and scales what it returns. A view-only desktop does not resize until input returns.
+- **View Only and Fullscreen Content.** **View Only** blocks keyboard and mouse input. **Fullscreen Content** hides the toolbar.
+- **Send Keys.** Sends Ctrl+Alt+Del, Tab, or Esc, or latches Ctrl, Alt, or Super for subsequent input. Latched keys appear in the toolbar until toggled off, released by pressing a physical modifier key while focused, or cleared by hiding the tab, **View Only**, or **Fullscreen Content**. Ctrl+Alt+Del releases Ctrl and Alt.
+- **Clipboard.** Opens a manual clipboard panel holding up to 131,072 UTF-16 code units, with **Copy** for remote-to-local and **Send** for local-to-remote transfer. Rejected local edits keep prior text; rejected remote updates clear it.
+- **VNC menu.** Sets JPEG quality and compression from 0 to 9, toggles a dot cursor when the server hides its cursor, and disconnects the tab. Display choices persist across reconnects until the tab closes or the UI reloads.
 
-**Clipboard** opens a panel with the text the remote desktop last copied. **Copy** puts the panel's text on this computer's clipboard, and **Send** puts it on the remote clipboard. The panel accepts up to 131072 UTF-16 code units: a rejected local edit keeps the prior text; a rejected remote update clears the previous copy. The VNC menu sets the JPEG quality and compression levels from 0 to 9, shows a dot in place of a cursor the server hides, and disconnects the tab. Each tab keeps these choices across reconnects until it closes or Bartizan's interface reloads. **Fullscreen Content** shows the desktop without the toolbar.
+When a VNC server disconnects, use **Reconnect** in the view or context menu to reconnect in the same tab. Reconnecting an interrupted SSH connection restores active VNC tabs; tabs already closed by the server stay closed until reconnected manually. Reloading the UI closes VNC channels so you can reconnect them manually. VNC file transfer is unavailable.
 
-When the VNC server disconnects, **Reconnect** in the empty view or the tab's context menu, or the reconnect button on an unselected row, starts a fresh session in the same tab at the same destination. Reconnecting an interrupted SSH connection restores its active VNC tabs. A VNC tab already closed by its server stays closed until you reconnect it. Reloading Bartizan's interface closes VNC channels; reconnect each tab manually. Closing a VNC tab ends its channel.
+## Browse through SSH
 
-VNC requires no Bartizan helper or remote session integration. Clipboard text moves only through the clipboard panel. File transfer is unavailable. VNC is available only in the Electron desktop app.
+Embedded browsers are available in the desktop app only. All website connections and DNS lookups pass through the connection's SSH SOCKS5 proxy, where loopback addresses reach the SSH host. If SSH drops, browsers go offline instead of falling back to a direct connection.
 
-## Browse Through SSH
+Each new browser starts with one empty tab. Enter an HTTP or HTTPS URL in **Address**; bare hosts default to HTTP, and prefixing `view-source:` shows page source. The address field does not run web searches. While loading, **Address** shows the target URL and **Stop** restores the previous address. Focusing **Address** suggests addresses visited during this app session, most recent first; use Up, Down, Enter, and Escape to pick or dismiss.
 
-A new browser starts with one empty tab. Enter an HTTP or HTTPS URL in **Address** and press Enter. An address without a scheme uses HTTP, and `view-source:` before an address shows the page's source. The field does not perform web searches. While a page loads, **Address** shows the address it is loading; **Stop** returns it to the page that was there.
+Tabs inside one browser share in-memory cookies and site storage; separate browsers stay isolated. Closing the last tab keeps the browser and its storage open. Closing the browser clears all of its cookies, storage, and cache. Right-click a browser row for **New Tab**, **Rename**, and **Close**.
 
-While **Address** has focus, a list below it suggests the addresses the connection's tabs have been to or been sent to during this app session, most recent first, and once you type, those that contain the text with the matching part highlighted. Up and Down move through the list, Enter opens the highlighted address or else the text, and Escape closes the list before it restores the address.
+Right-click a tab row for **Reload**, **Duplicate Tab**, **Copy Address**, **Open in External Browser** when available, **Mute Tab**, **Close Tab**, **Close Other Tabs**, **Close Tabs Below** or **Close Tabs to the Right**, and **Reopen Closed Tab**. Pages without a title use their host and path. When closing a tab whose page objects via `beforeunload` or fails its pre-close check, **Leave Page?** offers **Leave** and **Stay**. If a `beforeunload` handler stalls after native close begins, Chromium may close the tab without prompting.
 
-The add button on a browser's row opens another tab there. Closing the tab you are viewing shows the tab after it in the browser, or the one before it when it was last.
+Right-click any Bartizan text field for standard editing commands; in **Address**, the menu adds **Paste and Go** and **Copy Address**.
 
-Each browser receives a color and the name Browser. Its row context menu offers **New Tab**, **Rename**, and **Close**. Clicking the row opens its first tab; if the browser has no tabs, it opens a new tab.
+### Page tools
 
-A tab row's context menu offers **Reload**, **Duplicate Tab**, **Copy Address**, **Open in External Browser** where it is available, **Mute Tab**, **Close Tab**, **Close Other Tabs**, and **Close Tabs Below**, or **Close Tabs to the Right** where tabs run across the window (each scoped to tabs of that browser), and **Reopen Closed Tab**, which reopens the browser's most recently closed tab at its address. Selecting a tab that shows a page gives the page the keyboard. When you close a tab, **Leave Page?** offers **Leave** and **Stay** if the page objects to closing or fails the pre-close readiness check. If a page's `beforeunload` handler stalls after native close starts, Chromium can close the page itself without showing that prompt. A page without a title of its own, such as JSON or an image, is named by its host and path.
+Tab rows show favicons and a clickable speaker icon when playing audio.
 
-Right-click one of Bartizan's own text fields for **Undo**, **Redo**, **Cut**, **Copy**, **Paste**, **Delete**, and **Select All**. In **Address** the menu also offers **Paste and Go**, which opens the address on the clipboard, and **Copy Address**.
+- Ctrl+F opens **Find in Page**. Enter and Shift+Enter cycle matches; Escape closes it.
+- Ctrl+=, Ctrl+-, and Ctrl+0 zoom per site within that browser. Click the zoom indicator in **Address** to reset to 100%.
+- Shift-click **Reload**, or press Ctrl+Shift+R, to reload without cache.
+- **Page Menu** adds **Clear Site Data**, **Save as PDF...**, **Save Screenshot...** for a PNG of the visible viewport, and **Print...**. **Clear Site Data** clears cache, local storage, IndexedDB, service workers, file systems, and matching cookies for that origin while keeping session storage, then reloads.
+- **Developer Tools**, or F12, docks below the page. Drag the divider to resize, or switch to **Dock Developer Tools at Right** in **Page Menu**. Requests from developer tools also route through SSH.
 
-Tabs in one browser share cookies and site storage. Different browsers keep that data separate, in memory. Closing the last tab leaves the browser and its data available. Closing the browser closes all its tabs and clears its data. Quitting Bartizan closes every browser.
+Website permission requests such as camera, microphone, and geolocation are denied, except fullscreen, pointer and keyboard lock, and clipboard writes while visible in the focused window. Built-in Visual Studio Code and T3 Code tabs may also read the clipboard; saved URL application tabs may not. Crashed or unresponsive pages outside built-in applications show **Couldn't Load Page** with **Retry**.
 
-### Page Tools
+### Links and popups
 
-A tab's row shows its page's icon. A tab that plays sound shows a speaker in its row. Click the speaker, or use **Mute Tab** in the row's context menu, to silence the tab.
+Right-click a link in a page or terminal to open it in a new browser or another browser on the same connection. On a page, **Open Link in New Tab**, Ctrl+click, or middle-click opens it behind the current tab, and **Copy Link** copies the URL. **Open in External Browser** opens the URL in your system browser outside SSH routing. It is available on macOS through Launch Services and on Linux when `xdg-open` is on `PATH`.
 
-Ctrl+F opens **Find in Page** below the toolbar. Enter and Shift+Enter move between matches, and Escape closes it. Ctrl+Plus, Ctrl+Minus, and Ctrl+0 zoom the page. The address field shows a zoom level other than 100%; click it to reset the zoom. Zoom belongs to a site within its browser. Shift-click **Reload**, or press Ctrl+Shift+R, to reload without the cache.
+When a page activates a `mailto:`, `tel:`, or `sms:` link, **Open in Another Application?** prompts before handing it to your system handler via Launch Services on macOS or `xdg-open` on Linux. `mailto:` links keep only recipients, subject, and body, rejecting malformed recipient syntax. Only the active tab in a focused window can prompt, one question at a time. Other schemes such as `file:` are ignored.
 
-The toolbar's **Page Menu** offers the same commands with **Clear Site Data**, **Save as PDF…**, **Save Screenshot…**, and **Print…**. **Clear Site Data** removes the cache, local storage, IndexedDB databases, service workers, and file systems of the page's origin in its browser, and the cookies the page's address would send, then reloads the page; the tab's session storage stays. **Save Screenshot…** saves the visible part of the page as a PNG image. The address of a link under the pointer shows over the bottom corner of the page, or in Console's status line.
+Page context menus adapt to images, editable fields, and selections, and otherwise offer navigation, address copy, external browser open, PDF, print, and **View Page Source** on ordinary pages. Every page context menu ends with **Inspect Element**.
 
-**Developer Tools**, or F12, opens the selected tab's tools docked below the page, inside the window; the same control closes them. Drag the divider to resize them, and use **Dock Developer Tools at Right** in the Page Menu to move them beside the page. The dock side and size last for the current app session. Requests the tools make pass through SSH like the page's own.
+Page popups open as tabs in the same browser so sign-in flows keep their opener, limited to one automatic popup per second per page. Popups from Visual Studio Code and T3 Code open in an ordinary browser on the same connection.
 
-Website connections and DNS lookups pass through SSH. Remote loopback addresses refer to the SSH server. If the SSH transport ends, browsers go offline without switching to a direct connection. Website permission requests are denied, including camera, microphone, and geolocation access, apart from writing to the clipboard. Visual Studio Code and T3 Code may also read the clipboard, while saved URL application tabs do not receive clipboard read privileges. A page that crashes, or one outside a built-in remote application that stops responding, shows **Couldn't Load Page**, and **Retry** loads it again.
+### Certificates, sign-in, and downloads
 
-### Links and Popups
+Untrusted, expired, or hostname-mismatched HTTPS certificates show a warning with fingerprint, issuer, and validity dates. **Proceed** grants a temporary exception for that specific certificate and error on that origin until the browser closes or SSH ends. If a subresource or frame on another origin hits a certificate error, a notice banner offers **Review** and **Dismiss**.
 
-Right-click a link in a page or terminal to open it in a new browser or another browser on the same connection, listed in navigation order with its name and color. Links that Visual Studio Code or T3 Code open go to the browser nearest the application, as a terminal's clicked links do. In a page, **Open Link in New Tab** opens it in a tab behind the current one. **Copy Link** copies the address. **Open in External Browser** appears when `xdg-open` is available; that opens your system browser outside Bartizan's SSH routing.
+HTTP Basic and Digest challenges open a sign-in dialog. Downloads, screenshots, and PDFs open a save picker starting at home where you choose a **Local** or remote folder, then run in the background. **Transfers** lists browser and application downloads alongside SFTP transfers, with **Show in Folder** opening the destination in **Files**. Disconnecting or closing the browser cancels active downloads while keeping history until cleared.
 
-When a page opens a `mailto:`, `tel:` or `sms:` link, **Open in Another Application?** shows the link as it will be opened, with every recipient but a long subject or body cut short, and **Open** hands it to your system's default application for its scheme, which on Linux is through `xdg-open`. A `mailto:` link keeps only its recipients, subject, and body, in that order; one whose recipients could be read as more fields does nothing. If no application opens the link, Bartizan says so. Only the tab on show asks, while Bartizan's window has focus, one question at a time, and **Cancel** leaves the page asking nothing more until you next act in it. Right-clicking such a link offers **Open Link**, which asks the same, where `xdg-open` is available, and **Copy Link**. Links with other schemes, such as `file:`, open nothing.
-
-Right-clicking an image, a text field, or selected text offers the items for it. Anywhere else, the menu offers **Back**, **Forward**, **Reload**, **Copy Page Address**, **Open Page in External Browser** where it is available, **Save as PDF…**, **Print…**, and **View Page Source**, which opens the page's source in a new tab; in a remote application it leaves out the commands for the page's address and source. Every page menu ends with **Inspect Element**, which opens developer tools on that element.
-
-A page's new windows open as tabs in its own browser and stay connected to the page that opened them, as sign-in popups need. Until such a tab is sent to an address, **Address** shows `about:blank`. Ctrl+click or middle-click a link to open it in a tab behind the current one. Apart from those, each page can open at most one popup per second. Popups from Visual Studio Code and T3 Code open in a browser of the connection.
-
-### Certificates, Sign-In, and Downloads
-
-An untrusted, expired, or hostname-mismatched HTTPS certificate can show a warning with its fingerprint, issuer, and validity dates. **Proceed** accepts that certificate and error for that origin until the browser closes or the SSH connection ends. The exception is not saved.
-
-When such a certificate stops a page from loading a resource or frame from another origin, the page stays in view with a notice above it naming that origin. **Review** opens the warning for that certificate, where **Proceed** accepts it the same way and reloads the page, unless the tab is already loading another. **Cancel** there, or **Dismiss** on the notice, leaves the resource blocked, and the tab does not show that certificate again until a page loads in it. A tab shows one such notice at a time.
-
-HTTP Basic and Digest authentication open a sign-in dialog. For downloads, screenshots, and PDFs, choose a folder on **Local** or on the connected host. Both save pickers start at the home folder. After choosing a location, the download runs in the background. Disconnecting or closing the browser cancels its running downloads.
-
-**Transfers** lists downloads from browsers and application tabs, including T3 Code. Each download appears once, even when Bartizan uploads it to the remote host. **Show in Folder** opens the destination in **Files**. Closing the tab or disconnecting leaves the history available until you choose **Clear Finished** or remove the connection.
-
-Cancelling a sign-in, certificate warning, download save dialog, or **Open in Another Application?**, or dismissing a certificate notice, suppresses further prompts, notices, and popups from that tab. Click in the page, press Enter or Space there, or navigate to allow them again.
-
-## Shortcuts
-
-A page sees the find, reload, print, zoom, back, and forward keys first, so a site that uses them itself keeps them; Bartizan acts when the page leaves the key alone. Ctrl+L, Ctrl+Shift+N, F11, the connection item keys, the browser tab keys, the developer tools keys, and Ctrl+, always belong to Bartizan. Visual Studio Code, T3 Code, and saved URL application tabs keep every key except Ctrl+Shift+N and F11 while their page has focus, including item switching, browser tab keys, and Ctrl+,.
-
-On macOS, use Cmd in place of Ctrl unless a macOS key is listed below; Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down, Ctrl+Page Up, Ctrl+Alt+1–9 (Control+Option+1–9), and terminal Ctrl+Shift+T and Ctrl+Shift+W use the Control key (terminal Ctrl+Shift+C and Ctrl+Shift+F also work with the Control key). In the desktop app, Bartizan handles these shortcuts directly. In the browser server (`bartizan serve`), the host browser reserves keys such as Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down, Ctrl+Page Up, and Ctrl+W (which closes the browser tab), and may also reserve Ctrl+Shift+N, Ctrl+Shift+T, Ctrl+Shift+W, and zoom keys; Ctrl+Alt+1–9 (when the desktop environment delivers it to the browser), Ctrl+Shift+F, and Ctrl+, reach Bartizan in the web client.
-
-| Keys | Where | Action |
-| --- | --- | --- |
-| Ctrl+Shift+N | Main window | New connection |
-| Ctrl+, (Cmd+, on macOS) | Main window | Open Settings |
-| F11 | Main or pop-out window | Enter or leave fullscreen showing only the current view in that window |
-| Ctrl+Tab or Ctrl+Page Down | Connection (desktop) | Next item in the current connection (terminals, VNC tabs, remote applications, and browser tabs in navigation order) |
-| Ctrl+Shift+Tab or Ctrl+Page Up | Connection (desktop) | Previous item in the current connection |
-| Ctrl+Alt+1–9 | Connection | Jump to the 1st through 9th item of the current connection |
-| Ctrl+L | Browser | Focus Address |
-| Ctrl+T | Browser | New tab |
-| Ctrl+W | Browser | Close tab |
-| Ctrl+Shift+T | Browser | Reopen the browser's most recently closed tab |
-| Alt+Left, or Cmd+[ on macOS | Browser | Back |
-| Alt+Right, or Cmd+] on macOS | Browser | Forward |
-| Ctrl+F | Browser | Find in page |
-| Ctrl+R or F5 | Browser | Reload |
-| Ctrl+Shift+R, Ctrl+F5, or Shift+F5 | Browser | Reload without the cache |
-| Ctrl+= (or Ctrl+Plus), Ctrl+-, Ctrl+0 | Browser | Zoom in, zoom out, reset zoom |
-| Ctrl+P | Browser | Print |
-| F12 or Ctrl+Shift+I; F12 or Cmd+Option+I on macOS | Browser | Open or close the selected tab's developer tools |
-| Shift+F10 | Navigation item | Open the row's context menu |
-| Shift+F10 | Terminal with links | Open the link menu |
-| Up, Down, Home, End, or a letter | Menu | Move to an item |
-| Enter or Space | Menu | Choose the item, or open its submenu |
-| Right, Left | Menu | Open or close a submenu |
-| Escape | Menu | Close the menu or submenu |
-| Enter, Space, Up, or Down | Select | Open its list, with the current option checked |
-| Home, End, or typing | Select | Open its list at the first, last, or matching option |
-| Up, Down, Home, End, Page Up, Page Down, or typing | Select list | Move to an option; Up and Down start from the checked one |
-| Enter, Space, Alt+Up, or Alt+Down | Select list | Choose the highlighted option, or close the list when none is |
-| Escape or Tab | Select list | Close the list unchanged |
-| Ctrl+Shift+T | Terminal or empty connected view | New terminal on the current connection |
-| Ctrl+Shift+W | Terminal | Close current terminal |
-| Ctrl+Shift+C; Cmd+C on macOS | Terminal | Copy selected text |
-| Ctrl+Shift+V or Shift+Insert; Cmd+V on macOS | Terminal | Paste |
-| Cmd+A on macOS | Terminal | Select all scrollback |
-| Ctrl+Shift+F; Cmd+F on macOS | Terminal | Find in terminal scrollback |
-| Ctrl+= (or Ctrl+Plus), Ctrl+-, Ctrl+0 | Terminal | Increase, decrease, or reset that terminal's text size |
-
-Content-only fullscreen (F11 or **Fullscreen Content**) ends if the current SSH connection closes, the selected shell stops, or you close the last open item on that connection, returning the usual controls for reconnecting. Background disconnects leave the active view alone, and **Fullscreen Window** stays fullscreen.
-
-## Appearance and Errors
-
-Open **Settings** with Ctrl+, (Cmd+, or **Bartizan → Settings…** on macOS). **Appearance** has **Color Mode** (System, Light, or Dark), **Theme**, and **Font** for the interface. **Terminal** has **Color Mode** (Match App, Light, or Dark), **Font**, **Font Size**, **Ligatures**, **WebGL Rendering**, and **Scrollback**. The app's **Color Mode** defaults to System. Terminal **Color Mode** defaults to Dark and affects only the terminal area. **General** has **Always Show Focus Outlines** and **Remote Sessions**. Focus outlines appear when you navigate with Tab or Shift+Tab, or when you move between navigation buttons and results using the arrow keys, Home, or End. Clicking hides the outlines unless **Always Show Focus Outlines** is on.
-
-A theme is a layout of the window with its own colours, terminal colours, and scroll bars, in both appearances:
-
-| Theme | Layout |
-| --- | --- |
-| Rail | Connections as a narrow strip of badges, beside a panel that lists the items of the connection in view |
-| Tabs | No side list: connections as pills in the title bar, and the items of the connection in view as a strip of tabs |
-| Console | The view at full width over two lines of text, one for the items of the connection in view and one for connections and status |
-
-Rail is the default theme; this guide names controls as Rail places them. **Collapse Sidebar** at the top of Rail's panel narrows it to the icons of the items, each named in a tooltip beside it, hiding the panel's **Add** button, connection toolbar buttons, and row action buttons while the connection and item context menus remain available; **Expand Sidebar** brings back the names and buttons. In Tabs and Console, **List All Items** appears only when the items overflow and opens a menu of all items of the connection in view so you can jump directly to any item. On the home page, Rail hides its panel, Tabs its tab strip, and Console its line of items; in Tabs and Console, **Home** is the Bartizan mark at the start of the title bar. Console uses the terminal font throughout its interface, so **Appearance** has no **Font** control in Console. In Rail, Tabs, and Console, choosing a connection returns to what it last showed. Where the lists run across the window, the row menus offer **Move Left** and **Move Right** and the Left and Right arrow keys move along them. Inter and JetBrains Mono are bundled. System Default uses the system font. The font lists name each font in its own typeface. Settings apply immediately and save to `settings.yaml`. A connection's terminal overrides take priority over global settings.
-
-A connection's status dot marks SSH failure, and a separate alert marks independent problems on that connection. **Errors** at the bottom of the rail counts current problems on its badge and keeps the error history. Current problems include configuration problems and failed SSH transports. Each failed or refused SSH transport adds one current error, and reconnecting, disconnecting, or removing the connection clears it while keeping the history entry. Settings rejected before SSH starts are reported to the initiating form or action and do not add a current SSH error. New failures also appear as short notifications. If a configuration edit fails, fix the affected file and use **Reload Configuration** in Connect. See the [configuration reference](configuration.md) for accepted fields.
+Cancelling a sign-in, certificate warning, save dialog, or external-app prompt, or dismissing a certificate notice, suppresses further prompts and popups from that tab until you interact with the page or navigate.
 
 ## Remote applications
 
-Choose **Visual Studio Code** from a connected profile's add menu to open an application tab. Bartizan checks Microsoft's stable release for the remote platform. When that release is not cached, Bartizan downloads the VS Code Server web archive directly, reports bytes received and the total when available, verifies its SHA-256 checksum, and extracts it into the user's cache. If the update check fails, it uses the newest complete cached release.
+Remote applications are available in the desktop app. Visual Studio Code and T3 Code require a Linux or macOS remote host with Python 3.9 or later and relaunch automatically on SSH reconnect unless their previous launch was cancelled.
 
-After download and before starting the server, the tab displays the license notice from the verified archive unless that notice has already been accepted. A changed notice requires fresh consent. **Accept and Continue** starts the remote server and opens the editor in a separate temporary in-memory browser session for that tab. **Cancel**, in the notice or beside the launch progress, ends the launch. Closing the tab stops its remote server. After a disconnection, the tab starts Visual Studio Code again when the connection reconnects, unless its launch was cancelled. Visual Studio Code settings and extensions persist on the remote system separately from the download cache. Visual Studio Code requires the Electron desktop client and a Linux or macOS remote system with Python 3.9 or later. The Linux builds require glibc. ARMhf also needs libatomic (libatomic1 on Debian).
+- **Visual Studio Code.** Choose **Visual Studio Code** from a connected host's add menu. Bartizan checks Microsoft's stable release for Linux x64, ARM64, and ARMhf, plus macOS Intel and Apple Silicon. Linux builds require glibc, and ARMhf also requires libatomic. Bartizan downloads and verifies the SHA-256 archive into the remote cache when needed, falling back to the newest cached release if the update check fails, and prompts for the server license notice unless that notice hash was already accepted. Once accepted, Bartizan starts the server on a loopback port and opens it in a dedicated in-memory browser session. Settings and extensions persist on the remote host across tabs. Closing the tab stops its remote server.
+- **T3 Code.** Appears in the add menu when the remote login shell finds `t3` or `~/.local/bin/t3` is executable. Bartizan reuses an already-running T3 Code server for the remote account under `$T3CODE_HOME` or `~/.t3`, or starts one on a loopback port shared by the connection's T3 Code tabs and stops it when the last tab closes or SSH ends. Each tab signs in with its own single-use pairing link.
+- **Saved application tabs.** Define `type: application` in `profiles/<id>.yaml` with `builtin: vscode`, `builtin: t3`, or a `url`. Saved URL tabs open directly in a dedicated single-tab embedded browser with no address bar, require no remote helper or Python on the host, and reload on SSH reconnect only if a page load failed while offline, like ordinary browser tabs. See [Saved tabs](configuration.md#saved-tabs).
 
-**T3 Code** appears in the add menu when the remote system has it installed: when the login shell finds `t3`, or `~/.local/bin/t3` is executable. Bartizan looks each time the connection connects and never installs T3 Code itself. Each choice of T3 Code opens a new T3 Code tab, which signs in through a single-use pairing link of its own.
+## Shortcuts
 
-Bartizan uses the T3 Code server already running for the remote account. Without one, it starts a server on a random loopback port, which the connection's T3 Code tabs share; it stops when the last of them closes or the connection ends. A server this connection did not start stays running; if it stops, the tabs using it start T3 Code again. T3 Code keeps its data in `$T3CODE_HOME`, or `~/.t3`; a relative `$T3CODE_HOME` is taken from the home directory.
+Pages receive find, reload, print, zoom, back, and forward shortcuts first; Bartizan handles them only when the page does not consume them. Ctrl+L, Ctrl+Shift+N, F11, connection item shortcuts, browser tab shortcuts, developer tools shortcuts, and Ctrl+, always go to Bartizan. Visual Studio Code, T3 Code, and saved URL application tabs keep every shortcut except Ctrl+Shift+N and F11 while focused.
 
-After a disconnection, the T3 Code tabs stay. When the connection reconnects, they start T3 Code again, unless their launch was cancelled. If T3 Code is no longer installed, the tabs say so and **Retry** tries again.
+On macOS, substitute Cmd for Ctrl unless noted below. Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Page Down, Ctrl+Page Up, Ctrl+Alt+1-9 (Control+Option+1-9), and terminal Ctrl+Shift+T and Ctrl+Shift+W always use Control; terminal Ctrl+Shift+C and Ctrl+Shift+F also work with Control. In the browser server (`bartizan serve`), host browsers typically reserve Ctrl+Tab, Ctrl+Page Up/Down, Ctrl+W, Ctrl+Shift+N/T/W, and zoom keys; Ctrl+Alt+1-9, Ctrl+Shift+F, and Ctrl+, reach Bartizan when not intercepted by the OS or browser.
 
-Saved `application` tabs in `profiles/<id>.yaml` can specify `builtin: vscode` or `builtin: t3` to launch Visual Studio Code or T3 Code, or `url` to open an HTTP or HTTPS page in a dedicated single-tab browser with no address bar and no special clipboard read privileges. See [Saved tabs](configuration.md#saved-tabs).
+| Keys | Where | Action |
+| --- | --- | --- |
+| Ctrl+Shift+N | Main window | Open Connect |
+| Ctrl+, (Cmd+, on macOS) | Main window | Open Settings |
+| F11 | Main or pop-out window | Toggle content-only fullscreen for that window |
+| Ctrl+Tab or Ctrl+Page Down | Connection (desktop) | Next item in navigation order (terminals, Files, VNC, applications, browser tabs) |
+| Ctrl+Shift+Tab or Ctrl+Page Up | Connection (desktop) | Previous item in the current connection |
+| Ctrl+Alt+1-9 | Connection | Jump to the 1st through 9th item of the current connection |
+| Ctrl+L | Browser | Focus Address |
+| Ctrl+T | Browser | New tab |
+| Ctrl+W | Browser | Close tab |
+| Ctrl+Shift+T | Browser | Reopen most recently closed tab |
+| Alt+Left (Cmd+[ on macOS) | Browser | Back |
+| Alt+Right (Cmd+] on macOS) | Browser | Forward |
+| Ctrl+F | Browser | Find in page |
+| Ctrl+R or F5 | Browser | Reload |
+| Ctrl+Shift+R, Ctrl+F5, or Shift+F5 | Browser | Reload without cache |
+| Ctrl+= (or Ctrl+Plus), Ctrl+-, Ctrl+0 | Browser | Zoom in, zoom out, reset zoom |
+| Ctrl+P | Browser | Print |
+| F12 or Ctrl+Shift+I (F12 or Cmd+Option+I on macOS) | Browser | Toggle developer tools |
+| Shift+F10 | Navigation item | Open context menu |
+| Shift+F10 | Terminal with links | Open link menu |
+| Up, Down, Home, End, or a letter | Menu | Move selection |
+| Enter or Space | Menu | Activate item or open submenu |
+| Right, Left | Menu | Open or close submenu |
+| Escape | Menu | Close menu or submenu |
+| Enter, Space, Up, Down, Home, End, or typing | Select | Open option list |
+| Up, Down, Home, End, Page Up, Page Down, or typing | Select list | Move highlight |
+| Enter, Space, Alt+Up, or Alt+Down | Select list | Choose option or close |
+| Escape or Tab | Select list | Close unchanged |
+| Ctrl+Shift+T | Terminal or empty connected view | New terminal on the current connection |
+| Ctrl+Shift+W | Terminal | Close current terminal |
+| Ctrl+Shift+C (Cmd+C on macOS) | Terminal | Copy selected text |
+| Ctrl+Shift+V or Shift+Insert (Cmd+V on macOS) | Terminal | Paste |
+| Cmd+A on macOS | Terminal | Select all scrollback |
+| Ctrl+Shift+F (Cmd+F on macOS) | Terminal | Find in terminal scrollback |
+| Ctrl+= (or Ctrl+Plus), Ctrl+-, Ctrl+0 | Terminal | Increase, decrease, or reset terminal text size |
+
+Content-only fullscreen, entered via F11 or **Fullscreen Content**, exits automatically if the current connection closes, the selected shell stops, or you close the last open item on that connection. Background disconnects leave the active view alone, and **Fullscreen Window** remains fullscreen.
+
+## Appearance and errors
+
+Open **Settings** with Ctrl+, on Linux, or Cmd+, and **Bartizan > Settings...** on macOS. Settings apply immediately and save to `settings.yaml`.
+
+- **Appearance.** Sets **Color Mode** (System, Light, or Dark), **Theme**, and interface **Font**. Interface font is hidden in Console, which uses the terminal font throughout.
+- **Terminal.** Sets **Color Mode** (Match App, Light, or Dark, affecting only terminals), **Font**, **Font Size**, **Scrollback**, **Ligatures**, and **WebGL Rendering**. Terminal ligatures require **WebGL Rendering**; DOM rendering draws characters separately. Per-connection overrides take priority over global settings.
+- **General.** Sets **Always Show Focus Outlines** and **Remote Sessions**. Focus outlines show during keyboard navigation and hide on pointer clicks unless **Always Show Focus Outlines** is enabled.
+
+Inter and JetBrains Mono are bundled; **System Default** uses the OS font. Font menus render each font in its own typeface.
+
+| Theme | Layout |
+| --- | --- |
+| Rail (default) | Narrow connection strip beside a collapsible panel listing the current connection's items |
+| Tabs | Connection pills in the title bar over a horizontal tab strip |
+| Console | Full-width view over two text lines for items, connections, and status |
+
+In Rail, **Collapse Sidebar** narrows the panel to icon-only rows with tooltips while keeping context menus available; **Expand Sidebar** restores labels and buttons. In Tabs and Console, **List All Items** appears when items overflow. On **Home**, Rail hides its panel, Tabs hides its tab strip, and Console hides its items line.
+
+A connection's status dot indicates SSH failure, and an alert icon marks independent issues on that connection. **Errors** counts current problems on its badge and records error history. Reconnecting, disconnecting, or removing a connection clears its current SSH error while preserving history. New failures also appear as brief notifications. If a configuration file fails to load, fix it and choose **Reload Configuration** in Connect; see [Configuration](configuration.md).

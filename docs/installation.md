@@ -1,4 +1,4 @@
-[Documentation](README.md) · [Project home](../README.md)
+[Documentation](README.md) | [Project home](../README.md)
 
 # Installation
 
@@ -6,7 +6,7 @@ Bartizan runs on Linux x86-64 and macOS on Apple Silicon. Download a package fro
 
 ## macOS
 
-Open the `.dmg` and drag Bartizan into Applications. Open Bartizan once, then go to **System Settings → Privacy & Security → Open Anyway** and confirm the launch. The app uses an ad-hoc signature and is not notarized; no Apple Developer ID is required to build it. See [Apple's instructions](https://support.apple.com/guide/mac-help/mh40616/mac) for approving the app.
+Open the `.dmg` and drag Bartizan into Applications. Open Bartizan once, then go to **System Settings > Privacy & Security > Open Anyway** and confirm the launch. The app uses an ad-hoc signature and is not notarized. See [Apple's instructions](https://support.apple.com/guide/mac-help/mh40616/mac) for approving the app.
 
 Bartizan bundles its own SSH client. Closing the main window quits the app, with confirmation when connections are active. **Command-Q** quits directly.
 
@@ -14,37 +14,37 @@ Bartizan bundles its own SSH client. Closing the main window quits the app, with
 
 | Package | Install or run |
 | --- | --- |
-| AppImage | Make the file executable, then open it. |
-| Debian or Ubuntu `.deb` | Choose the package for your distribution, then install with `sudo apt install ./bartizan_*.deb`. |
-| Arch `.pkg.tar.zst` | Install with `sudo pacman -U ./bartizan-*.pkg.tar.zst`. |
+| AppImage | Make the file executable, then run it. |
+| Debian or Ubuntu `.deb` | Pick the package for your distribution and run `sudo apt install ./bartizan_*.deb`. |
+| Arch `.pkg.tar.zst` | Run `sudo pacman -U ./bartizan-*.pkg.tar.zst`. |
 | `.tar.gz` | Extract the archive and run `AppRun` from the extracted directory. |
 
-Chromium's sandbox needs working user namespaces, or the setuid `chrome-sandbox` helper that the Debian and Arch packages install. Bartizan refuses to start with the sandbox turned off.
+Chromium's sandbox requires working user namespaces, or the setuid `chrome-sandbox` helper installed by the Debian and Arch packages. Bartizan refuses to start with the sandbox disabled.
 
-Debian packages support Debian 13, Ubuntu 24.04 and Ubuntu 26.04. Their filenames include `trixie`, `noble`, or `resolute` respectively. Native packages install the required system libraries through the package manager.
+Debian packages support Debian 13 (`trixie`), Ubuntu 24.04 (`noble`), and Ubuntu 26.04 (`resolute`). Native packages install required system libraries through the package manager.
 
-## First Connection
+## First connection
 
 1. Open Bartizan, which starts on **Connect**, and choose **New Profile**.
-2. Enter the host, username, and authentication details. Connect once, or save a profile to use again.
-3. Check the host public key when prompted, then accept it if it matches the server's key.
-4. Use the connection's add menu to open more terminals, a browser, or a VNC tab.
+2. Enter the host, username, and authentication details. Connect once, or save a profile to reuse it.
+3. Verify the host public key when prompted, then accept it if it matches the server's key.
+4. Use the connection's add menu to open more terminals, Files, a browser, VNC, or a remote application.
 
-You can also type a hostname or `user@host` into the search in Connect for a one-off connection using your configured defaults. Append `:port` for a custom port, with brackets around IPv6 addresses, such as `user@[2001:db8::1]:222`. Saved profiles appear in the same search.
+You can also type a hostname or `user@host` into Connect's search for a one-off connection using your configured defaults. Append `:port` for a custom port, with brackets around IPv6 addresses, such as `user@[2001:db8::1]:222`. Saved profiles appear in the same search.
 
 Bartizan ignores system and user SSH configuration and known hosts. Manage connection settings and host keys in the app or in the [configuration directory](configuration.md).
 
-For terminal controls, browsers, VNC, and shortcuts, see [Using Bartizan](usage.md).
+See [Using Bartizan](usage.md) for terminals, files, remote sessions, System Monitor, VNC, browsers, and shortcuts.
 
 ## VNC prerequisites
 
-Run a VNC server on the SSH host or on a machine it can reach. The SSH server must permit TCP forwarding to the chosen hostname and port. Bartizan bundles its VNC client, so the desktop needs no separate VNC viewer or WebSocket proxy. The Bartizan helper and Python on the remote host are not required for VNC.
+Run a VNC server on the SSH host or on a machine the SSH host can reach. The SSH server must permit TCP forwarding to that hostname and port. Bartizan bundles its own VNC client, so you need no separate VNC viewer or WebSocket proxy. VNC does not require Python or the remote helper on the SSH host.
 
-## Browser Server
+## Browser server
 
-Run `bartizan serve` and open the printed address. The web UI supports SSH terminals, SFTP, profiles, settings, and errors. Local file access requires a browser that supports the File System Access API in a secure context, such as HTTPS or `localhost`, where you select a folder on the computer running the browser.
+Run `bartizan serve` and open the printed address to use Bartizan in an ordinary browser. The web interface supports SSH terminals, Files (SFTP), Transfers, Remote Sessions, System Monitor, Connection Details, profiles, settings, and errors. Local file access requires a browser with File System Access API support in a secure context, such as HTTPS or `localhost`.
 
-The packaged executable hands off to the bundled `bartizan-core` binary to serve static renderer assets and WebSockets, and does not open a desktop window or need a display server. Normal launches open the desktop app.
+The packaged executable hands off to the bundled `bartizan-core` binary to serve static assets and WebSockets, without opening a desktop window or needing a display server.
 
 From a source checkout with the [development prerequisites](development.md#run-from-source) installed:
 
@@ -53,18 +53,25 @@ npm ci
 npm start -- serve
 ```
 
-The server defaults to `127.0.0.1:3000`. Pass CLI flags to choose the listening address, port, and configuration directory.
+To start the server from a checkout without launching Electron, run `npm run web` (which builds first) or `node out/main/server.cjs` (after building).
+
+The server defaults to `127.0.0.1:3000`. Pass CLI flags to set the address, port, and configuration directory:
 
 ```sh
 bartizan serve --host localhost --port 8080 --config ./config
 ```
 
-To start the server from a checkout without launching Electron, `npm run web` builds the project and launches `bartizan-core serve` through `out/main/server.cjs`. After building, `node out/main/server.cjs` starts the server without rebuilding. Port `0` asks the operating system to choose a free port; startup prints the actual address. `--help` lists the options.
+Port `0` lets the operating system pick a free port and prints the bound address. Pass `--help` to list all options.
 
-There is no application authentication. Binding to a non-loopback address prints a prominent warning and requires typing `yes`. `--allow-remote` bypasses confirmation but keeps the warning; without it, noninteractive remote startup exits. Protect remote access with an authenticated reverse proxy, VPN, or equivalent protection. All clients share the server's connections, terminals, settings, and error history.
+### Remote access and security
 
-The server runs SSH and reads configuration, keys, and credential files on its own machine. File-path fields refer to that machine, so enter paths to credentials and keys directly. `BARTIZAN_DATA_DIR` selects its data directory. Otherwise `bartizan serve` uses the application data directory, and `node out/main/server.cjs` uses `bartizan` under `XDG_CONFIG_HOME` or the user's `.config` directory. `--config` selects a different configuration directory for all YAML files, including saved profiles and their host keys.
+Bartizan has no built-in application authentication. Binding to a non-loopback address prints a warning and prompts you to type `yes`. Pass `--allow-remote` to skip confirmation while keeping the warning; without it, noninteractive remote startup exits. Protect remote access with an authenticated reverse proxy, VPN, or similar layer.
 
-Embedded browsers and VNC are unavailable. Terminal links open in ordinary browser tabs using the client's network, without Bartizan's SSH routing. Browser clipboard permissions apply. Closing a tab leaves SSH connections running on the server; stopping the server closes them. A page that loses its WebSocket connection shows an error and reconnects by itself, waiting longer between attempts up to ten seconds. Terminal output is streamed live and is not stored for replay: a page that opens or reconnects receives output from then on, and its terminals keep what they already show. A program waits for the fastest open page to take its output; a page that falls far behind it is disconnected and reconnects, missing the output in between. A page that stops answering pings is disconnected too, between 30 and 60 seconds after its last answer. A profile form left open keeps its changes through a reconnect within ten minutes.
+The server checks WebSocket `Origin` headers against the HTTP `Host` header. A loopback-only server also accepts only loopback `Host` values. A reverse proxy forwarding to a remote-listening server must preserve a matching public `Host` and `Origin`.
 
-The web endpoint checks WebSocket origins against the HTTP Host. A loopback-only server also accepts only loopback Host names. A reverse proxy must preserve a matching public Host and Origin when forwarding to a server explicitly configured for remote access.
+### Server behavior and limits
+
+- **Shared backend.** All browser clients share the server's SSH connections, terminals, settings, and error history. Closing a browser tab leaves SSH connections running on the server; stopping the server closes them.
+- **Paths and configuration.** SSH runs on the server machine, so key and credential file paths refer to that machine. `BARTIZAN_DATA_DIR` selects the data directory; otherwise `bartizan serve` uses the application data directory and `node out/main/server.cjs` uses `$XDG_CONFIG_HOME/bartizan` (or `~/.config/bartizan`). `--config` overrides the configuration directory for all YAML files.
+- **Desktop-only features.** Embedded browsers, VNC, remote applications, and pop-out windows are unavailable. Terminal links open in ordinary browser tabs using the client's network instead of SSH routing, and browser clipboard permissions apply.
+- **Reconnection and streaming.** A page that loses its WebSocket shows an error and reconnects with backoff up to 10 seconds. Terminal output streams live without replay, so reconnecting keeps what the terminal already displays and continues with live output. Open profile forms keep their drafts across reconnects within 10 minutes. See [Process boundaries and transports](architecture.md#process-boundaries-and-transports) and [Terminal flow control](architecture.md#terminal-flow-control) for heartbeat and flow-control thresholds.
