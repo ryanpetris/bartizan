@@ -42,7 +42,6 @@ pub(super) struct Destination {
 pub(super) struct Download {
     staged: Option<String>,
     replace: bool,
-    pub cancel: CancellationToken,
     pub done: CancellationToken,
 }
 
@@ -147,7 +146,7 @@ impl Queue {
         item.bytes = 0;
         let download = item.download.as_mut().unwrap();
         let path = download.staged.take().unwrap();
-        let cancel = download.cancel.clone();
+        let cancel = item.cancel.clone();
         let target = Destination {
             remote: item.upload,
             path: item.to.clone(),

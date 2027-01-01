@@ -9,7 +9,7 @@ use indexmap::IndexMap;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
@@ -21,21 +21,17 @@ pub struct Transfers {
 #[derive(Default)]
 struct Queue {
     history: IndexMap<String, Transfer>,
-    pending: VecDeque<Batch>,
-    worker_done: Option<CancellationToken>,
-    active: Option<Active>,
+    tail: Option<CancellationToken>,
     completed_bytes: u64,
 }
 
-struct Batch {
-    ids: VecDeque<String>,
-    choice: Option<Choice>,
-}
-
-struct Active {
+struct QueuedCopy {
     id: String,
+    path: String,
+    to: String,
+    upload: bool,
+    kind: String,
     cancel: CancellationToken,
-    answer: Option<oneshot::Sender<Answer>>,
 }
 
 #[derive(Default, Serialize, PartialEq, Eq, Clone, Copy)]
@@ -78,6 +74,10 @@ struct Transfer {
     error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     conflict: Option<Value>,
+    #[serde(skip)]
+    answer: Option<oneshot::Sender<Answer>>,
+    #[serde(skip)]
+    cancel: CancellationToken,
     expired: bool,
 }
 
@@ -138,6 +138,8 @@ impl Transfer {
     }
 
     fn finish(&mut self, status: Status) {
+        self.conflict = None;
+        self.answer = None;
         self.status = status;
         self.finished = Some(now());
         if let Some(download) = self.download.take() {
@@ -146,10 +148,10 @@ impl Transfer {
     }
 
     fn cancel(&mut self) -> Option<CancellationToken> {
+        self.cancel.cancel();
         if let Some(download) = &self.download
             && matches!(self.status, Status::Uploading | Status::Saving)
         {
-            download.cancel.cancel();
             return Some(download.done.clone());
         }
         if self.status == Status::Queued || self.download.is_some() {
@@ -242,50 +244,62 @@ impl Queue {
         );
     }
 
-    fn enqueue(&mut self, core: &Core, connection: &str, ids: VecDeque<String>) {
+    fn enqueue(&mut self, core: &Core, connection: &str, ids: Vec<String>) {
         if ids.is_empty() {
             return;
         }
-        if self.worker_done.is_none() {
+        let done = CancellationToken::new();
+        let previous = self
+            .tail
+            .replace(done.clone())
+            .filter(|token| !token.is_cancelled());
+        if previous.is_none() {
             self.completed_bytes = 0;
-            self.worker_done = Some(CancellationToken::new());
-            tokio::spawn(worker(core.clone(), connection.to_owned()));
         }
         core.emit(self.event(connection, ids.iter().map(|id| &self.history[id])));
-        self.pending.push_back(Batch { ids, choice: None });
+        let copies = ids
+            .into_iter()
+            .map(|id| {
+                let item = &self.history[&id];
+                QueuedCopy {
+                    id,
+                    path: item.path.clone(),
+                    to: item.to.clone(),
+                    upload: item.upload,
+                    kind: item.entry["kind"].as_str().unwrap().to_owned(),
+                    cancel: item.cancel.clone(),
+                }
+            })
+            .collect();
+        tokio::spawn(batch(
+            core.clone(),
+            connection.to_owned(),
+            copies,
+            previous,
+            done,
+        ));
     }
 
     fn cancel(&mut self, core: &Core, connection: &str, id: &str) {
-        if let Some(active) = &self.active
-            && active.id == id
-        {
-            active.cancel.cancel();
-            return;
-        }
         let Some(item) = self.history.get_mut(id) else {
             return;
         };
-        if item.status == Status::Queued {
-            for batch in &mut self.pending {
-                batch.ids.retain(|queued| queued != id);
-            }
+        if item.finished.is_some() {
+            return;
         }
-        if item.finished.is_none() && item.cancel().is_none() {
+        item.cancel();
+        if item.status == Status::Cancelled {
             self.update(core, connection, id);
         }
     }
 
     fn stop(&mut self, core: &Core, connection: &str) -> Vec<CancellationToken> {
-        self.pending.clear();
-        let mut draining = Vec::from_iter(self.worker_done.clone());
+        let mut draining = Vec::from_iter(self.tail.take());
         for item in self.history.values_mut() {
             item.expired = true;
             if let Some(done) = item.cancel() {
                 draining.push(done);
             }
-        }
-        if let Some(active) = &self.active {
-            active.cancel.cancel();
         }
         core.emit(self.event(connection, self.history.values()));
         draining
@@ -396,14 +410,16 @@ impl Transfers {
                         item.started = 0;
                         item.finished = None;
                         item.error = None;
-                        queue.enqueue(core, connection, VecDeque::from([id.to_owned()]));
+                        item.cancel = CancellationToken::new();
+                        queue.enqueue(core, connection, vec![id.to_owned()]);
                     }
                     "transfer-answer" => {
                         let id = key()?;
                         let answer = Answer::deserialize(args.get(2).context("Missing answer")?)?;
-                        if let Some(active) = &mut queue.active
-                            && active.id == id
-                            && let Some(sender) = active.answer.take()
+                        if let Some(sender) = queue
+                            .history
+                            .get_mut(id)
+                            .and_then(|item| item.answer.take())
                         {
                             let _ = sender.send(answer);
                         }
@@ -421,56 +437,57 @@ impl Transfers {
     }
 }
 
-async fn worker(core: Core, connection: String) {
-    loop {
-        let (id, path, to, upload, cancel, choice) = {
+// Batches can ask about their destinations independently. Only the copy phase waits
+// for the preceding batch, including when this batch is cancelled during preparation.
+async fn batch(
+    core: Core,
+    connection: String,
+    copies: Vec<QueuedCopy>,
+    previous: Option<CancellationToken>,
+    done: CancellationToken,
+) {
+    let _done = done.drop_guard();
+    let mut choice = None;
+    let mut ready = Vec::new();
+    for copy in &copies {
+        if copy.cancel.is_cancelled() {
+            continue;
+        }
+        let mut job = CopyJob::new(&core, &connection, &copy.id, copy.cancel.clone());
+        job.choice = choice;
+        let result = tokio::select! {
+            _ = copy.cancel.cancelled() => continue,
+            result = job.prepare(&copy.to, copy.upload, &copy.kind) => result,
+        };
+        choice = job.choice;
+        ready.push((copy, job, result));
+    }
+    if let Some(previous) = previous {
+        previous.cancelled().await;
+    }
+    for (copy, mut job, prepared) in ready {
+        {
             let mut queues = core.transfers().queues.lock();
-            let queue = queues.get_mut(&connection).unwrap();
-            while queue
-                .pending
-                .front()
-                .is_some_and(|batch| batch.ids.is_empty())
-            {
-                queue.pending.pop_front();
+            if copy.cancel.is_cancelled() {
+                continue;
             }
-            let Some(batch) = queue.pending.front_mut() else {
-                queue.worker_done.take().unwrap().cancel();
-                return;
-            };
-            let id = batch.ids.pop_front().unwrap();
-            let cancel = CancellationToken::new();
-            queue.active = Some(Active {
-                id: id.clone(),
-                cancel: cancel.clone(),
-                answer: None,
-            });
-            let item = &mut queue.history[&id];
-            item.status = if item.upload {
+            let queue = queues.get_mut(&connection).unwrap();
+            let item = &mut queue.history[&copy.id];
+            item.status = if copy.upload {
                 Status::Uploading
             } else {
                 Status::Downloading
             };
             item.started = now();
-            let job = (
-                id.clone(),
-                item.path.clone(),
-                item.to.clone(),
-                item.upload,
-                cancel,
-                batch.choice,
-            );
-            queue.update(&core, &connection, &id);
-            job
-        };
-        let mut job = CopyJob::new(&core, &connection, &id, cancel);
-        job.choice = choice;
-        let result = job.transfer(&path, &to, upload).await;
-        let mut queues = core.transfers().queues.lock();
-        let queue = queues.get_mut(&connection).unwrap();
-        queue.active = None;
-        if let Some(batch) = queue.pending.front_mut() {
-            batch.choice = job.choice;
+            queue.update(&core, &connection, &copy.id);
         }
-        job.finish(queue, result);
+        job.choice = choice;
+        let result = match prepared {
+            Ok(()) => job.transfer(&copy.path, &copy.to, copy.upload).await,
+            Err(error) => Err(error),
+        };
+        choice = job.choice;
+        let mut queues = core.transfers().queues.lock();
+        job.finish(queues.get_mut(&connection).unwrap(), result);
     }
 }

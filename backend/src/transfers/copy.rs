@@ -1,7 +1,7 @@
 use super::{Choice, Destination, Queue, Status, child};
 use crate::{
     Core,
-    files::{Reader, Writer, list, mkdir, stat},
+    files::{Reader, Writer, destination_stat, list, mkdir, stat},
 };
 use anyhow::{Context, Result, ensure};
 use russh_sftp::client::SftpSession;
@@ -22,6 +22,7 @@ pub(super) struct CopyJob<'a> {
     progress: Instant,
     pub cancel: CancellationToken,
     pub choice: Option<Choice>,
+    planned: Option<(Value, bool, Choice)>,
     pub bytes: u64,
     pub committed: u64,
     pub skipped: usize,
@@ -50,6 +51,7 @@ impl<'a> CopyJob<'a> {
             committed: 0,
             skipped: 0,
             choice: None,
+            planned: None,
         }
     }
 
@@ -58,17 +60,39 @@ impl<'a> CopyJob<'a> {
         Ok(())
     }
 
+    pub async fn prepare(&mut self, to: &str, upload: bool, kind: &str) -> Result<()> {
+        let directory = kind == "directory";
+        ensure!(
+            directory || kind == "file",
+            "Cannot transfer {}",
+            to.rsplit('/').next().unwrap()
+        );
+        if upload {
+            self.destination = Some(
+                self.core
+                    .files()
+                    .session(self.core, self.connection)
+                    .await?,
+            );
+        }
+        let existing = destination_stat(self.destination.as_deref(), to).await?;
+        if !existing.is_null() && !(directory && existing["kind"] == "directory") {
+            let replace = !directory && existing["kind"] == "file";
+            let choice = self.conflict(to, replace).await?;
+            self.planned = Some((existing, directory, choice));
+        }
+        Ok(())
+    }
+
     pub async fn transfer(&mut self, path: &str, to: &str, upload: bool) -> Result<bool> {
         self.check()?;
-        let session = self
-            .core
-            .files()
-            .session(self.core, self.connection)
-            .await?;
-        if upload {
-            self.destination = Some(session);
-        } else {
-            self.source = Some(session);
+        if !upload {
+            self.source = Some(
+                self.core
+                    .files()
+                    .session(self.core, self.connection)
+                    .await?,
+            );
         }
         self.copy(path, to).await
     }
@@ -110,11 +134,33 @@ impl<'a> CopyJob<'a> {
                 "Cannot transfer {}",
                 entry["name"].as_str().unwrap()
             );
-            let mut existing = stat(self.destination.as_deref(), &target).await?;
+            let mut existing = destination_stat(self.destination.as_deref(), &target).await?;
             if !(existing.is_null() || directory && existing["kind"] == "directory") {
                 let replace = !directory && existing["kind"] == "file";
-                let name = target.rsplit('/').next().unwrap();
-                match self.conflict(name, replace).await? {
+                let decision = if from != path {
+                    self.conflict(&target, replace).await?
+                } else if let Some((before, was_directory, choice)) = self.planned.take()
+                    && before == existing
+                    && directory == was_directory
+                {
+                    choice
+                } else {
+                    // A new or changed conflict needs fresh consent even after Apply to remaining.
+                    let answer = self.ask(&target, replace).await?;
+                    if answer == Choice::Replace {
+                        self.planned = Some((existing, directory, answer));
+                        stack.push((from, target));
+                        continue;
+                    }
+                    // Skip and Keep Both leave a changing destination untouched.
+                    existing = destination_stat(self.destination.as_deref(), &target).await?;
+                    if existing.is_null() || directory && existing["kind"] == "directory" {
+                        stack.push((from, target));
+                        continue;
+                    }
+                    answer
+                };
+                match decision {
                     Choice::Skip if from == path => return Ok(false),
                     Choice::Skip => {
                         self.skipped += 1;
@@ -178,20 +224,25 @@ impl<'a> CopyJob<'a> {
         }
     }
 
-    async fn conflict(&mut self, name: &str, replace: bool) -> Result<Choice> {
+    async fn conflict(&mut self, path: &str, replace: bool) -> Result<Choice> {
         if let Some(choice) = self.choice
             && (replace || choice != Choice::Replace)
         {
             return Ok(choice);
         }
-        self.check()?;
+        self.ask(path, replace).await
+    }
+
+    async fn ask(&mut self, path: &str, replace: bool) -> Result<Choice> {
+        let name = path.rsplit('/').next().unwrap();
         let (sender, receiver) = oneshot::channel();
         let started = Instant::now();
         {
             let mut queues = self.core.transfers().queues.lock();
+            self.check()?;
             let queue = queues.get_mut(self.connection).unwrap();
-            queue.active.as_mut().unwrap().answer = Some(sender);
             let item = &mut queue.history[self.id];
+            item.answer = Some(sender);
             item.bytes = self.bytes;
             item.conflict = Some(json!({"name":name,"replace":replace}));
             queue.update(self.core, self.connection, self.id);
@@ -200,7 +251,6 @@ impl<'a> CopyJob<'a> {
             _ = self.cancel.cancelled() => anyhow::bail!("Cancelled"),
             answer = receiver => answer.context("Cancelled")?,
         };
-        self.check()?;
         ensure!(
             answer.choice != Choice::Replace || replace,
             "Destination already exists"
@@ -210,6 +260,7 @@ impl<'a> CopyJob<'a> {
         }
         let mut queues = self.core.transfers().queues.lock();
         let queue = queues.get_mut(self.connection).unwrap();
+        self.check()?;
         let item = &mut queue.history[self.id];
         item.started += started.elapsed().as_millis() as u64;
         item.conflict = None;
@@ -270,7 +321,6 @@ impl<'a> CopyJob<'a> {
 
     pub fn finish(self, queue: &mut Queue, result: Result<bool>) {
         let item = &mut queue.history[self.id];
-        item.conflict = None;
         item.bytes = self.bytes;
         let status = match result {
             Ok(true) => {

@@ -73,7 +73,7 @@ fn entry(name: &str, attrs: FileAttributes) -> Value {
     value
 }
 
-fn local_stat(path: &Path) -> Result<Value> {
+fn local_stat(path: &Path, identity: bool) -> Result<Value> {
     let info = match std::fs::symlink_metadata(path) {
         Ok(info) => info,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Value::Null),
@@ -81,6 +81,9 @@ fn local_stat(path: &Path) -> Result<Value> {
     };
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let mut value = entry(&name, FileAttributes::from(&info));
+    if identity {
+        value["identity"] = json!([info.dev(), info.ino(), info.ctime(), info.ctime_nsec()]);
+    }
     value["modified"] = json!(info.mtime() as f64 * 1000.0 + info.mtime_nsec() as f64 / 1e6);
     if info.is_symlink()
         && let Ok(target) = std::fs::metadata(path)
@@ -95,6 +98,14 @@ fn local_stat(path: &Path) -> Result<Value> {
 }
 
 pub async fn stat(session: Option<&SftpSession>, path: &str) -> Result<Value> {
+    metadata(session, path, false).await
+}
+
+pub async fn destination_stat(session: Option<&SftpSession>, path: &str) -> Result<Value> {
+    metadata(session, path, true).await
+}
+
+async fn metadata(session: Option<&SftpSession>, path: &str, identity: bool) -> Result<Value> {
     if let Some(session) = session {
         return match session.symlink_metadata(path).await {
             Ok(attrs) => Ok(entry(path.rsplit('/').next().unwrap(), attrs)),
@@ -103,7 +114,7 @@ pub async fn stat(session: Option<&SftpSession>, path: &str) -> Result<Value> {
         };
     }
     let path = path.to_owned();
-    spawn_blocking(move || local_stat(Path::new(&path))).await?
+    spawn_blocking(move || local_stat(Path::new(&path), identity)).await?
 }
 
 fn local_list(path: &Path) -> Result<Value> {
@@ -112,7 +123,7 @@ fn local_list(path: &Path) -> Result<Value> {
         .map_err(|e| fs_error(e, "realpath", path))?;
     let mut entries = Vec::new();
     for item in std::fs::read_dir(&dir).map_err(|e| fs_error(e, "scandir", &dir))? {
-        let entry = local_stat(&item?.path())?;
+        let entry = local_stat(&item?.path(), false)?;
         if !entry.is_null() {
             entries.push(entry);
         }

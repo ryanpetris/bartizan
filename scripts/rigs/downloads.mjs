@@ -158,7 +158,8 @@ async function run() {
 
   const d = await tab();
   await burst(d.view);
-  await until(() => counts.accepted === 4 && pending(), 'the dialog before the page closes');
+  await until(() => total() === 60 && pending(), 'the burst before the page closes');
+  assert.equal(counts.accepted, 4);
   await closeItself(d.view);
   await until(() => d.entry.tabs.size === 0, 'the page to close');
   assert.deepEqual(d.entry.info.tabs, []);
@@ -174,7 +175,8 @@ async function run() {
 
   const c = await tab();
   await burst(c.view);
-  await until(() => counts.accepted === 5 && pending(), 'the dialog before disconnecting');
+  await until(() => total() === 70 && pending(), 'the burst before disconnecting');
+  assert.equal(counts.accepted, 5);
   await browsers.closeConnection();
   assert.equal(browsers.entries.size, 0);
   assert.equal(pending(), undefined);

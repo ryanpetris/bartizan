@@ -182,8 +182,8 @@ await withDirectory('files', async (root, cleanup) => {
   await apply.check();
   await button(modal, 'Replace').click();
   await expect(modal.getByRole('dialog')).toContainText('other');
-  await expect(toggle.locator('.nav-meta')).toHaveText('1');
-  await expect(progress).toHaveAttribute('aria-valuenow', String(Math.floor(100 * data.length * 2 / (data.length * 2 + 5))));
+  await expect(toggle.locator('.nav-meta')).toHaveText('3');
+  assert.equal(await readFile(join(nested, 'input.bin'), 'utf8'), 'first');
   await expect(button(modal, 'Replace')).toHaveCount(0);
   await expect(apply).not.toBeChecked();
   await button(modal, 'Keep Both').click();
@@ -239,12 +239,12 @@ await withDirectory('files', async (root, cleanup) => {
   await file(left, 'folder').click();
   await file(left, 'empty').click({ modifiers: ['ControlOrMeta'] });
   await upload();
+  await expect(modal.getByRole('dialog')).toContainText('empty');
+  await button(modal, 'Skip').click();
   await button(modal, 'Keep Both').click();
   await button(modal, 'Cancel').click();
-  await expect(modal.getByRole('dialog')).toContainText('empty');
-  await expect(progress).toHaveAttribute('aria-valuenow', '100');
-  await button(modal, 'Skip').click();
   await history('Completed', 1);
+  await expect(rows('Cancelled')).toHaveCount(1);
   await expect(transfers.getByText('Skipped', { exact: true })).toBeVisible();
   await back();
   await file(left, 'empty').dblclick();

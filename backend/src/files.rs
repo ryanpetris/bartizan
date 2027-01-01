@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 
-pub use operations::{Reader, Writer, fs_error, list, mkdir, stat};
+pub use operations::{Reader, Writer, destination_stat, fs_error, list, mkdir, stat};
 use operations::{chmod, remove, rename};
 
 type Session = Arc<SftpSession>;

@@ -1,5 +1,5 @@
 use super::*;
-use crate::transfers::{Active, Queue, Selection, Status as TransferStatus};
+use crate::transfers::{Queue, Selection, Status as TransferStatus};
 use russh_sftp::protocol::{
     Data, FileAttributes, Handle, OpenFlags, SftpHandle, SftpString, Status, StatusCode,
 };
@@ -28,14 +28,9 @@ fn start<'a>(core: &'a Core, id: &'a str) -> CopyJob<'a> {
     let mut item = selection.items().unwrap().pop().unwrap();
     item.id = id.into();
     item.status = TransferStatus::Uploading;
-    let cancel = CancellationToken::new();
+    let cancel = item.cancel.clone();
     let mut queue = Queue::default();
     queue.history.insert(id.into(), item);
-    queue.active = Some(Active {
-        id: id.into(),
-        cancel: cancel.clone(),
-        answer: None,
-    });
     core.transfers()
         .queues
         .lock()
@@ -98,6 +93,7 @@ async fn cancel_mid_copy_preserves_the_destination_and_retry_preserves_its_mode(
     assert_eq!(cancelled["refresh"]["directory"], "/target");
     let mut retry = start(&core, "copy");
     retry.choice = Some(Choice::Replace);
+    retry.prepare(to.to_str().unwrap(), false, "file").await?;
     assert!(
         retry
             .copy(from.to_str().unwrap(), to.to_str().unwrap())
@@ -150,10 +146,9 @@ async fn keep_both_resolves_the_name_and_snapshot_includes_the_prompt() -> Resul
     let mut events = core.subscribe();
     let path = root.path().join("report.tar.gz");
     fs::write(&path, "report")?;
-    fs::write(root.path().join("report.tar (2).gz"), "original")?;
     let mut job = start(&core, "copy");
     let path = path.to_str().unwrap();
-    let (result, answer) = tokio::join!(job.copy(path, path), async {
+    let (prepared, answer) = tokio::join!(job.prepare(path, false, "file"), async {
         let event = events.recv().await.unwrap();
         assert_eq!(event["items"][0]["tabId"], "files");
         assert_eq!(
@@ -174,11 +169,82 @@ async fn keep_both_resolves_the_name_and_snapshot_includes_the_prompt() -> Resul
             .await
     });
     answer?;
-    assert!(result?);
+    prepared?;
     assert!(job.choice == Some(Choice::Keep));
+    fs::write(root.path().join("report.tar (2).gz"), "original")?;
+    assert!(job.copy(path, path).await?);
     let resolved = root.path().join("report.tar (3).gz");
     assert_eq!(replay(&core)[0]["items"][0]["to"], json!(resolved));
     assert_eq!(fs::read(resolved)?, b"report");
+    Ok(())
+}
+
+#[tokio::test]
+async fn new_and_replaced_destinations_need_consent_even_with_batch_replace() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let core = desktop(root.path());
+    let mut events = core.subscribe();
+    let from = root.path().join("source");
+    let to = root.path().join("target");
+    fs::write(&from, "contents")?;
+    let mut job = start(&core, "copy");
+    job.choice = Some(Choice::Replace);
+    job.prepare(to.to_str().unwrap(), false, "file").await?;
+    fs::write(&to, "first")?;
+    let copy = job.copy(from.to_str().unwrap(), to.to_str().unwrap());
+    tokio::pin!(copy);
+    for choice in ["replace", "skip"] {
+        loop {
+            let event = tokio::select! {
+                result = &mut copy => panic!("Copy finished without asking: {result:?}"),
+                event = events.recv() => event.unwrap(),
+            };
+            let conflict = &event["items"][0]["conflict"];
+            if !conflict.is_null() {
+                assert_eq!(*conflict, json!({"name":"target","replace":true}));
+                break;
+            }
+        }
+        if choice == "replace" {
+            let next = root.path().join("next");
+            fs::write(&next, "other")?;
+            fs::File::open(&next)?.set_modified(fs::metadata(&to)?.modified()?)?;
+            fs::rename(next, &to)?;
+        }
+        core.transfers()
+            .request(
+                &core,
+                "transfer-answer",
+                &[
+                    json!("connection"),
+                    json!("copy"),
+                    json!({"choice":choice,"apply":false}),
+                ],
+            )
+            .await?;
+    }
+    assert!(!copy.await?);
+    assert_eq!(fs::read(&to)?, b"other");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_vanished_conflict_does_not_skip_the_copy() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let core = desktop(root.path());
+    let from = root.path().join("source");
+    let to = root.path().join("target");
+    fs::write(&from, "contents")?;
+    fs::write(&to, "previous")?;
+    let mut job = start(&core, "copy");
+    job.choice = Some(Choice::Skip);
+    job.prepare(to.to_str().unwrap(), false, "file").await?;
+    fs::remove_file(&to)?;
+    assert!(
+        job.copy(from.to_str().unwrap(), to.to_str().unwrap())
+            .await?
+    );
+    assert_eq!(fs::read(to)?, b"contents");
     Ok(())
 }
 
@@ -434,7 +500,6 @@ async fn queued_cancel_retry_disconnect_and_clear_keep_one_history_entry() -> Re
     {
         let mut queues = transfers.queues.lock();
         let queue = queues.get_mut("connection").unwrap();
-        queue.active = None;
         queue.history["copy"].status = TransferStatus::Queued;
         queue.enqueue(&core, "connection", ["copy".to_owned()].into());
     }

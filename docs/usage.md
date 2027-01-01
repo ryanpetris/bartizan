@@ -107,7 +107,9 @@ Double-click or press Enter on a folder to open it, or on a file to copy it into
 
 A link badge marks symbolic links to files and folders; broken links show only the link icon. Folder links sort with folders, accept drops, and open their target. **Rename**, **Move**, and **Delete** act on the link itself. Transfers fail on directly selected symbolic links and skip symbolic links inside transferred folders.
 
-Drag selected items into the opposite pane or onto a folder, or use **Upload** and **Download** from the context menu or **File actions**. On a name conflict, choose **Keep Both**, **Skip**, or **Replace**. Replacing a remote file requires the SFTP server's atomic rename extension. **Apply to remaining conflicts** reuses that choice for compatible conflicts in the batch, including nested folders.
+Drag selected items into the opposite pane or onto a folder, or use **Upload** and **Download** from the context menu or **File actions**. On a name conflict, choose **Keep Both**, **Skip**, or **Replace**. Replacing a remote file requires the SFTP server's atomic rename extension. **Apply to remaining conflicts** reuses that choice for compatible conflicts in that batch, including nested folders.
+
+In desktop **Files**, Bartizan checks selected top-level destinations up front. Each batch can ask independently while copies stay in order per connection. When copying starts, Bartizan asks again if a conflict appeared or the destination metadata changed. SFTP reports modification times in whole seconds, so a same-size edit within a second can go undetected. If the conflict is gone, Bartizan copies normally. **Keep Both** chooses an available name at copy time, and Bartizan checks nested conflicts during traversal.
 
 In the browser server, choose **Choose Local Folder** to grant folder access through the File System Access API. Available local actions depend on browser support. Because browsers do not expose Unix permissions, uploaded files default to private permissions for your SSH account; change them with **Properties > Permissions (octal)**.
 
