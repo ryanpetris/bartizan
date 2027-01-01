@@ -419,7 +419,7 @@ function App() {
             select({ kind: 'browser', id: event.id });
           break;
         case 'browser-shortcut': {
-          const child = event.tabId ? popouts.get('tab:' + event.tabId) : undefined;
+          const child = popouts.get('tab:' + event.tabId);
           if (dialogOpen(child)) break;
           if (child) pressShortcut(event.action, false, child);
           else if (store.selection?.kind === 'browser' && store.selection.id === event.id) pressShortcut(event.action);

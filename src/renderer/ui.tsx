@@ -267,11 +267,11 @@ export function NumberField({
  * A password field with a button that shows or hides what is typed. It starts hidden, and the shown text stays in the
  * field. The button leaves the keyboard in the field.
  */
-export function SecretInput({ inputRef, label, className = '', ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & { inputRef?: Ref<HTMLInputElement>; label: string }) {
+export function SecretInput({ inputRef, label, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'className'> & { inputRef?: Ref<HTMLInputElement>; label: string }) {
   const [shown, setShown] = useState(false);
   return (
     <span className="secret-field">
-      <input ref={inputRef} {...props} className={`input ${className}`.trim()} type={shown ? 'text' : 'password'} autoComplete="off" spellCheck={false} />
+      <input ref={inputRef} {...props} className="input" type={shown ? 'text' : 'password'} autoComplete="off" spellCheck={false} />
       <IconButton
         icon={shown ? 'eye-off' : 'eye'}
         label={`${shown ? 'Hide' : 'Show'} ${label}`}

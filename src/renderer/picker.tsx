@@ -49,7 +49,6 @@ export function Picker({
   notices,
   empty,
   busy,
-  className = '',
 }: {
   /** Names the page's focus group and its elements. */
   name: string;
@@ -69,7 +68,6 @@ export function Picker({
   /** What stands in for the results while the page has none of its own to show. */
   empty?: ReactNode;
   busy?: boolean;
-  className?: string;
 }) {
   const search = useRef<HTMLInputElement>(null),
     keptFocus = useRef(false),
@@ -131,7 +129,7 @@ export function Picker({
   const cellId = (index: number) => `${name}-item-${index}`;
   return (
     <section
-      className={`view page picker ${className}`.trim()}
+      className={`view page picker ${name}`}
       aria-label={title}
       aria-busy={busy}
       data-focus-group={name}
@@ -321,12 +319,11 @@ function Row({ row, heading, children }: { row: PickerRow; heading?: string; chi
   );
 }
 /** An alert above a page's results. */
-export function Notice({ title, children }: { title?: string; children: ReactNode }) {
+export function Notice({ children }: { children: ReactNode }) {
   return (
     <div className="notice" role="alert">
       <Icon name="alert" />
       <div className="notice-body">
-        {title && <div className="notice-title">{title}</div>}
         <p className="notice-message">{children}</p>
       </div>
     </div>

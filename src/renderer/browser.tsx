@@ -212,12 +212,12 @@ export function Browser({ child }: { child?: Popout }) {
   // A draft follows its tab between windows until that page navigates.
   useLayoutEffect(() => {
     const saved = tab && addressDrafts.get(tab.id);
-    updateDraft(saved && saved.url === tab?.url ? saved.value : undefined);
+    updateDraft(saved && saved.url === tab.url ? saved.value : undefined);
     setSuggesting(false);
   }, [tab?.id]);
   useLayoutEffect(() => {
     const saved = tab && addressDrafts.get(tab.id);
-    if (saved && saved.url !== tab?.url && (document.activeElement !== elements.address || !document.hasFocus())) setDraft(undefined);
+    if (saved && saved.url !== tab.url && (document.activeElement !== elements.address || !document.hasFocus())) setDraft(undefined);
   }, [tab?.url, tab?.id]);
   // An action's error stays while the address is typed, and gives way once the tab shown changes, moves on or loads.
   useLayoutEffect(() => {

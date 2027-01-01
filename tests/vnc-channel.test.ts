@@ -30,7 +30,8 @@ function backend() {
     stopVnc: async (_connection: string, _id: string, attempt: string) => { stops.push(attempt); },
   };
 }
-function open(pipe = backend()) {
+function open() {
+  const pipe = backend();
   const channel = new VncChannel(pipe, 'connection', 'tab', 'attempt');
   const received: number[][] = [], closes: object[] = [];
   channel.onmessage = ({ data }) => received.push([...data]);

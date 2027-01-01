@@ -232,11 +232,12 @@ export function Popup({
   onDismiss,
   onShown,
   ref,
-  className = '',
+  className,
   children,
   ...props
 }: {
   anchor: Anchor;
+  className: string;
   side?: boolean;
   tooltip?: boolean;
   onDismiss?: (reason: DismissReason) => void;
@@ -345,7 +346,7 @@ export function Popup({
         if (typeof ref === 'function') ref(node);
         else if (ref) ref.current = node;
       }}
-      className={`popup ${className}`.trim()}
+      className={`popup ${className}`}
       style={{ ...props.style, left: (at?.x ?? 0) - layer.bounds.x, top: (at?.y ?? 0) - layer.bounds.y, '--window-width': `${innerWidth}px`, '--room-height': `${innerHeight - top}px` } as CSSProperties}
       onKeyDown={(event) => {
         props.onKeyDown?.(event);

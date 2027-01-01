@@ -79,7 +79,7 @@ function RemoteSessionsPage({ connection, state }: { connection: Connection; sta
       </>,
     };
   });
-  return <Picker name="remote-sessions" className="remote-sessions" title={pageName.remote} searchLabel="Search Sessions"
+  return <Picker name="remote-sessions" title={pageName.remote} searchLabel="Search Sessions"
     query={query} onQuery={setQuery} rows={rows} busy={busy}
     notices={state.errors.length ? state.errors.map(({ source, message }) =>
       <Notice key={(source ?? '') + message}>{message}</Notice>) : undefined}

@@ -26,7 +26,7 @@ export class Browsers {
   closed = false;
   constructor(public info: Connection, readonly request: (method: string, ...args: unknown[]) => Promise<unknown>, private publish: () => void,
     readonly host: BrowserWindowController, readonly window: BrowserWindow,
-    readonly shortcut: (id: string, action: PageKeyAction, tabId?: string) => void, readonly send: (event: Event) => void) {}
+    readonly shortcut: (id: string, action: PageKeyAction, tabId: string) => void, readonly send: (event: Event) => void) {}
   async open(url?: string, session?: string, fallback = false, application?: ApplicationId | 'url', saved?: SavedTabRef) {
     await this.request('enable-integration');
     const named = session ? this.entries.get(session) : undefined;

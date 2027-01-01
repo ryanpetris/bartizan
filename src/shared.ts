@@ -246,7 +246,7 @@ export type State = {
 export type FullscreenMode = false | 'window' | 'content';
 /** `transport` reports the page losing its link to the backend, with `error`, and regaining it, without. */
 export type Event = { type: 'window-visibility'; key?: string; visible: boolean }
-  | { type: 'popout-return'; key: string } | { type: 'popout-fullscreen'; key: string; fullscreen: boolean } | { type: 'monitor'; connectionId: string; sample?: import('./monitor').Sample; error?: string } | TransferEvent | { type: 'fullscreen'; mode: FullscreenMode } | { type: 'transport'; error?: string } | { type: 'select-browser'; id: string } | { type: 'state'; state: State } | { type: 'data'; id: string; data: string } | { type: 'errors'; log: ErrorLog; initial?: boolean } | { type: 'browser-shortcut'; id: string; tabId?: string; action: PageKeyAction } | { type: 'open-settings' }
+  | { type: 'popout-return'; key: string } | { type: 'popout-fullscreen'; key: string; fullscreen: boolean } | { type: 'monitor'; connectionId: string; sample?: import('./monitor').Sample; error?: string } | TransferEvent | { type: 'fullscreen'; mode: FullscreenMode } | { type: 'transport'; error?: string } | { type: 'select-browser'; id: string } | { type: 'state'; state: State } | { type: 'data'; id: string; data: string } | { type: 'errors'; log: ErrorLog; initial?: boolean } | { type: 'browser-shortcut'; id: string; tabId: string; action: PageKeyAction } | { type: 'open-settings' }
   /**
    * A menu to show at a point of the application page, drawn for the main process or the web client; it closes once
    * connection `connectionId` connects or disconnects. Choosing an item, or closing the menu, is reported with

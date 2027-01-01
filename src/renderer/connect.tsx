@@ -177,7 +177,6 @@ function ConnectPage({ position, expanded, setExpanded }: {
   return (
     <Picker
       name="connect"
-      className="connect"
       title={pageName.connect}
       searchLabel="Profile or Host"
       selectOnFocus

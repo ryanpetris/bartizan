@@ -126,14 +126,12 @@ function ItemList({
   onChange,
   label,
   placeholder,
-  mono = false,
-  browse = false,
+  browse,
 }: {
   value: Pick<FieldValue, 'items' | 'pending'>;
   onChange(value: Pick<FieldValue, 'items' | 'pending'>): void;
   label: string;
   placeholder: string;
-  mono?: boolean;
   browse?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null),
@@ -152,7 +150,7 @@ function ItemList({
       <ul className="item-list">
         {value.items.map((item, index) => (
           <li key={item} className="item">
-            <span className={`item-text${mono ? ' mono' : ''}`}>{item}</span>
+            <span className="item-text mono">{item}</span>
             <IconButton
               icon="close"
               label={`Remove ${item}`}
@@ -167,7 +165,7 @@ function ItemList({
       <div className="item-add">
         <input
           ref={input}
-          className={`input${mono ? ' mono' : ''}`}
+          className="input mono"
           type="text"
           placeholder={placeholder}
           aria-label={label}
@@ -460,7 +458,6 @@ function Control({
         <ItemList
           value={value}
           onChange={update}
-          mono
           placeholder={def.placeholder!}
           label={`Add ${label}`}
           browse={def.browse}

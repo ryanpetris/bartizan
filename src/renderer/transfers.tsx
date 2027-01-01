@@ -221,7 +221,7 @@ function unseen(id: string, failures: Transfer[]) {
   return failures.some(item => item.finished! > (acknowledged.get(id) ?? 0));
 }
 
-function percentage(bytes: number, total?: number | null) {
+function percentage(bytes: number, total: number | null) {
   return total == null ? undefined : Math.min(100, Math.floor(bytes / (total || 1) * 100));
 }
 

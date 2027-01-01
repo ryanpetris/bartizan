@@ -3,7 +3,7 @@ import { popouts, render, type Popout } from './store';
 import { TabDialog } from './tab-dialog';
 import { Button } from './ui';
 
-export function FileDialog({ title, children, cancel, className = '', owner, active = true }: {
+export function FileDialog({ title, children, cancel, className = '', owner, active }: {
   title: string; children: ReactNode; cancel(): void; className?: string; owner?: Popout; active?: boolean;
 }) {
   return <TabDialog className={'file-dialog ' + className} aria-label={title} owner={owner} active={active} cancel={cancel}>

@@ -46,7 +46,7 @@ export function Select({
     const node = trigger.current;
     if (!node) return;
     const note = (event: MouseEvent) => {
-      if (![...(node.labels ?? [])].some((label) => label.contains(event.target as Node))) return;
+      if (![...node.labels].some((label) => label.contains(event.target as Node))) return;
       labelled.current = true;
       setTimeout(() => (labelled.current = false));
     };
@@ -127,7 +127,7 @@ export function Select({
     else return;
     event.preventDefault();
   };
-  const label = trigger.current?.labels?.[0]?.textContent ?? props['aria-label'];
+  const label = trigger.current?.labels[0]?.textContent ?? props['aria-label'];
   return (
     <>
       <button
