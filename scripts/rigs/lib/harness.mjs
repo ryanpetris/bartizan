@@ -124,7 +124,7 @@ export async function chooseOption(select, option) {
   await waitFor(async () => !await list.count().catch(() => 0), 'the select list to close');
 }
 
-export const sshdBinary = () => (process.env.PATH ?? '').split(delimiter).concat('/usr/sbin').map(directory => join(directory, 'sshd')).find(existsSync);
+const sshdBinary = () => (process.env.PATH ?? '').split(delimiter).concat('/usr/sbin').map(directory => join(directory, 'sshd')).find(existsSync);
 
 /**
  * Starts an isolated sshd for the current user with an ed25519 host key and client identity.

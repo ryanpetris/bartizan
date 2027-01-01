@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
 import { withDirectory, startSshd, sshProfile, launch, writeConfig } from './lib/harness.mjs';
 
 await withDirectory('order', async (directory, cleanup) => {

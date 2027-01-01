@@ -1,6 +1,5 @@
 import { expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { withDirectory, startSshd, sshProfile, launch, waitFor, graphicsArgs, writeConfig } from './lib/harness.mjs';
 

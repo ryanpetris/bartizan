@@ -8,7 +8,7 @@ export function shortcutKey({ key, code }: { key: string; code: string }): strin
 /** A key press, as a page's input event or the application's keyboard event describes it. */
 export type KeyPress = { key: string; code: string; control: boolean; meta: boolean; alt: boolean; shift: boolean; isComposing?: boolean };
 export type BrowserShortcut = 'devtools' | 'focus-address' | 'new-tab' | 'close-tab' | 'reopen-tab';
-export type ItemShortcut = 'next-tab' | 'previous-tab' | number;
+type ItemShortcut = 'next-tab' | 'previous-tab' | number;
 type Shortcut = BrowserShortcut | ItemShortcut | 'new-connection' | 'settings';
 export type PageKeyAction = Exclude<Shortcut, 'devtools'> | 'find';
 /** The shortcut the application takes from a key press before a page sees it; it is the same in a page and in the application around it. */
@@ -64,11 +64,11 @@ export function formatBytes(bytes: number): string {
   return `${unit && value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
 }
 /** The zoom levels a page steps through, in percent. */
-export const zoomLevels = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
+const zoomLevels = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
 /** The zoom level one step in or out from a page's current zoom. */
 export const stepZoom = (zoom: number, direction: 'in' | 'out') =>
   direction === 'in' ? zoomLevels.find(level => level > zoom + 0.5) ?? zoom : [...zoomLevels].reverse().find(level => level < zoom - 0.5) ?? zoom;
-export const usernamePattern = /^(?!-)[^\x00-\x1f\x7f-\x9f]*$/;
+const usernamePattern = /^(?!-)[^\x00-\x1f\x7f-\x9f]*$/;
 /** Letters, digits, `_` and `-`, except the reserved `__proto__`. */
 export const profileIdPattern = /^(?!__proto__$)[A-Za-z0-9_-]+$/;
 /** Returns an SSH hostname, with brackets removed from IPv6 literals. */
@@ -121,8 +121,8 @@ export type RemoteSession = {
   canResume: boolean; canTakeOver: boolean; canStop: boolean;
   error?: string;
 };
-export type SessionFailure = { source?: string; message: string };
-export type RemoteSessions = { sessions: RemoteSession[]; loading: boolean; refreshing: boolean; errors: SessionFailure[] };
+type SessionFailure = { source?: string; message: string };
+type RemoteSessions = { sessions: RemoteSession[]; loading: boolean; refreshing: boolean; errors: SessionFailure[] };
 export type Connection = { id: string; fileSession?: string; profileId?: string; label: string; host: string; username?: string; port?: number; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; failure?: string; failureCode?: 'host-key-mismatch'; lost?: boolean; terminal: NonNullable<Spec['terminal']>; processes: RemoteProcess[]; remoteSessions?: RemoteSessions; availableApplications: ApplicationId[] };
 export type FilesTab = { id: string; connectionId: string; saved?: { id: string; name?: string }; directory?: string; localDirectory?: string };
 export type SavedTabRef = { id: string; name: string };
@@ -134,7 +134,7 @@ export type VncDestination = { host: string; port: number };
  * authentication. Natural closure is published when a read reaches EOF, after all preceding bytes have been delivered.
  */
 export type VncCredentials = { username?: string; password?: string };
-export type VncPreferences = {
+type VncPreferences = {
   scaling?: 'fit' | 'resize' | 'zoom'; zoom?: number; view_only?: boolean; quality?: number; compression?: number; dot_cursor?: boolean;
 };
 export type VncSession = VncDestination & { saved?: SavedTabRef; preferences?: VncPreferences; id: string; connectionId: string; attempt: string; status: 'connecting' | 'connected' | 'closed'; exitCode?: number; error?: string };
@@ -161,8 +161,8 @@ export type TransferEvent =
       refresh?: { connectionId: string | null; directory?: string; subtree?: string } }
   | { type: 'transfer-progress'; connectionId: string; id: string; bytes: number; rate: number; summary: TransferSummary }
   | { type: 'transfer-clear'; connectionId: string };
-export type ApplicationPhase = 'checking' | 'downloading' | 'extracting' | 'starting' | 'loading';
-export type ApplicationMessage =
+type ApplicationPhase = 'checking' | 'downloading' | 'extracting' | 'starting' | 'loading';
+type ApplicationMessage =
   | { type: 'applications.progress'; launchId: string; phase: ApplicationPhase; component?: string; release?: string; usingCachedRelease?: boolean; transfer?: { receivedBytes: number; totalBytes?: number } }
   | { type: 'applications.consent'; launchId: string; consentId: string; content: { text: string; prompt?: string } }
   | { type: 'applications.ready'; launchId: string; release?: string; view: { kind: 'browser'; url: string } }
@@ -199,7 +199,7 @@ export const pagePermitted = (permission: string, application: boolean) =>
 export const pageAddress = (url: string) => /^(view-source:)?https?:\/\//i.test(url);
 const mailFields = ['to', 'cc', 'bcc', 'subject', 'body'];
 /** Percent-encodes text, leaving `keep` as it is. */
-const encodeText = (text: string, keep = '') => [...text].map(character => keep.includes(character) || /[A-Za-z0-9._~-]/.test(character)
+const encodeText = (text: string, keep: string) => [...text].map(character => keep.includes(character) || /[A-Za-z0-9._~-]/.test(character)
   ? character : encodeURIComponent(character).replace(/[!'()*]/, mark => `%${mark.charCodeAt(0).toString(16).toUpperCase()}`)).join('');
 /** Addresses that a mail application cannot read as anything else. */
 const plainAddresses = (text: string) => !/[?&'"\\<>\s]/.test(text);
@@ -234,8 +234,8 @@ export function systemLink(input: string): string | undefined {
 export const applicationShowsPage = (application: ApplicationState, tab: BrowserTab | undefined) =>
   application.event.type === 'applications.ready' && application.page === 'open' && !!tab?.url && !tab.error;
 export const browserSessionName = (workspace: Workspace) => workspace.name || 'Browser';
-export type HostKey = { host: string; publicKey: string };
-export type Challenge = { id: string; connectionId: string; prompt: string; secret?: 'password' | 'passphrase'; hostKey?: HostKey; echo?: boolean };
+type HostKey = { host: string; publicKey: string };
+type Challenge = { id: string; connectionId: string; prompt: string; secret?: 'password' | 'passphrase'; hostKey?: HostKey; echo?: boolean };
 export type BrowserChallenge = { id: string; workspaceId: string; tabId: string; origin: string; realm: string; scheme: string };
 export type AuthChallenge = Challenge | BrowserChallenge;
 export type AuthAnswer = string | null | { username: string; password: string };
@@ -323,7 +323,7 @@ export type Question = { kind: 'leave' | 'hand-off'; detail: string; page?: bool
 export type ErrorEntry = { id: number; source: string; kind: 'current' | 'event'; message: string; connectionId?: string; terminalId?: string; label: string; time: number; lastTime: number; count: number; resolvedAt?: number };
 export type ErrorLog = { current: ErrorEntry[]; history: ErrorEntry[] };
 export type ErrorReport = { source: string; message: string; connectionId?: string; terminalId?: string; label?: string };
-export type Appearance = 'dark' | 'light' | 'system';
+type Appearance = 'dark' | 'light' | 'system';
 export type Settings = {
   ui: { theme: ThemeId; color_mode: Appearance; font: string; focus_outlines: 'auto' | 'always' };
   terminal: { color_mode: 'match' | 'light' | 'dark'; font: string; font_size: number; ligatures: boolean; webgl: boolean; scrollback: number };
@@ -341,7 +341,7 @@ export function withSettings(base: Settings, patch: SettingsPatch): Settings {
 export type ConnectTarget = { profileId: string; tab?: string } | { host: string; user?: string; port?: number };
 export type ProfileDraft = { token: string; id?: string; file: string; spec: PublicSpec; tags: string[] };
 export type ProfileChanges = { token: string; values: Spec; reset: ProfileField[]; tags?: string[] };
-export type ProfileSaveResult = { profileId: string; connectionId?: string; connectionError?: string };
+type ProfileSaveResult = { profileId: string; connectionId?: string; connectionError?: string };
 export type Bounds = { x: number; y: number; width: number; height: number };
 /** Overlays from the bottom up. */
 export const overlayNames = ['status', 'suggestions', 'toasts', 'fullscreen', 'modal', 'popup', 'tooltip'] as const;

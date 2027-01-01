@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSS
 import { Popup, closedByPress } from './popup';
 import { Icon } from './ui';
 
-export type SelectOption = { value: string; label: string; style?: CSSProperties };
+type SelectOption = { value: string; label: string; style?: CSSProperties };
 
 /** How long a pause in typing starts a new search for an option. */
 const typingPause = 500;

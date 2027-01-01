@@ -30,10 +30,5 @@ type ConnectionSpec<Credential> = {
 
 export type Spec = ConnectionSpec<Secret>;
 export type PublicSpec = ConnectionSpec<PublicSecret>;
-export type SavedTab = { name?: string } & (
-  | { type: 'files' | 'terminal' | 'vnc' }
-  | { type: 'browser'; url: string }
-  | { type: 'application'; url?: string; builtin?: ApplicationId }
-);
-export type TabSummary = { id: string; name: string; type: SavedTab['type']; builtin?: ApplicationId };
+export type TabSummary = { id: string; name: string; type: 'files' | 'terminal' | 'vnc' | 'browser' | 'application'; builtin?: ApplicationId };
 export type PublicProfile = { endpoint: { user: string | null; port: number }; id: string; tags: string[]; spec: PublicSpec; tabs?: TabSummary[]; default_tab?: string };

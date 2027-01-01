@@ -50,7 +50,7 @@ export class BrowserTabController {
   private refresh = () => {};
   private changed = () => this.owner.changed();
   private renderOwner = () => this.owner.render();
-  constructor(readonly owner: BrowserSession, { saved, url, title, contents, background }: TabOptions = {}) {
+  constructor(readonly owner: BrowserSession, { saved, url, title, contents, background }: TabOptions) {
     const entry = owner, id = entry.info.id;
     this.adopted = Boolean(contents);
     const tab: BrowserTab = this.info = { saved, id: randomUUID(), title: title ?? 'New Tab', url: contents ? 'about:blank' : url ?? '', loading: false, canBack: false, canForward: false, audible: false, muted: false, zoom: 100, devtools: false };
@@ -219,7 +219,7 @@ export class BrowserTabController {
     if (url && !contents) void view.webContents.loadURL(url).catch(() => {});
     this.renderOwner(); this.changed();
   }
-  async action(action: string, input?: string, userInitiated = false) {
+  async action(action: string, input: string | undefined, userInitiated: boolean) {
     if (this.closed) return;
     const entry = this.owner, tab = this.info, view = this.view, key = tab.id;
     if (['navigate', 'reload', 'hard-reload', 'back', 'forward', 'stop', 'close'].includes(action)) entry.certificates.cancel(tab);

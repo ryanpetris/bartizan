@@ -10,7 +10,7 @@ export const list = (fs: FileSystem, path: string) => fs.run({ action: 'list', p
 export const stat = (fs: FileSystem, path: string) => fs.run({ action: 'stat', path }) as Promise<FileEntry | null>;
 
 export type Conflict = 'replace' | 'skip' | 'keep';
-export type Copy = {
+type Copy = {
   source: FileSystem; destination: FileSystem; signal: AbortSignal;
   conflict(name: string, replace: boolean): Promise<Conflict>;
   resolved?(path: string, entry: FileEntry, to: string): void;

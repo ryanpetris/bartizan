@@ -5,7 +5,7 @@ export const bundledTerminalFont = 'JetBrains Mono';
 export const bundledInterfaceFont = 'Inter';
 
 /** A font family name as one quoted CSS family. */
-export const quoteFont = (family: string) => `"${family.replace(/[\\"]/g, '\\$&')}"`;
+const quoteFont = (family: string) => `"${family.replace(/[\\"]/g, '\\$&')}"`;
 /** CSS families for a configured terminal font: the bundled font, the system monospace font for an empty name, or a named family. */
 export const terminalFontFamily = (name: string) =>
   name === bundledTerminalFont
@@ -21,7 +21,7 @@ export const interfaceFontFamily = (name: string) =>
       ? `${quoteFont(name)}, system-ui, sans-serif`
       : 'system-ui, sans-serif';
 /** Waits for the regular, bold, italic and bold italic faces of a font list at a size; a failed load leaves the fallbacks. */
-export const loadFontStyles = (family: string, size: number, fonts = document.fonts) =>
+export const loadFontStyles = (family: string, size: number, fonts: FontFaceSet) =>
   Promise.all(
     ['', 'bold ', 'italic ', 'italic bold '].map((style) => fonts.load(`${style}${size}px ${family}`)),
   ).then(

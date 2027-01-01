@@ -3,7 +3,7 @@ import type { Bounds, PageShortcut, Question } from '../shared';
 import type { BrowserSession } from './browser-session';
 import type { BrowserTabController } from './browser-tab';
 
-export type BrowserDisplay = { visible?: string; bounds: Bounds; toolsBounds?: Bounds };
+type BrowserDisplay = { visible?: string; bounds: Bounds; toolsBounds?: Bounds };
 
 /** Direct routing indexes and window-wide presentation. Connections own the indexed resources. */
 export class BrowserWindowController {

@@ -201,14 +201,14 @@ await withDirectory('tls', async (directory, cleanup) => {
 
   await reloaded(() => api('browser', session, 'reload', first));
   assert.equal(await load('/api-reloaded'), 'blocked');
-  challenge = await blocked();
+  await blocked();
   await notice.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(notice).toBeHidden();
   assert.equal(await blockedOf(), undefined);
 
   await reloaded(() => api('browser', session, 'reload', first));
   assert.equal(await load('/api-proceed'), 'blocked');
-  challenge = await blocked();
+  await blocked();
   await notice.getByRole('button', { name: 'Review', exact: true }).click();
   await reloaded(() => warningView.getByRole('button', { name: 'Proceed', exact: true }).click());
   await expect(notice).toBeHidden();

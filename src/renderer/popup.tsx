@@ -5,14 +5,14 @@ import { Overlay, documentOrigins, watchChildDocuments } from './overlay';
 import { topModal } from './dialogs';
 
 export type Point = { x: number; y: number; ownerDocument?: Document };
-export type Rect = Point & { width: number; height: number };
+type Rect = Point & { width: number; height: number };
 /** An element, a rectangle in this window, or a point in it. */
-export type Anchor = Element | Rect | Point;
+type Anchor = Element | Rect | Point;
 /**
  * Why a popup is asked to close: a press outside it, Escape, focus leaving the window, the window resizing, what holds
  * its anchor scrolling, its anchor going, or the main process.
  */
-export type DismissReason = 'press' | 'escape' | 'blur' | 'resize' | 'scroll' | 'gone' | 'closed';
+type DismissReason = 'press' | 'escape' | 'blur' | 'resize' | 'scroll' | 'gone' | 'closed';
 /** Whether an anchor is an element, of this page or of an overlay, whose elements belong to another window. */
 const isElement = (anchor: unknown): anchor is Element => typeof (anchor as Element | null)?.getBoundingClientRect === 'function';
 
@@ -122,7 +122,7 @@ export function windowRect(element: Element): Rect {
  * `side`, or on its other side where there is no room; or at a point, or up and to its left where there is no room. It
  * keeps within the window below `top`. A `centered` popup is centred on the rectangle's other axis.
  */
-export function placePopup(anchor: Rect | Point, size: { width: number; height: number }, side = false, centered = false, top = 0, { innerWidth, innerHeight } = window): Point {
+function placePopup(anchor: Rect | Point, size: { width: number; height: number }, side: boolean, centered: boolean, top: number, { innerWidth, innerHeight }: Window): Point {
   const width = Math.min(size.width, innerWidth),
     height = Math.min(size.height, innerHeight - top);
   const box = 'width' in anchor ? anchor : { ...anchor, width: 0, height: 0 };

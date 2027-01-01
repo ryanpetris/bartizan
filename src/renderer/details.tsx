@@ -117,7 +117,7 @@ function DetailsContent({ connection }: { connection: Connection }) {
     </>}
     {connection.processes.length > 0 && <section className="details-processes" aria-labelledby="processes-title">
       <h3 id="processes-title">Remote processes</h3>
-      <ul className="process-list">
+      <ul>
         {connection.processes.map(process => <ProcessRow key={process.id} process={process} />)}
       </ul>
     </section>}

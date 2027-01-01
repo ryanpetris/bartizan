@@ -257,7 +257,6 @@ impl Core {
                     .monitor(self, owner, args.first().and_then(Value::as_str), scope)?;
                 Value::Null
             }
-            "graphics" => Value::Null,
             "report-error" | "clear-errors" => self.0.errors.request(self, method, args)?,
             "file" => return self.files().request(self, owner, args, binary).await,
             "new-vnc" | "close-vnc" | "reconnect-vnc" | "stop-vnc" | "read-vnc" | "write-vnc" => {

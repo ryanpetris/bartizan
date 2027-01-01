@@ -62,7 +62,7 @@ export const LabelTitles = createContext(false);
 export const ConsoleOrdinals = createContext<ReadonlyMap<string, number> | undefined>(undefined);
 const bell = <span className="terminal-bell" aria-hidden="true" />;
 /** The focusable navigation items. Row actions belong to the item before them. */
-export const navItems = '.nav-item, .connection-titles, .home-button';
+const navItems = '.nav-item, .connection-titles, .home-button';
 /** Whether the theme's lists run across the window. */
 const horizontal = () => activeManifest().axis === 'horizontal';
 const handleOf = (event: SyntheticEvent<HTMLElement>) => {
@@ -70,7 +70,7 @@ const handleOf = (event: SyntheticEvent<HTMLElement>) => {
   return handle?.closest('[data-order-key]') === event.currentTarget ? handle : undefined;
 };
 /** Groups of menu items, leaving out empty ones, with a separator between each two. */
-export const menuGroups = (...groups: MenuItem[][]): MenuItem[] =>
+const menuGroups = (...groups: MenuItem[][]): MenuItem[] =>
   groups.filter((group) => group.length).flatMap((group, index) => (index ? [{ separator: true } as const, ...group] : group));
 /**
  * The commands of a unit's context menu besides those that move it: `actions` come before them and `closing`, which
@@ -179,7 +179,7 @@ function startDrag(source: HTMLElement, handle: HTMLElement, { pointerId, client
 }
 
 /** A navigation item moves within its own list by dragging its main button or using its context menu. */
-export function orderable(scope: string, key: string, { actions = [], closing = [], connectionId }: UnitMenu = {}) {
+function orderable(scope: string, key: string, { actions = [], closing = [], connectionId }: UnitMenu) {
   const moveBy = (offset: -1 | 1) => {
     const keys = scopeKeys(scope),
       index = keys.indexOf(key);
@@ -492,7 +492,7 @@ function TabRow({
 /** The browser session whose name is being edited. */
 let renaming: string | undefined;
 export const renamingSession = () => renaming;
-export function renameSession(id: string) {
+function renameSession(id: string) {
   renaming = id;
   render();
 }

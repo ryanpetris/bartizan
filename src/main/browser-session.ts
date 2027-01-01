@@ -1,4 +1,4 @@
-import { app, session, type WebContents, type WebContentsView, type DownloadItem, type Event } from 'electron';
+import { app, session, type BrowserWindow, type WebContents, type WebContentsView, type DownloadItem, type Event } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -182,7 +182,7 @@ export class BrowserSession {
     download.choosing = false;
     download.item?.resume();
   }
-  disposeView(view: WebContentsView, window = this.window) {
+  disposeView(view: WebContentsView, window: BrowserWindow) {
     const contents = view.webContents;
     if (!window.isDestroyed()) {
       if (contents && !contents.isDestroyed() && contents.isFocused()) window.webContents.focus();

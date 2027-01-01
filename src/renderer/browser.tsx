@@ -369,7 +369,6 @@ export function Browser({ child }: { child?: Popout }) {
           icon={tab?.loading ? 'close' : 'reload'}
           label={tab?.loading ? 'Stop' : 'Reload'}
           shortcut={!tab?.loading ? shortcutHint('reload') : undefined}
-          data-loading={Boolean(tab?.loading)}
           disabled={!tab?.url}
           onClick={(event) => actOnTab(tab?.loading ? 'stop' : event.shiftKey ? 'hard-reload' : 'reload')}
         />

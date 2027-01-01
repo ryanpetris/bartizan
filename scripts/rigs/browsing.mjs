@@ -85,7 +85,6 @@ await withDirectory('browsing', async (directory, cleanup) => {
       contents.sendInputEvent({ type: 'mouseUp', ...point, button, clickCount: 1 });
     }, { point, button });
   };
-  const key = (keyCode, modifiers = []) => inPage((contents, { keyCode, modifiers }) => contents.sendInputEvent({ type: 'keyDown', keyCode, modifiers }), { keyCode, modifiers });
   const slotBounds = selector => page.locator(selector).evaluate(node => { const r = node.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), width: Math.floor(r.width), height: Math.floor(r.height) }; });
   const views = () => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.filter(view => view.getVisible()).map(view => ({ url: view.webContents.getURL().split('?')[0], ...view.getBounds() })));
   /** The overlay document that holds an element. */

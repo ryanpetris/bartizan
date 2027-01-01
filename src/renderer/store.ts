@@ -167,7 +167,7 @@ export function describeError(error: unknown): { message: string; fields: Record
 }
 
 /** Reports an action's failures under the connection, and its label, as they are when the action starts. */
-export function reporter(source: string, connectionId?: string) {
+function reporter(source: string, connectionId?: string) {
   const name = connectionId === undefined ? undefined : connectionOf(connectionId)?.label;
   const label = name === undefined ? undefined : cut(name, 4096);
   return (error: unknown) => {
@@ -361,8 +361,8 @@ export function moveKey(scope: string, key: string, before?: string) {
   render();
 }
 /** A profile's connecting or connected connection, whether or not it has children. */
-export const activeConnection = (profileId?: string) =>
-  profileId ? store.state.connections.find((c) => c.profileId === profileId && c.status !== 'closed') : undefined;
+export const activeConnection = (profileId: string) =>
+  store.state.connections.find((c) => c.profileId === profileId && c.status !== 'closed');
 
 /** A visible navigation row: a connection, a terminal, a VNC tab, or a browser tab. */
 export type Row = { kind: 'connection' | 'terminal' | 'files' | 'vnc' | 'browser' | 'remote' | 'transfers' | 'monitor' | 'details'; id: string; tab?: string; connectionId: string };
@@ -443,12 +443,12 @@ export function selectTab(workspaceId: string, tabId?: string) {
 }
 
 /**
- * Runs an action once state events include what it needs, unless another selection is made after `token`, by default
- * now. The main process sends the state containing a new item before replying, but the reply can arrive first; state
+ * Runs an action once state events include what it needs, unless another selection is made after `token`.
+ * The main process sends the state containing a new item before replying, but the reply can arrive first; state
  * events are the only ordered source, so the renderer never applies fetched state over them.
  */
 const waiting = new Set<() => boolean>();
-function whenPresent(ready: (state: State) => boolean, action: () => void, token = choice) {
+function whenPresent(ready: (state: State) => boolean, action: () => void, token: number) {
   const check = () => {
     if (token !== choice) return true;
     if (!ready(store.state)) return false;
@@ -507,7 +507,7 @@ export function openSavedTab(profileId: string, tab: string, connectionId: strin
  * Shows a connection as `revisit` does, keeping a selection that already belongs to it, unless another selection has
  * been made since `token`; it opens nothing.
  */
-function showConnection(id: string, token = choice) {
+function showConnection(id: string, token: number) {
   whenPresent(
     (state) => state.connections.some((c) => c.id === id),
     () => {

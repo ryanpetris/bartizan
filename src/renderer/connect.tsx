@@ -29,7 +29,7 @@ function Endpoint({ parts }: { parts: ReturnType<typeof endpointParts> }) {
     <>
       {parts.username && (
         <>
-          <span className="endpoint-user">{parts.username}</span>
+          {parts.username}
           <span className="endpoint-separator">@</span>
         </>
       )}
@@ -37,7 +37,7 @@ function Endpoint({ parts }: { parts: ReturnType<typeof endpointParts> }) {
       {parts.port !== undefined && (
         <>
           <span className="endpoint-separator">:</span>
-          <span className="endpoint-port">{parts.port}</span>
+          {parts.port}
         </>
       )}
     </>

@@ -590,16 +590,16 @@ await withDirectory('links', async (directory, cleanup) => {
     await toolsState((tabs, w) => w.activeTab === tabs[to].id);
   }
   await pageKey('W', ['control']);
-  tabs = await toolsState(tabs => tabs.length === 3);
+  await toolsState(tabs => tabs.length === 3);
   await toolsState((tabs, w) => w.activeTab === tabs[2].id && w.closedTabs === 1);
   await pageKey('T', ['control', 'shift']);
-  tabs = await toolsState(tabs => tabs.length === 4 && tabs[3].url === `${origin}/target`);
+  await toolsState(tabs => tabs.length === 4 && tabs[3].url === `${origin}/target`);
   await toolsState((tabs, w) => w.activeTab === tabs[3].id && w.closedTabs === 0);
   await pageKey('T', ['control']);
-  tabs = await toolsState(tabs => tabs.length === 5);
+  await toolsState(tabs => tabs.length === 5);
   await expect(address).toBeFocused();
   await page.keyboard.press('Control+w');
-  tabs = await toolsState((tabs, w) => tabs.length === 4 && w.activeTab === tabs[3].id);
+  await toolsState((tabs, w) => tabs.length === 4 && w.activeTab === tabs[3].id);
   await address.focus();
   await page.keyboard.press('Control+PageUp');
   await toolsState((tabs, w) => w.activeTab === tabs[2].id);
@@ -921,7 +921,7 @@ await withDirectory('links', async (directory, cleanup) => {
   await api('browser', tools, 'navigate', b.id, `${origin}/form`);
   await toolsState(tabs => tabs[0].title === 'Form' && !tabs[0].loading);
   await api('browser', tools, 'new', undefined, `${origin}/loaded`);
-  tabs = await toolsState(tabs => tabs.length === 2 && tabs[1].title === 'Fixture /loaded' && !tabs[1].loading);
+  await toolsState(tabs => tabs.length === 2 && tabs[1].title === 'Fixture /loaded' && !tabs[1].loading);
   await api('browser', tools, 'new');
   tabs = await toolsState(tabs => tabs.length === 3);
   await api('disconnect', connection);

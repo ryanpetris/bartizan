@@ -255,7 +255,7 @@ export function Toasts({ finding }: { finding: boolean }) {
 
 let opened = false,
   button: HTMLButtonElement | null = null;
-export function openErrors() {
+function openErrors() {
   if (opened) return;
   opened = true;
   render();

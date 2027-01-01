@@ -95,7 +95,7 @@ export function vncStatus(vnc: VncSession): VncSession['status'] {
   return viewer?.state === 'connected' ? 'connected' : 'connecting';
 }
 /** Why a VNC tab's attempt ended: the server's reason before the channel's diagnostic. */
-export function vncError(vnc: VncSession) {
+function vncError(vnc: VncSession) {
   const viewer = viewerOf(vnc);
   if (viewer?.cancelled) return undefined;
   const channel = viewer?.channel.error;
