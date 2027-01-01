@@ -74,7 +74,7 @@ async function openWindow() {
   function updateTitleBar() {
     if (process.platform === 'darwin' || window.isDestroyed()) return;
     window.setTitleBarOverlay(titleBarOverlay(overlays.holdsModal()));
-    for (const child of popouts.windows.values()) child.window.setTitleBarOverlay(titleBarOverlay());
+    for (const child of popouts.windows.values()) child.window.setTitleBarOverlay(titleBarOverlay(child.overlays.holdsModal()));
   }
   nativeTheme.on('updated', updateTitleBar);
   window.once('closed', () => nativeTheme.off('updated', updateTitleBar));
@@ -85,7 +85,7 @@ async function openWindow() {
   window.webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) => contents === window.webContents && permission === 'local-fonts' && details.isMainFrame && details.requestingUrl === origin);
   window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => callback(contents === window.webContents && permission === 'local-fonts' && details.isMainFrame && details.requestingUrl === origin));
   const send = (event: Event) => { if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('event', event); };
-  const popouts = new Popouts(overlays, send, titleBarOverlay);
+  const popouts = new Popouts(overlays, send, titleBarOverlay, updateTitleBar);
   let fullscreen: FullscreenMode = false;
   // With background throttling disabled, document.hidden stays false in a minimized window.
   const windowVisibility = () => send({ type: 'window-visibility', visible: window.isVisible() && !window.isMinimized() });
@@ -95,10 +95,12 @@ async function openWindow() {
   window.on('leave-full-screen', () => { fullscreen = false; fullscreenChanged(); });
   const reveal = () => { if (window.isMinimized()) window.restore(); window.focus(); };
   const focusedPopout = () => [...popouts.windows].find(([, child]) => child.window.isFocused())?.[0];
-  let activatedAt = -Infinity;
+  const activated = new WeakMap<BrowserWindow, number>();
+  const noteFocus = (_event: Electron.Event, host: BrowserWindow) => activated.set(host, performance.now());
+  app.on('browser-window-focus', noteFocus);
+  window.once('closed', () => app.off('browser-window-focus', noteFocus));
   let clearAttention: (() => void) | undefined;
   window.on('focus', () => {
-    activatedAt = performance.now();
     clearAttention?.();
     clearAttention = undefined;
   });
@@ -154,7 +156,8 @@ async function openWindow() {
   // A menu's accelerators receive only the keys that a page, or the application's own page, leaves alone.
   const pageShortcut = (name: PageShortcut) => {
     // A dialog or menu open over the page keeps the page's keys from it.
-    if (overlays.holdsModal() || overlays.visible('popup')) return;
+    const active = popouts.windows.get(focusedPopout() ?? '')?.overlays ?? overlays;
+    if (active.holdsModal() || overlays.visible('popup')) return;
     const target = browsers.target();
     if (target) browsers.pageShortcut(name, target).catch(error => reportError('browser', String(error), target.connectionId));
   };
@@ -230,7 +233,10 @@ async function openWindow() {
   handle('read-clipboard', () => clipboard.readText());
   // A click that brings the window to the front also reaches the page, which learns of it from here. A window that is not
   // in front yet is taken to be coming there, as where it learns of its activation after the click.
-  handle('activated-within', (milliseconds: unknown) => !window.isFocused() || performance.now() - activatedAt <= z.number().nonnegative().parse(milliseconds));
+  handle('activated-within', (milliseconds: unknown, key) => {
+    const host = typeof key === 'string' ? popouts.windows.get(key)?.window : window;
+    return !host?.isFocused() || performance.now() - (activated.get(host) ?? -Infinity) <= z.number().nonnegative().parse(milliseconds);
+  });
   handle('new-browser', (id: unknown) => serialize(async () => {
     const connection = connections.get(z.string().parse(id));
     if (!connection) throw new Error('Connection is not connected');
@@ -317,7 +323,7 @@ async function openWindow() {
     const { features, url, frameName } = details;
     if (url === 'about:blank' && !frameName && /^popout-[a-f0-9-]+$/.test(features) && !popouts.windows.has(features))
       return popouts.open(features);
-    const match = /^(popout-[a-f0-9-]+)-(overlay-(?:suggestions|status))$/.exec(features);
+    const match = /^(popout-[a-f0-9-]+)-(overlay-(?:suggestions|status|modal))$/.exec(features);
     if (match) return popouts.windows.get(match[1])?.overlays.open({ ...details, features: match[2] }) ?? { action: 'deny' };
     return overlays.open(details);
   });

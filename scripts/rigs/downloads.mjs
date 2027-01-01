@@ -129,7 +129,7 @@ async function run() {
   await assert.rejects(a.entry.close(), /Close the download dialog first/);
   await assert.rejects(host.action(a.id, 'close', b.tabId), /Close the download dialog first/);
   assert.equal(a.entry.tabs.size, 2);
-  console.log('A browser session shows one save dialog at a time and keeps its tabs while it is open.');
+  console.log('Tabs in the same browser session and window share one save prompt at a time.');
 
   await answer(false);
   await until(() => items().at(-1).status === 'Cancelled', 'the cancelled download');
@@ -212,7 +212,7 @@ async function run() {
   await until(() => counts.last.getState() === 'cancelled', 'the transfer to stop on disconnect');
   assert.equal(counts.cancelled, cancelled + 1);
   assert.ok(browsers.entries.has(f.id));
-  await f.entry.save('offline.pdf', Buffer.from('offline export'));
+  await f.entry.save('offline.pdf', Buffer.from('offline export'), f.tabId);
   await until(() => pending(), 'the local export picker after disconnect');
   await answer(true);
   await until(() => items().at(-1).status === 'Completed', 'the offline local export');

@@ -283,7 +283,7 @@ export function matchProfiles(query: string) {
 }
 /** The document dialogs open in: the modal overlay's once it has opened, or this page's where there is none. */
 export const dialogHost = { document };
-export const dialogOpen = () => dialogHost.document.querySelector('dialog[open]') !== null;
+export const dialogOpen = (child?: Popout) => !!(child ? child.modal : dialogHost.document)?.querySelector('dialog[open]');
 
 /**
  * Navigation order, by scope: `connections`, `items:<connection>` and `tabs:<browser session>`. It lasts for
@@ -370,6 +370,7 @@ export type Popout = {
   key: string;
   row: Row;
   content: HTMLElement;
+  modal?: Document;
   styles: AbortController;
   visible: boolean;
   fullscreen: boolean;

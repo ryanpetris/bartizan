@@ -1,24 +1,33 @@
-import { api, dialogHost, dialogOpen, focusView, render } from './store';
+import { type Popout, popouts, api, run, dialogHost, dialogOpen, focusView, render } from './store';
 import { popupOpen } from './popup';
 
 const managed = new WeakSet<HTMLDialogElement>();
 const restore = new WeakMap<HTMLDialogElement, Element | null>();
 const dismissals = new WeakMap<HTMLDialogElement, () => void>();
 /** Modals stay on the stack until their close event, most recently opened last. */
-const modals: HTMLDialogElement[] = [];
+const stacks = new WeakMap<Document, HTMLDialogElement[]>();
+function stack(target: Document) {
+  let dialogs = stacks.get(target);
+  if (!dialogs) stacks.set(target, dialogs = []);
+  return dialogs;
+}
+const ownerOf = (dialog: HTMLDialogElement) => [...popouts.values()].find(child => child.modal === dialog.ownerDocument);
 /** Keep the overlay visible and the page inert until close fires. Chromium defers the event in a hidden view. */
-export function holdPage() {
+export function holdPage(child?: Popout) {
+  const target = child?.modal ?? dialogHost.document;
+  const modals = stack(target);
   // Only the top dialog paints a backdrop, so stacked dialogs dim the window once.
-  const top = topModal();
+  const top = topModal(target);
   for (const dialog of modals) dialog.toggleAttribute('data-covered', dialog !== top);
-  const held = dialogHost.document !== document && modals.some(dialog => dialog.isConnected);
-  const app = document.getElementById('app');
+  const held = target !== document && modals.some(dialog => dialog.isConnected);
+  const app = child?.content ?? document.getElementById('app');
   if (app) app.inert = held;
   return held;
 }
 /** The modal on top, which the popup layers of this page are drawn in so that they stay above it. */
-export const topModal = () => [...modals].reverse().find((dialog) => dialog.open && dialog.isConnected);
+export const topModal = (target = dialogHost.document) => [...stack(target)].reverse().find((dialog) => dialog.open && dialog.isConnected);
 function forget(dialog: HTMLDialogElement) {
+  const modals = stack(dialog.ownerDocument);
   const at = modals.indexOf(dialog);
   if (at >= 0) modals.splice(at, 1);
 }
@@ -42,13 +51,13 @@ function onBackdrop(dialog: HTMLDialogElement, { target, clientX: x, clientY: y 
  * front, closes a popup, or continues a run of clicks that did not start on the backdrop.
  */
 export function openModal(dialog: HTMLDialogElement, focus?: HTMLElement, dismiss?: () => void, returnToPage = false) {
+  const view = dialog.ownerDocument.defaultView!;
+  if (!watched.has(view)) {
+    watched.add(view);
+    view.addEventListener('pointerdown', () => { pressClosesPopup = popupOpen(); }, true);
+  }
   if (!managed.has(dialog)) {
     managed.add(dialog);
-    const view = dialog.ownerDocument.defaultView!;
-    if (!watched.has(view)) {
-      watched.add(view);
-      view.addEventListener('pointerdown', () => { pressClosesPopup = popupOpen(); }, true);
-    }
     let pressed: number | undefined, backdropRun = false;
     dialog.addEventListener('close', () => {
       backdropRun = false;
@@ -64,32 +73,43 @@ export function openModal(dialog: HTMLDialogElement, focus?: HTMLElement, dismis
     });
     dialog.addEventListener('click', event => {
       if (pressed === undefined || !onBackdrop(dialog, event)) return;
-      const elapsed = view.performance.now() - pressed;
-      void api.activatedWithin(elapsed + activation).then(activated => {
+      const elapsed = dialog.ownerDocument.defaultView!.performance.now() - pressed;
+      void api.activatedWithin(elapsed + activation, ownerOf(dialog)?.key).then(activated => {
         if (!activated && dialog.open) dismissals.get(dialog)!();
       });
     });
   }
   dismissals.set(dialog, dismiss ?? (() => dialog.close()));
   if (!dialog.open) {
-    if (!restore.has(dialog)) restore.set(dialog, returnToPage ? null : document.activeElement);
+    const child = ownerOf(dialog);
+    const root = child?.content.ownerDocument ?? document;
+    // The address bar can remain the document's active element while the embedded page has the keyboard.
+    if (!restore.has(dialog)) restore.set(dialog, returnToPage || (child?.row.tab && !root.hasFocus()) ? null : root.activeElement);
     forget(dialog);
-    modals.push(dialog);
+    stack(dialog.ownerDocument).push(dialog);
     dialog.showModal();
-    holdPage();
+    holdPage(child);
     render();
   }
   focus?.focus();
 }
 function closed(dialog: HTMLDialogElement) {
   if (!dialog.open) forget(dialog);
-  holdPage();
+  const child = ownerOf(dialog);
+  if (!child && dialog.ownerDocument !== dialogHost.document) return;
+  holdPage(child);
   render();
   if (dialog.open) return;
   const previous = restore.get(dialog);
-  restore.delete(dialog);
-  if (dialogOpen()) return;
-  const target = previous instanceof HTMLElement && previous.isConnected && previous !== document.body && !previous.closest('dialog') && !previous.closest('[hidden]') ? previous : undefined;
-  target?.focus();
-  if (!target || document.activeElement !== target) focusView();
+  // A file prompt detached while a save picker takes priority keeps its return target.
+  if (dialog.isConnected) restore.delete(dialog);
+  if (dialogOpen(child)) return;
+  const root = child?.content.ownerDocument ?? document;
+  if (previous?.isConnected && previous.ownerDocument === root && previous !== root.body &&
+      !previous.closest('dialog, [hidden]') && 'focus' in previous && typeof previous.focus === 'function') {
+    previous.focus();
+    if (root.activeElement === previous) return;
+  }
+  if (!child) focusView();
+  else if (child.row.tab) void run('browser', api.browser(child.row.id, 'focus', child.row.tab), child.row.connectionId);
 }

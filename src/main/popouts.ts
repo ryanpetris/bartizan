@@ -6,7 +6,8 @@ import type { BrowserTabController } from './browser-tab';
 export class Popouts {
   readonly windows = new Map<string, { window: BrowserWindow; overlays: Overlays; tab?: BrowserTabController }>();
 
-  constructor(private shared: Overlays, private send: (event: Event) => void, private controls: () => Electron.TitleBarOverlay) {}
+  constructor(private shared: Overlays, private send: (event: Event) => void, private controls: () => Electron.TitleBarOverlay,
+    private updateTitleBar: () => void) {}
 
   open(key: string): WindowOpenHandlerResponse {
     return {
@@ -17,7 +18,8 @@ export class Popouts {
           titleBarOverlay: process.platform === 'darwin' ? true : this.controls(),
           webPreferences: { ...options.webPreferences, preload: undefined, sandbox: true, contextIsolation: true, nodeIntegration: false },
         });
-        const overlays = new Overlays(child, () => {});
+        const overlays = new Overlays(child, this.updateTitleBar);
+        overlays.created = this.shared.created;
         this.windows.set(key, { window: child, overlays });
         this.shared.created?.(child.webContents);
         child.setMenuBarVisibility(false);

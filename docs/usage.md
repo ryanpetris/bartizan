@@ -73,6 +73,8 @@ In the desktop app, choose **Pop Out** beside fullscreen in the title bar or fro
 
 Each tab has one live view. Selecting a detached tab in the main window offers **Bring to Front** and **Return to Main Window**. Closing a pop-out returns its tab to the main window; closing the tab in the main window closes the pop-out. F11 toggles fullscreen only for the active window. Closing the main window closes all pop-outs, and pop-out layouts are not saved across restarts.
 
+File dialogs follow the tab that opened them, including **Transfers** for a retry. Returning the tab to the main window keeps the dialog open with your entries and selections intact.
+
 ## Work in terminals
 
 Each terminal runs its own remote shell. Backpressure pauses fast remote output so little buffered output remains after Ctrl+C. Remote programs can set the tab and window title with OSC 0 or OSC 2:

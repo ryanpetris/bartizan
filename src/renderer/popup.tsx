@@ -74,7 +74,8 @@ function relayout(layer: Layer) {
       top = Math.min(...rects.map((r) => r.y - pad.top)),
       right = Math.max(...rects.map((r) => r.x + r.width + pad.right)),
       bottom = Math.max(...rects.map((r) => r.y + r.height + pad.bottom));
-    const modal = dialogHost.document !== document && documentOrigins.get(dialogHost.document);
+    const host = layer.owner?.modal ?? dialogHost.document;
+    const modal = host !== document && documentOrigins.get(host);
     if (modal && rects.some((r) => r.interactive)) {
       covers = true;
       left = 0;
@@ -252,7 +253,7 @@ export function Popup({
   const interactive = Boolean(onDismiss),
     layer = tooltip ? tooltips : popups,
     host = layer.host,
-    owner = interactive || tooltip ? [...popouts.values()].find(child => child.content.ownerDocument === anchor.ownerDocument) : layer.owner,
+    owner = interactive || tooltip ? [...popouts.values()].find(child => child.content.ownerDocument === anchor.ownerDocument || child.modal && child.modal === anchor.ownerDocument) : layer.owner,
     root = owner?.content.ownerDocument ?? document,
     view = root.defaultView ?? window,
     { innerWidth, innerHeight } = view,

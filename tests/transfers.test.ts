@@ -27,10 +27,10 @@ test('desktop transfers send one selection and refresh the resolved destination 
     connectionId, label: '', async run() { assert.fail('Desktop file data must stay in Core'); },
   });
   const entries = [{ name: 'input', kind: 'directory' }, { name: 'file', kind: 'file', size: 3 }] as const;
-  queue(connection.id, { fs: endpoint(null), path: '/source', entries: [...entries] },
+  queue(connection.id, 'files', { fs: endpoint(null), path: '/source', entries: [...entries] },
     { fs: endpoint(connection.id), path: '/target', entries: [] });
   assert.deepEqual(requests, [{ id: 1, method: 'transfer-queue', args: [connection.id, {
-    session: 'session', source: '/source', target: '/target', entries, upload: true, viaLink: undefined,
+    session: 'session', tabId: 'files', source: '/source', target: '/target', entries, upload: true, viaLink: undefined,
   }] }]);
 
   const item: FileTransfer = {
@@ -53,7 +53,7 @@ test('desktop transfers send one selection and refresh the resolved destination 
 
 test('a download keeps one row through the picker, progress, publication, and replay', async () => {
   const { store } = await import('../src/renderer/store');
-  const { onRefresh, pendingDownload, receiveTransfer, transferIndicator, transferring } = await import('../src/renderer/transfers');
+  const { onRefresh, pendingDownloads, receiveTransfer, transferIndicator, transferring } = await import('../src/renderer/transfers');
   const connection = { id: 'downloads', status: 'connected' } as Connection;
   store.state.connections.push(connection);
   const update = { type: 'transfer-update', connectionId: connection.id, summary } as const;
@@ -65,11 +65,11 @@ test('a download keeps one row through the picker, progress, publication, and re
   const stop = onRefresh((fs, directory) => updates.push([fs.connectionId, directory]));
   receiveTransfer({ ...update, items: [item] });
   receiveTransfer({ ...update, items: [item] });
-  assert.equal(pendingDownload(connection.id)?.id, item.id);
+  assert.equal(pendingDownloads()[0]?.id, item.id);
   assert.equal(transferIndicator(connection).count, 1);
   const saved = { ...item, upload: true, to: '/remote/input' };
   receiveTransfer({ ...update, items: [{ ...saved, status: 'Downloading' }] });
-  assert.equal(pendingDownload(connection.id), undefined);
+  assert.equal(pendingDownloads()[0], undefined);
   receiveTransfer({ type: 'transfer-progress', connectionId: connection.id, id: item.id, bytes: 8, rate: 0, summary });
   receiveTransfer({ ...update, items: [{ ...saved, status: 'Uploading' }] });
   receiveTransfer({ type: 'transfer-progress', connectionId: connection.id, id: item.id, bytes: 4, rate: 0, summary });
@@ -89,7 +89,7 @@ test('a download keeps one row through the picker, progress, publication, and re
 });
 
 test('a lost Core closes pending save dialogs and ends active desktop transfers', async () => {
-  const { endTransfers, pendingDownload, receiveTransfer, transferring } = await import('../src/renderer/transfers');
+  const { endTransfers, pendingDownloads, receiveTransfer, transferring } = await import('../src/renderer/transfers');
   const connectionId = 'disconnected';
   const item: FileTransfer = {
     id: 'staged', workspaceId: 'tab', path: 'Browser', entry: { name: 'page', kind: 'file' },
@@ -97,8 +97,8 @@ test('a lost Core closes pending save dialogs and ends active desktop transfers'
   };
   receiveTransfer({ type: 'transfer-update', connectionId, summary,
     items: [item, { ...item, id: 'copy', workspaceId: undefined, status: 'Downloading' }] });
-  assert.ok(pendingDownload(connectionId));
+  assert.ok(pendingDownloads()[0]);
   endTransfers(connectionId, false);
-  assert.equal(pendingDownload(connectionId), undefined);
+  assert.equal(pendingDownloads()[0], undefined);
   assert.equal(transferring(connectionId), false);
 });

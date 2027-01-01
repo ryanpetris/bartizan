@@ -99,7 +99,7 @@ function browserWindow(child?: Popout) {
   }
   function focusAddress() {
     const { view, address } = elements;
-    if (!view?.hidden && !dialogOpen()) {
+    if (!view?.hidden && !dialogOpen(child)) {
       if (current().workspace?.application) return;
       const focus = () => { address?.focus(); address?.select(); };
       if ((child ? child.fullscreen : store.fullscreen === 'content') && current().tab?.url) {
@@ -113,7 +113,7 @@ function browserWindow(child?: Popout) {
   function openFind() {
     const { view } = elements;
     const { tab } = current();
-    if (!tab?.url || view?.hidden || dialogOpen()) return;
+    if (!tab?.url || view?.hidden || dialogOpen(child)) return;
     if (findText(tab.id) === undefined) setFindText(tab.id, '');
     focusFind(document);
   }
@@ -239,7 +239,7 @@ export function Browser({ child }: { child?: Popout }) {
   const query = editing ? draft : '';
   const offered = suggesting && workspace && !workspace.application ? suggestions(workspace.connectionId, query) : [];
   // A dialog over the window, or a view out of sight, keeps the list from showing.
-  const listed = elements.view?.hidden || dialogOpen() ? [] : offered;
+  const listed = elements.view?.hidden || dialogOpen(child) ? [] : offered;
   const chosen = highlighted < listed.length ? highlighted : -1;
   /**
    * Sends the tab to an address, keeping it in the field until the tab takes it. The page takes the keyboard after, from
@@ -256,7 +256,7 @@ export function Browser({ child }: { child?: Popout }) {
       remember(workspace.connectionId, typedAddress(value));
       requestAnimationFrame(() => {
         const selected = current();
-        if (selected.workspace?.id !== workspace.id || tab && selected.tab?.id !== tab.id || dialogOpen()) return;
+        if (selected.workspace?.id !== workspace.id || tab && selected.tab?.id !== tab.id || dialogOpen(child)) return;
         if (!page && (!document.hasFocus() || document.activeElement !== elements.address)) return;
         syncNativeView();
         void act(workspace.id, 'focus', selected.tab?.id);
@@ -273,11 +273,11 @@ export function Browser({ child }: { child?: Popout }) {
     }
     const focused = document.activeElement;
     if (
-      !dialogOpen() &&
+      !dialogOpen(child) &&
       (!focused || focused === document.body || (elements.view?.contains(focused) && !(focused === elements.address && editing)))
     ) {
       const request = requestAnimationFrame(() => {
-        if (shownChallenge(current().tab)?.id === challenge.id && !dialogOpen()) cancel.current?.focus();
+        if (shownChallenge(current().tab)?.id === challenge.id && !dialogOpen(child)) cancel.current?.focus();
       });
       return () => cancelAnimationFrame(request);
     }

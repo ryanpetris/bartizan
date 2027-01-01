@@ -576,7 +576,7 @@ html.overlay, html.overlay body { background: transparent; }
 html.overlay-modal:root { --chrome-top: 0px; }
 /* The header stays draggable under the same backdrop as the dialog's page. */
 .modal-probe { position: fixed; inset: 0 0 auto; height: round(nearest, var(--chrome-top), 1px); z-index: 10; pointer-events: none; }
-#app[inert] .modal-probe { background: var(--backdrop); }
+#app[inert] .modal-probe, .popout .main[inert] ~ .modal-probe { background: var(--backdrop); }
 html.overlay .error-toaster[data-sonner-toaster],
 html.overlay .error-toaster[data-sonner-toaster] [data-sonner-toast] { width: var(--width); }
 html.overlay .error-toaster[data-sonner-toaster] { left: 16px; right: auto; }

@@ -150,7 +150,7 @@ export type SaveDestination = { remote: boolean; path: string; replace: boolean 
 export type FileTransfer = {
   id: string; upload: boolean; path: string; to: string;
   entry: import('./file-operations').FileEntry;
-  workspaceId?: string;
+  workspaceId?: string; tabId?: string;
   status: 'Queued' | 'Choosing' | 'Downloading' | 'Uploading' | 'Saving' | 'Completed' | 'Cancelled' | 'Skipped' | 'Failed';
   bytes: number; rate: number; canRetry: boolean; finished?: number; error?: string; expired?: boolean;
   conflict?: { name: string; replace: boolean };
@@ -361,7 +361,7 @@ export interface API {
   profileSave(input: ProfileChanges & { id?: string; connect: boolean }): Promise<ProfileSaveResult>;
   reloadConfig(): Promise<void>;
   /** Whether the application window came to the front within the last `milliseconds`. */
-  activatedWithin(milliseconds: number): Promise<boolean>;
+  activatedWithin(milliseconds: number, key?: string): Promise<boolean>;
   /** Acknowledges a `confirm-quit` event: the user is being asked. */
   askingToQuit(): void;
   /** Closes the application window after the user has confirmed quitting. */
@@ -382,7 +382,7 @@ export interface API {
   killRemoteSession(connectionId: string, key: string): Promise<void>;
   file(session: string | null, request: import('./file-operations').FileRequest): Promise<import('./file-operations').FileResult>;
   queueTransfers(connectionId: string, selection: {
-    session: string; source: string; target: string; upload: boolean; viaLink?: boolean;
+    session: string; tabId: string; source: string; target: string; upload: boolean; viaLink?: boolean;
     entries: import('./file-operations').FileEntry[];
   }): Promise<void>;
   answerTransfer(connectionId: string, id: string, answer: { choice: import('./file-system').Conflict; apply: boolean }): Promise<void>;

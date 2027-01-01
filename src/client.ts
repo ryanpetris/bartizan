@@ -25,7 +25,7 @@ return {
   profileConnect: input => call('profile-connect', input),
   profileSave: input => call('profile-save', input),
   reloadConfig: () => call('reload-config'),
-  activatedWithin: milliseconds => call('activated-within', milliseconds),
+  activatedWithin: (milliseconds, key) => call('activated-within', milliseconds, key),
   askingToQuit: () => notify('asking-to-quit'),
   quit: () => notify('quit'),
   answerQuestion: (id, proceed) => notify('answer-question', id, proceed),

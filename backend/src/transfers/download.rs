@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 #[serde(rename_all = "camelCase")]
 pub(super) struct NewDownload {
     workspace_id: String,
+    tab_id: Option<String>,
     source: String,
     name: String,
     total: Option<u64>,
@@ -68,6 +69,7 @@ impl Queue {
             Transfer {
                 id: id.into(),
                 workspace_id: Some(new.workspace_id),
+                tab_id: new.tab_id,
                 path: new.source,
                 entry: json!(entry),
                 status: Status::Choosing,

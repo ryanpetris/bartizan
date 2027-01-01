@@ -21,7 +21,7 @@ fn replay(core: &Core) -> Vec<Value> {
 
 fn start<'a>(core: &'a Core, id: &'a str) -> CopyJob<'a> {
     let selection: Selection = serde_json::from_value(json!({
-        "session":"session","upload":true,"source":"/source","target":"/target",
+        "session":"session","tabId":"files","upload":true,"source":"/source","target":"/target",
         "entries":[{"name":"input","kind":"file"}]
     }))
     .unwrap();
@@ -155,6 +155,7 @@ async fn keep_both_resolves_the_name_and_snapshot_includes_the_prompt() -> Resul
     let path = path.to_str().unwrap();
     let (result, answer) = tokio::join!(job.copy(path, path), async {
         let event = events.recv().await.unwrap();
+        assert_eq!(event["items"][0]["tabId"], "files");
         assert_eq!(
             event["items"][0]["conflict"],
             json!({"name":"report.tar.gz","replace":true})
@@ -183,7 +184,7 @@ async fn keep_both_resolves_the_name_and_snapshot_includes_the_prompt() -> Resul
 
 fn download(core: &Core, id: &str, staged: Option<&Path>) -> CancellationToken {
     let new = serde_json::from_value(json!({
-        "workspaceId":"workspace","source":"Browser","name":"input","total":8,"staged":staged
+        "workspaceId":"workspace","tabId":"page","source":"Browser","name":"input","total":8,"staged":staged
     }))
     .unwrap();
     core.transfers()
@@ -233,6 +234,7 @@ async fn publish_requires_consent_and_keeps_one_entry_for_an_immediate_download(
     fs::write(&staged, "contents")?;
     fs::write(&to, "original")?;
     let first = download(&core, "pdf", Some(&staged));
+    assert_eq!(replay(&core)[0]["items"][0]["tabId"], "page");
     save(&core, "pdf", &to, false).await?;
     first.cancelled().await;
     assert_eq!(fs::read(&to)?, b"original");
@@ -457,6 +459,7 @@ async fn queued_cancel_retry_disconnect_and_clear_keep_one_history_entry() -> Re
     assert_eq!(items[0]["status"], "Queued");
     assert_eq!(items[0]["canRetry"], false);
     assert!(items[0].get("finished").is_none());
+    assert!(items[0].get("tabId").is_none());
     transfers.disconnect(&core, "connection").await;
     assert_eq!(replay(&core)[0]["items"][0]["canRetry"], false);
     assert!(

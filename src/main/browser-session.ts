@@ -21,7 +21,7 @@ type PendingLogin = { info: BrowserChallenge; callbacks: ((username?: string, pa
 const credentialField = z.string().max(4096).regex(/^[^\0\r\n]*$/, 'Credentials must be a single line');
 const browserCredentials = z.strictObject({ username: credentialField, password: credentialField });
 
-type Download = { item?: DownloadItem; choosing: boolean; done: Promise<void> };
+type Download = { item?: DownloadItem; tab?: string; choosing: boolean; done: Promise<void> };
 
 export class BrowserSession {
   readonly tabs = new Map<string, BrowserTabController>();
@@ -41,7 +41,12 @@ export class BrowserSession {
   /** Addresses of closed tabs, the most recent last. */
   private closedTabs: string[] = [];
   private stopDownloads = () => {};
-  hasDownloadDialog = () => [...this.downloads.values()].some(download => download.choosing);
+  private downloadWindow(tab?: string) {
+    return (tab ? this.tabs.get(tab)?.window : undefined) ?? this.window;
+  }
+  hasDownloadDialog(host?: BrowserWindow) {
+    return [...this.downloads.values()].some(download => download.choosing && (!host || this.downloadWindow(download.tab) === host));
+  }
   get window() { return this.owner.window; }
   get display() { return this.owner.host.display; }
   get send() { return this.owner.send; }
@@ -94,7 +99,7 @@ export class BrowserSession {
     ses.setPermissionCheckHandler((contents, permission) => allowCapture(contents, permission));
     const onDownload = (event: Event, item: DownloadItem, contents: Electron.WebContents | null) => {
       const tab = contents ? this.contents.get(contents.id)?.info.id : undefined;
-      if (this.closed || !this.port || (tab && this.muted.has(tab)) || this.hasDownloadDialog()) {
+      if (this.closed || !this.port || (tab && this.muted.has(tab)) || this.hasDownloadDialog(this.downloadWindow(tab))) {
         event.preventDefault(); return;
       }
       let path: string;
@@ -134,10 +139,10 @@ export class BrowserSession {
     const id = randomUUID();
     let interrupted = false;
     const done = this.owner.request('transfer-download', id, {
-      workspaceId: this.info.id, source: browserSessionName(this.info), name, total: total || undefined,
+      workspaceId: this.info.id, tabId: tab, source: browserSessionName(this.info), name, total: total || undefined,
       staged: item ? undefined : path,
     }).then(() => {
-      if (tab && download.choosing && !interrupted) this.muted.add(tab);
+      if (item && tab && download.choosing && !interrupted) this.muted.add(tab);
     }, console.error).finally(async () => {
       this.downloads.delete(id);
       if (download.item) {
@@ -147,7 +152,7 @@ export class BrowserSession {
       }
       discard(path);
     });
-    const download: Download = { item, choosing: true, done };
+    const download: Download = { item, tab, choosing: true, done };
     this.downloads.set(id, download);
     if (!item) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -168,12 +173,12 @@ export class BrowserSession {
       timer ??= setTimeout(() => { timer = undefined; report('progressing'); }, 250);
     });
   }
-  async save(name: string, data: Buffer) {
+  async save(name: string, data: Buffer, tab: string) {
     const path = stage();
     try { await writeFile(path, data); }
     catch (error) { discard(path); throw error; }
     if (this.closed) { discard(path); return; }
-    this.addDownload(path, name, data.length);
+    this.addDownload(path, name, data.length, undefined, tab);
   }
   async saveDownload(id: string, destination: SaveDestination) {
     const download = this.downloads.get(id);

@@ -37,10 +37,9 @@ export function transferring(id: string) {
   return false;
 }
 
-export function pendingDownload(connectionId: string) {
-  for (const item of transfers.values()) {
-    if (item.connectionId === connectionId && !('controller' in item) && item.status === 'Choosing') return item;
-  }
+export function pendingDownloads() {
+  return [...transfers.values()].filter((item): item is FileTransfer & { connectionId: string } =>
+    !('controller' in item) && item.status === 'Choosing');
 }
 
 export function endTransfers(id: string, removed: boolean) {
@@ -70,18 +69,19 @@ function updateProgress() {
   for (const listener of progressListeners) listener();
 }
 
-async function askConflict(name: string, replace: boolean, signal: AbortSignal) {
-  const answer = await askFile({ title: 'File already exists', detail: name,
+async function askConflict(name: string, replace: boolean, signal: AbortSignal, origin?: string) {
+  const answer = await askFile({ origin, title: 'File already exists', detail: name,
     checkbox: 'Apply to remaining conflicts', actions: [...(replace ? ['Replace'] : []), 'Keep Both', 'Skip'] }, signal);
   if (!answer) return;
   const choice: Conflict = answer.action === 'Replace' ? 'replace' : answer.action === 'Keep Both' ? 'keep' : 'skip';
   return { choice, apply: answer.checked };
 }
 
-async function prompt(connection: string, id: string, { name, replace }: NonNullable<FileTransfer['conflict']>) {
+async function prompt(connection: string, { id, tabId }: FileTransfer, { name, replace }: NonNullable<FileTransfer['conflict']>) {
   const controller = new AbortController();
   questions.set(id, controller);
-  const answer = await askConflict(name, replace, controller.signal);
+  const origin = tabId ? 'files:' + tabId : 'transfers:' + connection;
+  const answer = await askConflict(name, replace, controller.signal, origin);
   questions.delete(id);
   if (!controller.signal.aborted) {
     await run('files', answer ? api.answerTransfer(connection, id, answer) : api.cancelTransfer(connection, id), connection);
@@ -111,7 +111,7 @@ export function receiveTransfer(event: TransferEvent) {
     for (const item of event.items) {
       transfers.set(item.id, { ...item, connectionId });
       if (!item.conflict || item.expired) questions.get(item.id)?.abort();
-      else if (!questions.has(item.id)) void prompt(connectionId, item.id, item.conflict);
+      else if (!questions.has(item.id)) void prompt(connectionId, item, item.conflict);
     }
     if (event.refresh) refresh(event.refresh, event.refresh.directory, event.refresh.subtree);
   }
@@ -176,12 +176,12 @@ function enqueue(item: WebTransfer, batch: Batch = {}) {
   void next.finally(() => { if (pending.get(connectionId)?.tail === next) pending.delete(connectionId); });
   render();
 }
-export function queue(connectionId: string, source: Side, target: Side) {
+export function queue(connectionId: string, tabId: string, source: Side, target: Side) {
   const upload = !source.fs.connectionId;
   if (store.state.capabilities.localFiles) {
     const session = connectionOf(connectionId)?.fileSession;
     if (session) void run('files', api.queueTransfers(connectionId, {
-      session, source: source.path, target: target.path, entries: source.entries, upload, viaLink: target.viaLink,
+      session, tabId, source: source.path, target: target.path, entries: source.entries, upload, viaLink: target.viaLink,
     }), connectionId);
     return;
   }

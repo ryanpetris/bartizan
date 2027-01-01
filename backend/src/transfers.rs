@@ -59,6 +59,8 @@ struct Transfer {
     download: Option<Download>,
     #[serde(skip_serializing_if = "Option::is_none")]
     workspace_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tab_id: Option<String>,
     id: String,
     upload: bool,
     #[serde(skip)]
@@ -82,6 +84,7 @@ struct Transfer {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Selection {
+    tab_id: String,
     session: String,
     upload: bool,
     source: String,
@@ -170,6 +173,7 @@ impl Selection {
             .map(|entry| {
                 Ok(Transfer {
                     id: id(),
+                    tab_id: Some(self.tab_id.clone()),
                     upload: self.upload,
                     via_link: self.via_link,
                     path: child(&self.source, &entry.name)?,
@@ -386,6 +390,7 @@ impl Transfers {
                         let id = key()?;
                         let item = queue.history.get_mut(id).context("Missing transfer")?;
                         ensure!(item.can_retry(), "Cannot retry transfer");
+                        item.tab_id = None;
                         item.status = Status::Queued;
                         item.bytes = 0;
                         item.started = 0;

@@ -2,13 +2,13 @@ import { Movable } from './windows';
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { childPath, parentPath, type FileEntry, type Listing } from '../file-operations';
 import { formatBytes, type FilesTab, type FileTransfer, type Connection } from '../shared';
-import { popouts, api, connectionOf, remotePaths, render, store, useStore } from './store';
+import { type Popout, popouts, api, connectionOf, remotePaths, render, store, useStore } from './store';
 import { Button, Icon, IconButton } from './ui';
 import { openMenu, type MenuItem } from './menu';
-import { askFile, FileDialog } from './file-dialogs';
+import { askFile, FileDialog, FileQuestions } from './file-dialogs';
 import { browserFolder } from './browser-folder';
 import { list, stat, type FileSystem } from '../file-system';
-import { pendingDownload, queue, refresh, onRefresh, type Side } from './transfers';
+import { pendingDownloads, queue, refresh, onRefresh, type Side } from './transfers';
 import './files.css';
 
 const names = new Intl.Collator(undefined, { numeric: true });
@@ -30,11 +30,12 @@ function useEndpoint(connectionId: string | null): FileSystem {
 }
 
 let dragging: Side | undefined;
-type Picker = { select(path: string, entry: FileEntry): void; open(path: string): void; navigate(path: string): void };
+type Picker = { id?: string; signal: AbortSignal; select(path: string, entry: FileEntry): void; open(path: string): void; navigate(path: string): void };
 type Column = 'name' | 'size' | 'modified';
+const selectPath = (input: HTMLInputElement | null) => input?.select();
 
-function Pane({ fs, start, target, location, transfer, picker, choose }: {
-  fs: FileSystem; start: string; target?: Side; location?(side: Side): void;
+function Pane({ origin, fs, start, target, location, transfer, picker, choose }: {
+  origin?: string; fs: FileSystem; start: string; target?: Side; location?(side: Side): void;
   transfer?(source: Side, destination: Side): void; picker?: Picker; choose?: () => void;
 }) {
   const remote = !!fs.connectionId;
@@ -123,11 +124,11 @@ function Pane({ fs, start, target, location, transfer, picker, choose }: {
     setError('');
     try {
       if (kind === 'Delete') {
-        if (!await askFile({ title: 'Delete permanently?', detail: entries.length === 1 ? full : entries.length + ' items', actions: ['Delete'] })) return;
+        if (!await askFile({ origin, title: 'Delete permanently?', detail: entries.length === 1 ? full : entries.length + ' items', actions: ['Delete'] })) return;
         await fs.run({ action: 'delete', path, names });
       } else if (kind === 'Properties') {
         const mode = entry.mode == null || entry.kind === 'link' ? undefined : entry.mode.toString(8).padStart(3, '0');
-        const answer = await askFile({ title: 'Properties', detail: <><strong>{entry.name}</strong><div className="mono">{full}</div>
+        const answer = await askFile({ origin, title: 'Properties', detail: <><strong>{entry.name}</strong><div className="mono">{full}</div>
           <div>{[entry.kind, size(entry), modified(entry)].filter(Boolean).join(' · ')}</div>
           {entry.uid != null && <div>UID {entry.uid} · GID {entry.gid}</div>}</>,
           field: mode ? 'Permissions (octal)' : undefined, initial: mode, actions: [mode ? 'Apply' : 'OK'] });
@@ -135,8 +136,8 @@ function Pane({ fs, start, target, location, transfer, picker, choose }: {
         if (!/^[0-7]{3,4}$/.test(answer.value)) throw new Error('Invalid permissions');
         await fs.run({ action: 'chmod', path: full, mode: parseInt(answer.value, 8) });
       } else {
-        const answer = await askFile({ title: kind, actions: [kind === 'New Folder' ? 'Create' : kind],
-          field: kind === 'Move' ? 'Destination folder' : 'Name', initial: kind === 'Rename' ? entry.name : kind === 'Move' ? path : '' });
+        const answer = await askFile({ origin, pickerId: picker?.id, title: kind, actions: [kind === 'New Folder' ? 'Create' : kind],
+          field: kind === 'Move' ? 'Destination folder' : 'Name', initial: kind === 'Rename' ? entry.name : kind === 'Move' ? path : '' }, picker?.signal);
         if (!answer) return;
         if (kind === 'New Folder') await fs.run({ action: 'mkdir', path: childPath(path, answer.value) });
         else if (kind === 'Rename') await fs.run({ action: 'rename', path: full, to: childPath(path, answer.value), replace: false });
@@ -197,7 +198,11 @@ function Pane({ fs, start, target, location, transfer, picker, choose }: {
     <div className="file-tools">
       {directions.map(key => <IconButton key={key} icon={key} label={key === 'back' ? 'Back' : 'Forward'} disabled={!history.current[key].length} onClick={() => step(key)} />)}
       <IconButton icon="up" label="Up one folder" disabled={path === '/'} onClick={() => go(parentPath(path))} />
-      {editing ? <input autoFocus aria-label="Path" className="input file-crumbs mono" defaultValue={path} onFocus={event => event.target.select()} onBlur={() => edit(false)}
+      {editing ? <input autoFocus aria-label="Path" className="input file-crumbs mono" defaultValue={path} ref={selectPath}
+        onBlur={({ currentTarget }) => {
+          // Moving the picker between windows blurs the editor without leaving the field.
+          if (!picker || (currentTarget.ownerDocument.hasFocus() && currentTarget.closest('dialog')?.open)) edit(false);
+        }}
         onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); edit(false); } if (event.key === 'Enter') go(event.currentTarget.value); }} /> :
         <div className="file-crumbs" ref={crumbs} onClick={() => edit(true)}>
           <button onClick={event => { event.stopPropagation(); go('/'); }}>/</button>
@@ -283,14 +288,15 @@ function Explorer({ tab }: { tab: FilesTab }) {
       setLeft(undefined); setLocal(browserFolder(folder)); setError('');
     } catch (error) { if ((error as Error).name !== 'AbortError') setError(message(error)); }
   };
-  const transfer = (source: Side, target: Side) => queue(tab.connectionId, source, target);
-  const child = popouts.get('files:' + tab.id);
+  const transfer = (source: Side, target: Side) => queue(tab.connectionId, tab.id, source, target);
+  const origin = 'files:' + tab.id;
+  const child = popouts.get(origin);
   return <Movable target={child?.content}><div className="files-view" hidden={!child && (store.selection?.kind !== 'files' || store.selection.id !== tab.id)}>
     <div className="file-panes">
-      {local ? <Pane fs={local} start={tab.localDirectory ?? "."} location={setLeft} target={right?.fs === remote ? right : undefined}
+      {local ? <Pane origin={origin} fs={local} start={tab.localDirectory ?? "."} location={setLeft} target={right?.fs === remote ? right : undefined}
         transfer={transfer} choose={store.state.capabilities.localFiles ? undefined : choose} /> :
         <section className="file-pane file-empty"><Button icon="folder" onClick={choose}>Choose Local Folder</Button>{error && <p role="alert">{error}</p>}</section>}
-      <Pane fs={remote} start={tab.directory ?? '.'} location={setRight} target={left} transfer={transfer} />
+      <Pane origin={origin} fs={remote} start={tab.directory ?? '.'} location={setRight} target={left} transfer={transfer} />
     </div>
   </div></Movable>;
 }
@@ -305,16 +311,27 @@ export function chooseLocalFile() {
 }
 
 type Save = { connection: Connection; item: FileTransfer };
-export function FilePickers() {
-  if (choose) return <FilePicker done={path => { choose?.(path); choose = undefined; render(); }} />;
-  for (const connection of store.state.connections) {
-    const item = pendingDownload(connection.id);
-    if (item) return <FilePicker key={item.id} save={{ connection, item }} />;
-  }
-  return null;
+export function FileDialogs() {
+  const pickers = new Map<Popout | undefined, string | undefined>();
+  if (choose) pickers.set(undefined, undefined);
+  return <>
+    {choose && <FilePicker done={path => { choose?.(path); choose = undefined; render(); }} />}
+    {pendingDownloads().map(item => {
+      const connection = connectionOf(item.connectionId);
+      if (!connection) return null;
+      const owner = popouts.get('tab:' + item.tabId);
+      const active = !pickers.has(owner);
+      if (active) pickers.set(owner, item.id);
+      return <FilePicker key={item.id} owner={owner} active={active} save={{ connection, item }} />;
+    })}
+    <FileQuestions pickers={pickers} />
+  </>;
 }
 
-function FilePicker({ done, save }: { done?(path?: string): void; save?: Save }) {
+function FilePicker({ done, save, owner, active }: {
+  done?(path?: string): void; save?: Save; owner?: Popout; active?: boolean;
+}) {
+  const origin = save && 'tab:' + save.item.tabId;
   const [remote, setRemote] = useState(false);
   const id = remote ? save!.connection.id : null;
   const fs = useEndpoint(id);
@@ -333,7 +350,7 @@ function FilePicker({ done, save }: { done?(path?: string): void; save?: Save })
     try {
       const existing = await stat(fs, path);
       if (existing && existing.kind !== 'file') throw new Error('Destination already exists');
-      if (existing && !await askFile({ title: 'Replace file?', detail: existing.name, actions: ['Replace'] }, confirmation.signal)) return;
+      if (existing && !await askFile({ origin, pickerId: save.item.id, title: 'Replace file?', detail: existing.name, actions: ['Replace'] }, confirmation.signal)) return;
       await api.saveDownload(save.item.workspaceId!, save.item.id, { path, remote, replace: !!existing });
     } catch (error) { setError(message(error)); }
   };
@@ -341,14 +358,15 @@ function FilePicker({ done, save }: { done?(path?: string): void; save?: Save })
     try { void accept(childPath(folder, name)); }
     catch (error) { setError(message(error)); }
   }
-  return <FileDialog className="file-picker" title={save ? 'Save File' : 'Open File'} cancel={cancel}>
+  return <FileDialog owner={owner} active={active} className="file-picker" title={save ? 'Save File' : 'Open File'} cancel={cancel}>
     {save && <div className="file-picker-sources">
       {[false, true].map(side => <Button key={String(side)} aria-pressed={side === remote}
         onClick={() => { if (side !== remote) { setFolder(''); setRemote(side); setError(''); } }}>
         {side ? save.connection.label : 'Local'}
       </Button>)}
     </div>}
-    <Pane key={id ?? 'local'} fs={fs} start="." picker={{
+    <Pane origin={origin} key={id ?? 'local'} fs={fs} start="." picker={{
+      id: save?.item.id, signal: confirmation.signal,
       navigate(path) { setFolder(path); if (!save) setName(''); },
       select(_, file) { if (file.kind === 'file' || (!save && file.linkTarget === 'file')) setName(file.name); else if (!save) setName(''); },
       open: path => void accept(path),

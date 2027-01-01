@@ -1,4 +1,4 @@
-import type { Popout } from './store';
+import { popouts, type Popout } from './store';
 import { useContext, createContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Bounds, OverlayName } from '../shared';
@@ -109,7 +109,7 @@ export function Overlay({
     shown = useRef('null');
   const sync = () => {
     const node = surface.current;
-    const bounds = node && node.offsetWidth && node.offsetHeight && (overDialogs || !dialogOpen()) ? place({ width: node.offsetWidth, height: node.offsetHeight }) : undefined;
+    const bounds = node && node.offsetWidth && node.offsetHeight && (overDialogs || !dialogOpen(parent)) ? place({ width: node.offsetWidth, height: node.offsetHeight }) : undefined;
     const rounded = bounds
       ? { x: Math.max(0, Math.round(bounds.x)), y: Math.max(0, Math.round(bounds.y)), width: Math.ceil(bounds.width), height: Math.ceil(bounds.height) }
       : null;
@@ -157,6 +157,11 @@ export function Overlay({
   return target ? createPortal(<div ref={surface} className="overlay-surface">{children}</div>, target.body) : null;
 }
 
+export async function prepareModal(child: Popout) {
+  child.modal = await open('modal', child);
+  render();
+}
+
 /** The modal overlay's document: undefined while it opens, and null where there is none, as in a browser. */
 let modalDocument: Document | null | undefined;
 /**
@@ -166,8 +171,6 @@ let modalDocument: Document | null | undefined;
  */
 export function ModalLayer({ children }: { children: ReactNode }) {
   const overlaid = store.state.capabilities.embeddedBrowser;
-  const probe = useRef<HTMLDivElement>(null),
-    shown = useRef('null');
   useLayoutEffect(() => {
     if (!overlaid) {
       modalDocument = null;
@@ -180,15 +183,26 @@ export function ModalLayer({ children }: { children: ReactNode }) {
       render();
     });
   }, [overlaid]);
+  return <>
+    {modalDocument !== undefined && children}
+    {overlaid && <ModalBounds />}
+    {[...popouts.values()].map(child => child.modal && <ModalBounds key={child.key} child={child} />)}
+  </>;
+}
+
+function ModalBounds({ child }: { child?: Popout }) {
+  const probe = useRef<HTMLDivElement>(null), shown = useRef('null');
+  const view = child?.content.ownerDocument.defaultView ?? window;
   const sync = () => {
-    const held = holdPage();
-    const top = Math.round(probe.current?.getBoundingClientRect().height ?? 0);
-    const bounds = held ? { x: 0, y: top, width: innerWidth, height: innerHeight - top } : null;
-    if (modalDocument) documentOrigins.set(modalDocument, { x: 0, y: top });
+    const held = holdPage(child);
+    const top = Math.round(probe.current!.getBoundingClientRect().height);
+    const bounds = held ? { x: 0, y: top, width: view.innerWidth, height: view.innerHeight - top } : null;
+    const target = child?.modal ?? modalDocument;
+    if (target) documentOrigins.set(target, { x: 0, y: top });
     const key = JSON.stringify(bounds);
     if (key === shown.current) return;
     shown.current = key;
-    api.overlay('modal', bounds);
+    api.overlay('modal', bounds, child?.key);
   };
   const latest = useRef(sync);
   latest.current = sync;
@@ -196,20 +210,16 @@ export function ModalLayer({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const resync = () => latest.current();
     // The title bar's band changes height with the window controls, which settle after the theme that sets them.
-    const observer = new ResizeObserver(resync);
-    if (probe.current) observer.observe(probe.current);
-    addEventListener('resize', resync);
+    const observer = new view.ResizeObserver(resync);
+    observer.observe(probe.current!);
+    view.addEventListener('resize', resync);
     return () => {
       observer.disconnect();
-      removeEventListener('resize', resync);
+      view.removeEventListener('resize', resync);
     };
-  }, [overlaid]);
-  return (
-    <>
-      {overlaid && <div ref={probe} className="modal-probe" aria-hidden="true" />}
-      {modalDocument !== undefined && children}
-    </>
-  );
+  }, [view]);
+  const mask = <div ref={probe} className="modal-probe" hidden={child?.fullscreen} aria-hidden="true" />;
+  return child ? createPortal(mask, view.document.body) : mask;
 }
 /** Draws a dialog in the modal overlay, or in this page where there is none. */
 export function Modal({ children }: { children: ReactNode }) {

@@ -256,7 +256,7 @@ export class BrowserTabController {
         this.printing = true;
         try {
           const data = await view.webContents.printToPDF({ printBackground: true });
-          await this.owner.save(`${fileName(tab.title)}.pdf`, data);
+          await this.owner.save(`${fileName(tab.title)}.pdf`, data, tab.id);
         } finally { this.printing = false; }
         return;
       }
@@ -265,7 +265,7 @@ export class BrowserTabController {
         this.printing = true;
         try {
           const image = await view.webContents.capturePage();
-          await this.owner.save(`${fileName(tab.title)}.png`, image.toPNG());
+          await this.owner.save(`${fileName(tab.title)}.png`, image.toPNG(), tab.id);
         } finally { this.printing = false; }
         return;
       }
@@ -283,7 +283,7 @@ export class BrowserTabController {
       case 'mute': view.webContents.setAudioMuted(!view.webContents.isAudioMuted()); tab.muted = view.webContents.isAudioMuted(); break;
       case 'select': entry.info.activeTab = key; break;
       case 'close':
-        if (entry.hasDownloadDialog()) throw new Error('Close the download dialog first');
+        if (entry.hasDownloadDialog(this.window)) throw new Error('Close the download dialog first');
         await this.close();
         break;
       case 'navigate': {
@@ -525,7 +525,7 @@ export class BrowserTabController {
   leave() {
     const contents = this.view.webContents;
     if (this.closed || contents.isDestroyed()) return Promise.resolve(true);
-    if (this.owner.hasDownloadDialog()) return Promise.reject(new Error('Close the download dialog first'));
+    if (this.owner.hasDownloadDialog(this.window)) return Promise.reject(new Error('Close the download dialog first'));
     return this.leaving ??= new Promise<boolean>(resolve => {
       let waiting = true;
       let timer: NodeJS.Timeout | undefined;

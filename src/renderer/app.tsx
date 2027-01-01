@@ -1,6 +1,5 @@
 import { endTransfers, receiveTransfer, Transfers } from './transfers';
-import { Files, FilePickers } from './files';
-import { FileQuestions } from './file-dialogs';
+import { Files, FileDialogs } from './files';
 import { RemoteSessions } from './remote-sessions';
 import '@xterm/xterm/css/xterm.css';
 import { Component, useInsertionEffect, useLayoutEffect, type ReactNode } from 'react';
@@ -99,7 +98,7 @@ function pressShortcut(shortcut: NonNullable<ReturnType<typeof browserShortcut>>
       else select({ kind: row.kind, id: row.id });
     }
   } else if (shortcut === 'settings') {
-    if (!repeat) openSettings();
+    if (!repeat && !dialogOpen()) openSettings();
   } else if (shortcut === 'new-connection') {
     if (!repeat) {
       if (child) api.popout(child.key, 'focus-main');
@@ -302,9 +301,10 @@ function updateFocusOutlines() {
   else delete root.dataset.focusOutlines;
 }
 const keydown = (event: KeyboardEvent) => {
-  if (dialogOpen() || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.getModifierState('AltGraph')) return;
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.getModifierState('AltGraph')) return;
   const { key, code, ctrlKey: control, metaKey: meta, altKey: alt, shiftKey: shift } = event;
   const child = [...popouts.values()].find(item => item.content.ownerDocument.defaultView === event.currentTarget);
+  if (dialogOpen(child)) return;
   const selection = child?.row ?? store.selection;
   const shortcut = browserShortcut({ key, code, control, meta, alt, shift });
   const terminalKey = control && shift && !alt && !meta && shortcutKey({ key, code });
@@ -419,8 +419,8 @@ function App() {
             select({ kind: 'browser', id: event.id });
           break;
         case 'browser-shortcut': {
-          if (dialogOpen()) break;
-          const child = event.tabId && popouts.get('tab:' + event.tabId);
+          const child = event.tabId ? popouts.get('tab:' + event.tabId) : undefined;
+          if (dialogOpen(child)) break;
           if (child) pressShortcut(event.action, false, child);
           else if (store.selection?.kind === 'browser' && store.selection.id === event.id) pressShortcut(event.action);
           break;
@@ -429,7 +429,7 @@ function App() {
           if (!dialogOpen()) openSettings();
           break;
         case 'paste-and-go':
-          if (!dialogOpen()) browser.pageWindow(event.tabId)?.go(event.text);
+          if (!dialogOpen(popouts.get('tab:' + event.tabId))) browser.pageWindow(event.tabId)?.go(event.text);
           break;
         case 'confirm-quit':
           openQuit();
@@ -492,8 +492,7 @@ function App() {
           <Challenges />
           <NewVnc />
           <VncPrompts />
-          <FilePickers />
-          <FileQuestions />
+          <FileDialogs />
           <Settings />
           <errors.Errors />
           <Quit />
