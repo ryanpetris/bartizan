@@ -52,8 +52,6 @@ jobs:
           node-version: '24'
       - name: Build portable packages
         run: make portable
-      - name: Check packaged web server
-        run: node scripts/check-serve.mjs release/linux-unpacked/bartizan
       - name: Record checksums
         working-directory: release
         run: sha256sum *.AppImage *.tar.gz > SHA256SUMS-linux

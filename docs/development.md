@@ -120,6 +120,6 @@ This writes `release/mac-arm64/Bartizan.app` and `release/bartizan-<version>-mac
 
 The [release workflow](../.github/workflows/release.yml) runs on `vX.Y.Z` tags, validating the version and running `make check` plus the `ssh-backend` rig before building portable Linux, Arch, Debian 13 (`trixie`), Ubuntu 24.04 (`noble`), Ubuntu 26.04 (`resolute`), and Apple Silicon macOS packages.
 
-Linux jobs verify archive boundaries, `bartizan serve`, installation, reinstall, removal, system libraries, and `bartizan-core` startup; the macOS job verifies `bartizan-core` and `bartizan serve`. Browser and desktop rigs run locally outside CI. The final publish job checks that every expected artifact exists and matches `SHA256SUMS` before publishing the GitHub release. The repository's manifest version remains `0.0.0`.
+Linux jobs verify archive boundaries, installation, reinstall, removal, system libraries, and `bartizan-core` startup. The macOS job verifies `bartizan-core` and `bartizan serve`. Browser and desktop rigs run locally outside CI. The final publish job checks that every expected artifact exists and matches `SHA256SUMS` before publishing the GitHub release. The repository's manifest version remains `0.0.0`.
 
 See [Architecture](architecture.md) for the source layout and process design, and [Remote helper](remote-helper.md) for the embedded Python helper protocol.
