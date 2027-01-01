@@ -1,7 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { windowAction, dock, finishReturns } from './windows';
+import type { Row } from './store';
 import { browserSessionName } from '../shared';
-import { Icon, IconButton, colorStyle, keyHint } from './ui';
-import { api, run, store, select, showConnect, connectionOf, filesName, terminalName, activeTab, sessionColor, connectionStatus, statusText, failed, reconnect, onViewActivated, focusView, reconnectTerminal, terminalState, vncName } from './store';
+import { Button, Icon, IconButton, colorStyle, keyHint } from './ui';
+import { detached, popouts, type Popout, api, run, store, select, showConnect, connectionOf, filesName, terminalName, activeTab, sessionColor, connectionStatus, statusText, failed, reconnect, onViewActivated, focusView, reconnectTerminal, terminalState, vncName } from './store';
 import { vncStatus } from './vnc';
 import { openSettings } from './settings';
 import { openMenu } from './menu';
@@ -10,8 +13,8 @@ import { faviconOf, dropFavicon } from './tab-state';
 
 /** What each page that belongs to no connection's items is called, in the bar over the view and on the page itself. */
 export const pageName = { connect: 'Connect', remote: 'Remote Sessions', transfers: 'Transfers', monitor: 'System Monitor', details: 'Connection Details' } as const;
-export function viewContext() {
-  const selection = store.selection;
+export function viewContext(row?: Row) {
+  const selection = row ?? store.selection;
   const terminal =
     selection?.kind === 'terminal' ? store.state.terminals.find((t) => t.id === selection.id) : undefined;
   const files = selection?.kind === 'files' ? store.state.files.find(tab => tab.id === selection.id) : undefined;
@@ -21,19 +24,20 @@ export function viewContext() {
   const owner = connectionOf(
     terminal?.connectionId ?? files?.connectionId ?? vnc?.connectionId ?? workspace?.connectionId ?? (selection?.kind === 'connection' || selection?.kind === 'remote' || selection?.kind === 'transfers' || selection?.kind === 'monitor' || selection?.kind === 'details' ? selection.id : ''),
   );
+  const tab = workspace && (row?.tab ? workspace.tabs.find(tab => tab.id === row.tab) : activeTab(workspace));
   const name = terminal
     ? terminalName(terminal)
     : files ? filesName(files)
     : vnc
       ? vncName(vnc)
     : workspace
-      ? activeTab(workspace)?.title || browserSessionName(workspace)
+      ? tab?.title || browserSessionName(workspace)
       : selection?.kind === 'remote' || selection?.kind === 'transfers' || selection?.kind === 'monitor' || selection?.kind === 'details'
         ? pageName[selection.kind]
         : selection?.kind === 'connect'
           ? pageName.connect
           : '';
-  return { terminal, files, vnc, workspace, owner, name };
+  return { terminal, files, vnc, workspace, tab, owner, name };
 }
 export function Brand() {
   return (
@@ -65,8 +69,8 @@ export function HomeButton({ children }: { children?: ReactNode }) {
   );
 }
 /** The window's title, which names what is in view. */
-export function windowTitle() {
-  const { owner, name, terminal, files, vnc, workspace } = viewContext();
+export function windowTitle(row?: Row) {
+  const { owner, name, terminal, files, vnc, workspace } = viewContext(row);
   if (owner && name && (terminal || files || vnc || workspace)) return `${name} · ${owner.label} — Bartizan`;
   if (owner) return `${owner.label}${name ? ` · ${name}` : ''} — Bartizan`;
   return name ? `${name} — Bartizan` : 'Bartizan';
@@ -76,13 +80,12 @@ export function windowTitle() {
  * its own, such as Connect, it names the page alone, without a connection's status. Without `marker` it is the heading
  * alone, without the status or icon before it, for a theme that shows those elsewhere.
  */
-export function ContextTitle({ marker = true }: { marker?: boolean }) {
-  const { terminal, vnc, workspace, owner, name } = viewContext();
+export function ContextTitle({ marker = true, row }: { marker?: boolean; row?: Row }) {
+  const { terminal, vnc, workspace, tab, owner, name } = viewContext(row);
   const desktop = vnc && owner?.status === 'connected' && vncStatus(vnc);
   const status = desktop || owner?.status;
   const description = desktop === 'closed' ? 'Closed' : desktop === 'connecting' ? 'Connecting…' : owner && statusText(owner);
   const showMarker = workspace || (owner && !failed(owner) && (!terminal || terminalState(terminal).status === 'connected'));
-  const tab = workspace && activeTab(workspace);
   const favicon = tab && !tab.loading && !tab.error && !tab.certificate ? faviconOf(tab.id) : undefined;
   return (
     <>
@@ -105,8 +108,8 @@ export function ContextTitle({ marker = true }: { marker?: boolean }) {
   );
 }
 /** Announce changes within a terminal, without announcing a switch between terminals. */
-export function TerminalStatus() {
-  const { terminal, owner } = viewContext();
+export function TerminalStatus({ row }: { row?: Row }) {
+  const { terminal, owner } = viewContext(row);
   const previous = useRef<string>(undefined);
   useLayoutEffect(() => { previous.current = terminal?.id; });
   if (!terminal || !owner) return null;
@@ -138,7 +141,10 @@ export function ContextActions({ collapsed = false }: { collapsed?: boolean }) {
   );
 }
 export function FullscreenButton() {
-  return <IconButton icon="fullscreen" label="Toggle Fullscreen" shortcut="F11" className="fullscreen-button"
+  const action = windowAction();
+  return <>
+    {action && <IconButton icon={action.icon} label={action.label} onClick={action.action} />}
+    <IconButton icon="fullscreen" label="Toggle Fullscreen" shortcut="F11" className="fullscreen-button"
     onClick={() => void run('window', api.setFullscreen(store.fullscreen ? false : 'content'))}
     onContextMenu={event => {
       event.preventDefault();
@@ -146,7 +152,8 @@ export function FullscreenButton() {
         { label: 'Fullscreen Content', icon: 'fullscreen', disabled: store.fullscreen === 'content', action: () => void run('window', api.setFullscreen('content')) },
         { label: 'Fullscreen Window', icon: 'window', disabled: store.fullscreen === 'window', action: () => void run('window', api.setFullscreen('window')) },
       ]);
-    }} />;
+    }} />
+  </>;
 }
 export function FullscreenHint() {
   const [visible, setVisible] = useState(false);
@@ -179,4 +186,33 @@ export function NewConnectionButton() {
       onClick={showConnect}
     />
   );
+}
+
+export function WindowFrames() {
+  useLayoutEffect(finishReturns);
+  const active = detached();
+  return <>
+    {active && <section className="view empty-state empty-view popped-placeholder">
+      <span className="empty-mark"><Icon name="external" /></span>
+      <p>Open in another window</p>
+      <div className="empty-actions">
+        <Button className="primary" onClick={() => api.popout(active.key, 'focus')}>Bring to Front</Button>
+        <Button onClick={() => dock(active, true)}>Return to Main Window</Button>
+      </div>
+    </section>}
+    {[...popouts.values()].map(child => createPortal(
+      <Header child={child} />, child.content.ownerDocument.body, child.key))}
+  </>;
+}
+function Header({ child }: { child: Popout }) {
+  const title = windowTitle(child.row);
+  useLayoutEffect(() => { child.content.ownerDocument.title = title; }, [child, title]);
+  return <header className="popout-header" hidden={child.fullscreen}>
+    <div className="popout-context">
+      <ContextTitle row={child.row} marker={store.state.settings.ui.theme !== 'tabs'} />
+    </div>
+    <TerminalStatus row={child.row} />
+    <IconButton icon="window" label="Return to Main Window" onClick={() => dock(child, true)} />
+    <IconButton icon="fullscreen" label="Toggle Fullscreen" shortcut="F11" onClick={() => api.popout(child.key, 'fullscreen')} />
+  </header>;
 }

@@ -59,6 +59,14 @@ await withDirectory('sessions', async (directory, cleanup) => {
   const row = name => rows.filter({ has: page.getByText(name, { exact: true }) });
   const item = name => row(name).locator('.remote-item');
   await expect(rows).toHaveCount(5);
+  await tab().click({ button: 'right' });
+  const opened = application.waitForEvent('window');
+  await app.menu.choose('Pop Out');
+  const remote = await opened;
+  await expect(remote.locator('.remote-row')).toHaveCount(5);
+  await expect(rows).toHaveCount(0);
+  await remote.getByRole('button', { name: 'Return to Main Window' }).click();
+  await expect(rows).toHaveCount(5);
   await expect(row('busy')).toHaveAttribute('data-standing', 'attached');
   await expect(item('build').locator('.item-detail')).toContainText('1 window');
 

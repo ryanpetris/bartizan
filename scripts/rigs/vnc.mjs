@@ -140,7 +140,29 @@ await withDirectory('vnc', async (directory, cleanup) => {
   assert.equal((await session(first)).host, 'localhost');
   assert.equal((await session(first)).port, 5900);
   const remoteCanvas = canvas();
-  await remoteCanvas.click({ position: { x: 160, y: 192 } });
+  const dockedSize = await remoteCanvas.boundingBox();
+  await remoteCanvas.evaluate(node => node.dataset.live = 'yes');
+  const opened = application.waitForEvent('window');
+  await page.getByRole('button', { name: 'Pop Out', exact: true }).click();
+  const detachedDesktop = await opened;
+  await expect(detachedDesktop.locator('.vnc-surface canvas')).toHaveAttribute('data-live', 'yes');
+  await expect(page.locator('.vnc-surface canvas')).toHaveCount(0);
+  const detachedWindow = await application.browserWindow(detachedDesktop);
+  for (const size of [[780, 460], [1080, 760]]) {
+    await detachedWindow.evaluate((win, size) => win.setSize(...size), size);
+    await expect.poll(() => detachedDesktop.evaluate(() => [innerWidth, innerHeight])).toEqual(size);
+    await expect.poll(() => detachedDesktop.locator('.vnc-surface canvas').evaluate(canvas => {
+      const box = canvas.closest('.vnc-host');
+      const scale = Math.min(box.clientWidth / canvas.width, box.clientHeight / canvas.height);
+      const rect = canvas.getBoundingClientRect();
+      return Math.max(Math.abs(rect.width - canvas.width * scale), Math.abs(rect.height - canvas.height * scale));
+    })).toBeLessThan(1);
+  }
+  await detachedDesktop.locator('.vnc-surface canvas').click({ position: { x: 160, y: 192 } });
+  await expect(page.locator('#noVNC_mouse_capture_elem')).toBeHidden();
+  await detachedDesktop.getByRole('button', { name: 'Return to Main Window' }).click();
+  await expect(remoteCanvas).toHaveAttribute('data-live', 'yes');
+  await expect.poll(() => remoteCanvas.boundingBox()).toEqual(dockedSize);
   await painted(blue);
   await page.keyboard.press('a');
   await painted(green);

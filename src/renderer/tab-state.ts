@@ -7,6 +7,7 @@ const found = new Map<string, { active: number; matches: number }>();
 const targets = new Map<string, string>();
 /** The text in each tab's open find bar. */
 const finds = new Map<string, string>();
+export const addressDrafts = new Map<string, { url: string; value: string }>();
 
 export const faviconOf = (tabId: string) => favicons.get(tabId);
 export const foundIn = (tabId: string) => found.get(tabId) ?? { active: 0, matches: 0 };
@@ -33,7 +34,7 @@ export function receive(event: Extract<Event, { type: 'favicon' | 'found' | 'tar
 /** Forgets tabs that no longer exist. */
 export function prune(state: State) {
   const live = new Set(state.workspaces.flatMap((workspace) => workspace.tabs.map((tab) => tab.id)));
-  for (const map of [favicons, found, targets, finds]) for (const id of map.keys()) if (!live.has(id)) map.delete(id);
+  for (const map of [favicons, found, targets, finds, addressDrafts]) for (const id of map.keys()) if (!live.has(id)) map.delete(id);
 }
 /** The selected browser session and the tab it shows. */
 export function currentTab(): { workspace?: Workspace; tab?: BrowserTab } {

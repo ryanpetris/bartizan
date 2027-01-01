@@ -3,7 +3,7 @@ import { formatBytes, type Connection, type FileTransfer, type TransferEvent, ty
 import { childPath, parentPath, type FileEntry } from '../file-operations';
 import { copy, type Conflict, type FileSystem } from '../file-system';
 import { askFile } from './file-dialogs';
-import { api, connectionOf, onViewActivated, openFiles, render, run, store } from './store';
+import { api, connectionOf, useViewFocus, openFiles, render, run, store } from './store';
 import { Button, Icon, IconButton } from './ui';
 import { Select } from './select';
 
@@ -386,7 +386,7 @@ export function Transfers({ connectionId }: { connectionId: string }) {
   const [filter, setFilter] = useState('All statuses');
   const [collapsed, setCollapsed] = useState<Section[]>([]);
   const search = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => onViewActivated(() => search.current?.focus()), []);
+  useViewFocus(search);
 
   const term = query.trim().toLowerCase();
   const shown = sections.filter(section => filter === 'All statuses' || section === filter).map(section => {

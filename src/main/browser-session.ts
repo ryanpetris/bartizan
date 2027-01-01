@@ -84,8 +84,7 @@ export class BrowserSession {
     await ses.closeAllConnections();
     const allowCapture = (contents: Electron.WebContents | null, permission: string) => {
       const tab = contents && this.contents.get(contents.id);
-      return Boolean(tab && this.display.visible === this.info.id && this.info.activeTab === tab.info.id
-        && this.window.isFocused() && tab.view.getVisible() && pagePermitted(permission, Boolean(this.application)));
+      return Boolean(tab && tab.selected && tab.window.isFocused() && tab.view.getVisible() && pagePermitted(permission, Boolean(this.application)));
     };
     ses.setPermissionRequestHandler((contents, permission, callback) => {
       const allowed = allowCapture(contents, permission);
@@ -183,11 +182,11 @@ export class BrowserSession {
     download.choosing = false;
     download.item?.resume();
   }
-  disposeView(view: WebContentsView) {
+  disposeView(view: WebContentsView, window = this.window) {
     const contents = view.webContents;
-    if (!this.window.isDestroyed()) {
-      if (contents && !contents.isDestroyed() && contents.isFocused()) this.window.webContents.focus();
-      this.window.contentView.removeChildView(view);
+    if (!window.isDestroyed()) {
+      if (contents && !contents.isDestroyed() && contents.isFocused()) window.webContents.focus();
+      window.contentView.removeChildView(view);
     }
     if (!contents || contents.isDestroyed()) return Promise.resolve();
     const destroyed = new Promise<void>(resolve => contents.once('destroyed', () => resolve()));
@@ -258,7 +257,7 @@ export class BrowserSession {
   }
   async pageShortcut(name: PageShortcut, tabId: string) {
     if (this.info.application || !this.tabs.get(tabId)?.info.url) return;
-    if (name === 'find') { this.window.webContents.focus(); this.shortcut(this.info.id, 'find'); }
+    if (name === 'find') { this.tabs.get(tabId)!.window.webContents.focus(); this.shortcut(this.info.id, 'find', tabId); }
     else await this.action(name, tabId, undefined, true);
   }
   close(force = false): Promise<void> {

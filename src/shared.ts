@@ -245,17 +245,18 @@ export type State = {
   capabilities: Capabilities; settings: Settings; configError?: string; profiles: PublicProfile[]; defaults: PublicSpec; builtins: PublicSpec; configured: ProfileField[]; file: string; connections: Connection[]; terminals: TerminalSession[]; vncs: VncSession[]; files: FilesTab[]; workspaces: Workspace[]; challenges: AuthChallenge[] };
 export type FullscreenMode = false | 'window' | 'content';
 /** `transport` reports the page losing its link to the backend, with `error`, and regaining it, without. */
-export type Event = { type: 'monitor-visibility'; visible: boolean } | { type: 'monitor'; connectionId: string; sample?: import('./monitor').Sample; error?: string } | TransferEvent | { type: 'fullscreen'; mode: FullscreenMode } | { type: 'transport'; error?: string } | { type: 'select-browser'; id: string } | { type: 'state'; state: State } | { type: 'data'; id: string; data: string } | { type: 'errors'; log: ErrorLog; initial?: boolean } | { type: 'browser-shortcut'; id: string; action: PageKeyAction } | { type: 'open-settings' }
+export type Event = { type: 'window-visibility'; key?: string; visible: boolean }
+  | { type: 'popout-return'; key: string } | { type: 'popout-fullscreen'; key: string; fullscreen: boolean } | { type: 'monitor'; connectionId: string; sample?: import('./monitor').Sample; error?: string } | TransferEvent | { type: 'fullscreen'; mode: FullscreenMode } | { type: 'transport'; error?: string } | { type: 'select-browser'; id: string } | { type: 'state'; state: State } | { type: 'data'; id: string; data: string } | { type: 'errors'; log: ErrorLog; initial?: boolean } | { type: 'browser-shortcut'; id: string; tabId?: string; action: PageKeyAction } | { type: 'open-settings' }
   /**
    * A menu to show at a point of the application page, drawn for the main process or the web client; it closes once
    * connection `connectionId` connects or disconnects. Choosing an item, or closing the menu, is reported with
    * `menuChosen`.
    */
-  | { type: 'menu'; id: number; items: MenuEntry[]; x: number; y: number; connectionId?: string }
+  | { type: 'menu'; id: number; key?: string; items: MenuEntry[]; x: number; y: number; connectionId?: string }
   /** Closes the open menu or popup, as a press in a page does. */
   | { type: 'close-popup' }
   /** Paste and Go in the address field's menu, with the clipboard's text. */
-  | { type: 'paste-and-go'; text: string }
+  | { type: 'paste-and-go'; text: string; tabId?: string }
   /** Closing the window waits for the user to confirm quitting while a connection is live. */
   | { type: 'confirm-quit' }
   /** A question for the user, answered with `answerQuestion`. */
@@ -369,7 +370,8 @@ export interface API {
   answerQuestion(id: string, proceed: boolean): void;
   setFullscreen(mode: FullscreenMode): Promise<void>;
   settings(patch: SettingsPatch): Promise<void>;
-  monitor(id: string | null): Promise<void>;
+  popout(key: string, action: 'show' | 'focus' | 'focus-main' | 'return' | 'fullscreen', tab?: string): void;
+  monitor(id: string | null, scope?: string): Promise<void>;
   details(id: string): Promise<ConnectionInfo>;
   connect(target: ConnectTarget): Promise<string>;
   disconnect(id: string): Promise<void>;
@@ -429,9 +431,9 @@ export interface API {
   find(workspaceId: string, tabId: string, request: { text: string; forward: boolean; next: boolean } | null): Promise<void>;
   saveDownload(workspaceId: string, id: string, destination: SaveDestination): Promise<void>;
   /** Places the selected tab's page, and its developer tools when they are open. */
-  showBrowser(workspaceId: string | null, bounds?: Bounds, tools?: Bounds): void;
+  showBrowser(workspaceId: string | null, bounds?: Bounds, tools?: Bounds, key?: string): void;
   /** Places a view for floating interface above the pages, or hides it. */
-  overlay(name: OverlayName, bounds: Bounds | null): void;
+  overlay(name: OverlayName, bounds: Bounds | null, key?: string): void;
   onEvent(callback: (event: Event) => void): () => void;
 }
 declare global { interface Window { bartizan: API } }

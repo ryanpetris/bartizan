@@ -372,7 +372,7 @@ input[type="checkbox"].switch:checked::before { background: var(--on-accent); tr
 
 .terminal-frame { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .terminal-host { position: relative; flex: 1; min-height: 0; background: var(--terminal-background); }
-:root:not([data-theme="console"], [data-fullscreen="content"]) .terminal-host.contrasting {
+:root:not(.popout, [data-theme="console"], [data-fullscreen="content"]) .terminal-host.contrasting {
   margin: 8px; border-radius: 10px; overflow: clip; box-shadow: 0 1px 3px rgb(0 0 0 / 15%);
 }
 .terminal-view { container: terminal-view / inline-size; }
@@ -883,3 +883,14 @@ html:root[data-fullscreen="content"] { --chrome-top: 0px; }
 .fullscreen-hint { padding: 10px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-header); color: var(--text); white-space: nowrap; pointer-events: none; }
 /* Read by assistive technology but not drawn. */
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.popout body { display: flex; flex-direction: column; }
+.popout .main { flex: 1; }
+.popout-header {
+  order: -1; flex: none; height: var(--chrome-top); display: flex; align-items: center; gap: 4px;
+  app-region: drag; background: var(--bg-header); border-bottom: 1px solid var(--border);
+  padding: 0 max(12px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 6px)) 0 calc(env(titlebar-area-x, 0px) + 12px);
+}
+.popout-context { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.popout-header button { app-region: no-drag; }
+.nav-item[data-popped] .nav-icon { color: var(--accent); }

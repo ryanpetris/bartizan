@@ -357,10 +357,10 @@
 :root[data-theme="rail"] .titlebar-heading { flex: 0 1 auto; font-size: 14px; font-weight: 650; line-height: 20px; letter-spacing: -0.005em; }
 /* The panel names the connection, so beside it the heading shows the item alone; a connection in view by itself keeps its
    label, and beside a thin panel the heading names the connection before the item. */
-:root[data-theme="rail"] #app:has(> .rail-panel:not(.thin)) .titlebar-heading:has(> .titlebar-item:not([hidden])) > .titlebar-group { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+:root[data-theme="rail"]:not([data-thin-panel]) :is(#app:has(> .rail-panel), .popout-header) .titlebar-heading:has(> .titlebar-item:not([hidden])) > .titlebar-group { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 :root[data-theme="rail"] .titlebar-item { flex: 0 1 auto; }
-:root[data-theme="rail"] #app:has(> .rail-panel:not(.thin)) .titlebar-item { color: var(--text-strong); font-weight: 650; }
-:root[data-theme="rail"] #app:has(> .rail-panel:not(.thin)) .titlebar-item::before { content: none; }
+:root[data-theme="rail"]:not([data-thin-panel]) :is(#app:has(> .rail-panel), .popout-header) .titlebar-item { color: var(--text-strong); font-weight: 650; }
+:root[data-theme="rail"]:not([data-thin-panel]) :is(#app:has(> .rail-panel), .popout-header) .titlebar-item::before { content: none; }
 :root[data-theme="rail"] .titlebar-actions { gap: 2px; }
 :root[data-theme="rail"] .rail-topbar .icon-button { width: 30px; height: 30px; app-region: no-drag; }
 

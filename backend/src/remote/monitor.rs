@@ -172,11 +172,18 @@ impl State {
 }
 
 impl Remote {
-    pub fn monitor(&self, core: &Core, owner: &str, connection: Option<&str>) -> Result<()> {
+    pub fn monitor(
+        &self,
+        core: &Core,
+        owner: &str,
+        connection: Option<&str>,
+        scope: Option<&str>,
+    ) -> Result<()> {
         let mut entries = self.0.lock();
         let mut changed = false;
         for (id, state) in entries.iter_mut() {
-            if Some(id.as_str()) != connection
+            if scope.is_none_or(|target| target == id)
+                && Some(id.as_str()) != connection
                 && state.monitor.viewers.remove(owner)
                 && state.monitor.viewers.is_empty()
             {

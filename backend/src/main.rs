@@ -181,7 +181,7 @@ impl Core {
     }
     fn detach(&self, owner: &str) {
         self.terminals().detach(owner);
-        let _ = self.remote().monitor(self, owner, None);
+        let _ = self.remote().monitor(self, owner, None, None);
         if self.desktop() {
             self.vnc().detach(self);
         }
@@ -248,8 +248,13 @@ impl Core {
                 Value::Null
             }
             "monitor" => {
+                let scope = if self.desktop() {
+                    args.get(1).and_then(Value::as_str)
+                } else {
+                    None
+                };
                 self.remote()
-                    .monitor(self, owner, args.first().and_then(Value::as_str))?;
+                    .monitor(self, owner, args.first().and_then(Value::as_str), scope)?;
                 Value::Null
             }
             "graphics" => Value::Null,

@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type CSSProperties, type HTMLAttributes, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
-import { store, dialogHost, useStore } from './store';
-import { Overlay, documentOrigins } from './overlay';
+import { popouts, type Popout, store, dialogHost, useStore } from './store';
+import { Overlay, documentOrigins, watchChildDocuments } from './overlay';
 import { topModal } from './dialogs';
 
-export type Point = { x: number; y: number };
+export type Point = { x: number; y: number; ownerDocument?: Document };
 export type Rect = Point & { width: number; height: number };
 /** An element, a rectangle in this window, or a point in it. */
 export type Anchor = Element | Rect | Point;
@@ -22,7 +22,7 @@ const isElement = (anchor: unknown): anchor is Element => typeof (anchor as Elem
  * below its start; popups are drawn at their place less its start. Menus and other popups share one layer; tooltips have
  * their own.
  */
-type Layer = { pad: { left: number; top: number; right: number; bottom: number }; placed: Map<HTMLElement, Rect & { interactive: boolean }>; bounds: Rect; covers: boolean; host: HTMLElement | null; attach: (node: HTMLDivElement | null) => void };
+type Layer = { owner?: Popout; pad: { left: number; top: number; right: number; bottom: number }; placed: Map<HTMLElement, Rect & { interactive: boolean }>; bounds: Rect; covers: boolean; host: HTMLElement | null; attach: (node: HTMLDivElement | null) => void };
 function createLayer(pad: Layer['pad']): Layer {
   const created: Layer = {
     pad,
@@ -63,6 +63,8 @@ const overlaid = () => store.state.capabilities.embeddedBrowser;
  * shows its last frame out of place. Returns whether the layer changed, which redraws the popups.
  */
 function relayout(layer: Layer) {
+  if (!layer.placed.size) layer.owner = undefined;
+  const { innerWidth, innerHeight } = layer.owner?.content.ownerDocument.defaultView ?? window;
   const rects = [...layer.placed.values()],
     pad = layer.pad;
   let bounds: Rect = { x: 0, y: 0, width: 0, height: 0 },
@@ -120,7 +122,7 @@ export function windowRect(element: Element): Rect {
  * `side`, or on its other side where there is no room; or at a point, or up and to its left where there is no room. It
  * keeps within the window below `top`. A `centered` popup is centred on the rectangle's other axis.
  */
-export function placePopup(anchor: Rect | Point, size: { width: number; height: number }, side = false, centered = false, top = 0): Point {
+export function placePopup(anchor: Rect | Point, size: { width: number; height: number }, side = false, centered = false, top = 0, { innerWidth, innerHeight } = window): Point {
   const width = Math.min(size.width, innerWidth),
     height = Math.min(size.height, innerHeight - top);
   const box = 'width' in anchor ? anchor : { ...anchor, width: 0, height: 0 };
@@ -143,9 +145,19 @@ export function placePopup(anchor: Rect | Point, size: { width: number; height: 
 /** Whether the press under way closed a popup anchored at `element`; the element's click then leaves it closed. */
 export const closedByPress = (element: Element) => pressedAnchor === element;
 let pressedAnchor: Element | undefined;
-addEventListener('pointerdown', () => { pressedAnchor = undefined; }, true);
-addEventListener('keydown', () => { pressedAnchor = undefined; }, true);
-addEventListener('click', () => setTimeout(() => { pressedAnchor = undefined; }), true);
+function watchPopupPresses(target: Document) {
+  if (target !== document && !target.documentElement.classList.contains('popout')) return;
+  const press = () => {
+    pressedAnchor = undefined;
+    // Windows share one popup layer. A press in another window precedes the old overlay's blur.
+    if ((popups.owner?.content.ownerDocument ?? document) !== target) dismissPopups('press');
+  };
+  target.addEventListener('pointerdown', press, true);
+  target.addEventListener('keydown', press, true);
+  target.addEventListener('click', () => setTimeout(() => { pressedAnchor = undefined; }), true);
+}
+watchPopupPresses(document);
+watchChildDocuments(watchPopupPresses);
 /** Each open root popup's dismissal. */
 const roots = new Set<(reason: DismissReason) => void>();
 /** Whether a root popup, such as a menu, is open. */
@@ -181,13 +193,14 @@ export function PopupLayer() {
     <>
       <Overlay
         name="popup"
+        host={popups.owner}
         overDialogs
         onLeave={() => dismissPopups('blur')}
         place={(size) => (popups.placed.size ? { x: popups.bounds.x, y: popups.bounds.y, ...size } : undefined)}
       >
         <div ref={popups.attach} className="popup-layer" style={{ width: popups.bounds.width, height: popups.bounds.height }} />
       </Overlay>
-      <Overlay name="tooltip" overDialogs place={(size) => (tooltips.placed.size ? { x: tooltips.bounds.x, y: tooltips.bounds.y, ...size } : undefined)}>
+      <Overlay name="tooltip" host={tooltips.owner} overDialogs place={(size) => (tooltips.placed.size ? { x: tooltips.bounds.x, y: tooltips.bounds.y, ...size } : undefined)}>
         <div ref={tooltips.attach} className="popup-layer tooltip-layer" style={{ width: tooltips.bounds.width, height: tooltips.bounds.height }} />
       </Overlay>
     </>
@@ -239,6 +252,10 @@ export function Popup({
   const interactive = Boolean(onDismiss),
     layer = tooltip ? tooltips : popups,
     host = layer.host,
+    owner = interactive || tooltip ? [...popouts.values()].find(child => child.content.ownerDocument === anchor.ownerDocument) : layer.owner,
+    root = owner?.content.ownerDocument ?? document,
+    view = root.defaultView ?? window,
+    { innerWidth, innerHeight } = view,
     // A popup beside an interactive one keeps within what the layer covers, and scrolls where it is taller.
     top = !interactive && layer.covers ? layer.bounds.y : 0;
   useLayoutEffect(() => {
@@ -249,10 +266,11 @@ export function Popup({
       return;
     }
     const size = { width: node.offsetWidth, height: node.offsetHeight };
-    const at = placePopup(isElement(anchor) ? windowRect(anchor) : anchor, size, side, tooltip, top);
+    const at = placePopup(isElement(anchor) ? windowRect(anchor) : anchor, size, side, tooltip, top, view);
     const rect = { ...at, ...size, interactive },
       previous = layer.placed.get(node);
-    if (!previous || JSON.stringify(previous) !== JSON.stringify(rect)) {
+    if (layer.owner !== owner || !previous || JSON.stringify(previous) !== JSON.stringify(rect)) {
+      layer.owner = owner;
       layer.placed.set(node, rect);
       if (!relayout(layer)) changed();
     }
@@ -294,12 +312,12 @@ export function Popup({
       if (isElement(anchor) && (target === anchor.ownerDocument || (isElement(target) && target.contains(anchor)))) close('scroll');
     };
     const blur = () => close('blur');
-    const documents = new Set([document, host.ownerDocument]);
+    const documents = new Set([root, host.ownerDocument]);
     for (const target of documents) {
       target.addEventListener('pointerdown', press, true);
       target.addEventListener('wheel', wheel, { capture: true, passive: true });
     }
-    addEventListener('resize', resize);
+    view.addEventListener('resize', resize);
     if (isElement(anchor)) anchor.ownerDocument.addEventListener('scroll', scroll, true);
     // The popup overlay reports focus leaving it and this page; a layer of this page goes as the window loses focus.
     if (!overlaid()) addEventListener('blur', blur);
@@ -309,12 +327,12 @@ export function Popup({
         target.removeEventListener('pointerdown', press, true);
         target.removeEventListener('wheel', wheel, true);
       }
-      removeEventListener('resize', resize);
+      view.removeEventListener('resize', resize);
       if (isElement(anchor)) anchor.ownerDocument.removeEventListener('scroll', scroll, true);
       removeEventListener('blur', blur);
       roots.delete(close);
     };
-  }, [interactive, anchor, host]);
+  }, [interactive, anchor, host, root, view]);
   if (!host) return null;
   const at = surface.current && layer.placed.get(surface.current);
   return createPortal(

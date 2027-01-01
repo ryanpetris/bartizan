@@ -1,4 +1,4 @@
-import { WebContentsView, type BrowserWindow, type WebContents } from 'electron';
+import { WebContentsView, BrowserWindow, type WebContents } from 'electron';
 import type { Event, IconName, MenuEntry } from '../shared';
 import type { Overlays } from './overlays';
 
@@ -25,7 +25,7 @@ export class Menus {
   private returning?: WebContents;
   /** When the user last pressed or typed in any of the window's views. */
   private acted = 0;
-  constructor(private window: BrowserWindow, private overlays: Overlays, private send: (event: Event) => void) {
+  constructor(private window: BrowserWindow, private overlays: Overlays, private send: (event: Event) => void, private focusedPopout: () => string | undefined) {
     // Dragging the window by its title bar, which the application page does not see as a press, closes the popup.
     window.on('move', () => this.dismiss());
     // The window going to the back closes the popup. As the window comes back the keyboard goes to the application page,
@@ -45,9 +45,10 @@ export class Menus {
 
   /** Shows a menu at a point of `origin`'s view, in that view's coordinates. */
   show(origin: WebContents, items: MenuItem[], x: number, y: number, connectionId?: string) {
-    const view = this.window.contentView.children.find(child => child instanceof WebContentsView && child.webContents === origin);
+    const host = BrowserWindow.getFocusedWindow() ?? this.window;
+    const view = host.contentView.children.find(child => child instanceof WebContentsView && child.webContents === origin);
     const offset = origin !== this.window.webContents && view ? view.getBounds() : { x: 0, y: 0 };
-    const zoom = this.window.webContents.getZoomFactor();
+    const zoom = host.webContents.getZoomFactor();
     this.open(origin, items, (offset.x + x) / zoom, (offset.y + y) / zoom, connectionId);
   }
   /** Shows a menu at a point of the application page; it closes as connection `connectionId` connects or disconnects. */
@@ -65,7 +66,7 @@ export class Menus {
     if (!built.length) return;
     const id = ++this.count;
     this.current = { id, actions, origin };
-    this.send({ type: 'menu', id, items: built, x, y, ...connectionId !== undefined && { connectionId } });
+    this.send({ type: 'menu', id, key: this.focusedPopout(), items: built, x, y, ...connectionId !== undefined && { connectionId } });
   }
   /**
    * Runs the item chosen from the open menu, after returning the keyboard to where the menu opened; `null` closes it. A
@@ -88,7 +89,7 @@ export class Menus {
     contents.on('before-input-event', (_event, input) => { if (input.type === 'keyDown') { this.returning = undefined; this.acted = Date.now(); } });
     contents.on('before-mouse-event', (_event, input) => {
       if (input.type === 'mouseDown') { this.returning = undefined; this.acted = Date.now(); }
-      const outside = contents !== this.window.webContents && contents !== this.overlays.contents('popup');
+      const outside = BrowserWindow.fromWebContents(contents)?.webContents !== contents && contents !== this.overlays.contents('popup');
       // A scroll still coasting from before the press or key that opened the menu does not close it.
       if (outside && (input.type === 'mouseDown' || input.type === 'mouseWheel' && Date.now() - this.acted >= 300)) this.dismiss();
     });

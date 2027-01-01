@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { API, Connection, RemoteProcess } from '../shared';
-import { api, store, select, connectionOf, endpointParts, statusText, failed, onViewActivated, describeError, run } from './store';
+import { api, select, connectionOf, endpointParts, statusText, failed, useViewFocus, describeError, run } from './store';
 import { Identicon, destinationSeed } from './identicon';
 import { Icon, IconButton } from './ui';
 import { pageName } from './chrome';
@@ -60,13 +60,13 @@ function ProcessRow({ process }: { process: RemoteProcess }) {
     {process.message && <span className="process-message">{process.message}</span>}
   </li>;
 }
-export function Details() {
-  const connection = store.selection?.kind === 'details' ? connectionOf(store.selection.id) : undefined;
+export function Details({ connectionId }: { connectionId: string }) {
+  const connection = connectionOf(connectionId);
   return connection ? <DetailsPage key={connection.id} connection={connection} /> : null;
 }
 function DetailsPage({ connection }: { connection: Connection }) {
   const page = useRef<HTMLElement>(null);
-  useLayoutEffect(() => onViewActivated(() => page.current?.focus()), []);
+  useViewFocus(page);
   return <section ref={page} tabIndex={-1} className="view page connection-details" aria-label={pageName.details}>
     <DetailsContent key={connection.fileSession ?? connection.status} connection={connection} />
   </section>;

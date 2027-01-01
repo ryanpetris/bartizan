@@ -627,7 +627,7 @@ await withDirectory('links', async (directory, cleanup) => {
   await pageKey('W', ['control']);
   await toolsState((tabs, w) => tabs.length === 3 && w.activeTab === c.id);
   await tabRow(b.id).click({ button: 'right' });
-  await expect.poll(() => app.menu.labels()).toEqual(['Reload', 'Duplicate Tab', 'Copy Address', 'Open in External Browser', '-', 'Mute Tab', '-', 'Reopen Closed Tab', '-', 'Move Up (disabled)', 'Move Down', '-', 'Close Tab', 'Close Other Tabs', 'Close Tabs Below']);
+  await expect.poll(() => app.menu.labels()).toEqual(['Reload', 'Duplicate Tab', 'Copy Address', 'Open in External Browser', '-', 'Mute Tab', '-', 'Reopen Closed Tab', '-', 'Pop Out', '-', 'Move Up (disabled)', 'Move Down', '-', 'Close Tab', 'Close Other Tabs', 'Close Tabs Below']);
   await application.evaluate(({ clipboard }) => clipboard.writeText(''));
   await choose('Copy Address');
   await expect.poll(clipboard).toBe(b.url);

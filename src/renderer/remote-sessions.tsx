@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { type Connection, type RemoteSession } from '../shared';
-import { store, connectionOf, remoteOpening, refreshRemoteSessions, resumeRemoteSessions, select } from './store';
+import { connectionOf, remoteOpening, refreshRemoteSessions, resumeRemoteSessions, select } from './store';
 import { Button, Icon, IconButton, type IconName } from './ui';
 import { pageName } from './chrome';
 import { Notice, Picker, type PickerRow } from './picker';
@@ -20,8 +20,8 @@ const matches = (session: RemoteSession, query: string) =>
   [session.label, session.detail, session.group].some(field => field.toLowerCase().includes(query));
 
 /** The page belongs to the connection in view, so each visit to it starts from that connection's whole list. */
-export function RemoteSessions() {
-  const connection = store.selection?.kind === 'remote' ? connectionOf(store.selection.id) : undefined;
+export function RemoteSessions({ connectionId }: { connectionId: string }) {
+  const connection = connectionOf(connectionId);
   const state = connection?.remoteSessions;
   return connection && state ? <RemoteSessionsPage key={connection.id} connection={connection} state={state} /> : null;
 }

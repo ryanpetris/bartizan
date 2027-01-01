@@ -13,6 +13,7 @@ import { applicationMenu } from './application-menu';
 import { Browsers } from './browser';
 import { BrowserWindowController } from './browser-window';
 import { LinkMenus, externalBrowserAvailable, linkURL } from './link-menu';
+import { Popouts } from './popouts';
 import { Overlays } from './overlays';
 import { Menus } from './menus';
 import { themes, type ThemeId } from '../themes';
@@ -71,7 +72,9 @@ async function openWindow() {
   const window = new BrowserWindow({ show: false, width: 1250, height: 820, minWidth: 800, minHeight: 500, title: 'Bartizan', titleBarStyle: 'hidden', titleBarOverlay: process.platform === 'darwin' ? true : titleBarOverlay(), webPreferences: { partition: 'bartizan', preload: join(__dirname, '../preload/preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } });
   const overlays = new Overlays(window, updateTitleBar);
   function updateTitleBar() {
-    if (process.platform !== 'darwin' && !window.isDestroyed()) window.setTitleBarOverlay(titleBarOverlay(overlays.holdsModal()));
+    if (process.platform === 'darwin' || window.isDestroyed()) return;
+    window.setTitleBarOverlay(titleBarOverlay(overlays.holdsModal()));
+    for (const child of popouts.windows.values()) child.window.setTitleBarOverlay(titleBarOverlay());
   }
   nativeTheme.on('updated', updateTitleBar);
   window.once('closed', () => nativeTheme.off('updated', updateTitleBar));
@@ -82,14 +85,16 @@ async function openWindow() {
   window.webContents.session.setPermissionCheckHandler((contents, permission, _origin, details) => contents === window.webContents && permission === 'local-fonts' && details.isMainFrame && details.requestingUrl === origin);
   window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => callback(contents === window.webContents && permission === 'local-fonts' && details.isMainFrame && details.requestingUrl === origin));
   const send = (event: Event) => { if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('event', event); };
+  const popouts = new Popouts(overlays, send, titleBarOverlay);
   let fullscreen: FullscreenMode = false;
   // With background throttling disabled, document.hidden stays false in a minimized window.
-  const monitorVisibility = () => send({ type: 'monitor-visibility', visible: window.isVisible() && !window.isMinimized() });
-  window.on('hide', monitorVisibility).on('show', monitorVisibility).on('minimize', monitorVisibility).on('restore', monitorVisibility);
+  const windowVisibility = () => send({ type: 'window-visibility', visible: window.isVisible() && !window.isMinimized() });
+  window.on('hide', windowVisibility).on('show', windowVisibility).on('minimize', windowVisibility).on('restore', windowVisibility);
   const fullscreenChanged = () => send({ type: 'fullscreen', mode: fullscreen });
   window.on('enter-full-screen', () => { fullscreen ||= 'window'; fullscreenChanged(); });
   window.on('leave-full-screen', () => { fullscreen = false; fullscreenChanged(); });
   const reveal = () => { if (window.isMinimized()) window.restore(); window.focus(); };
+  const focusedPopout = () => [...popouts.windows].find(([, child]) => child.window.isFocused())?.[0];
   let activatedAt = -Infinity;
   let clearAttention: (() => void) | undefined;
   window.on('focus', () => {
@@ -126,7 +131,7 @@ async function openWindow() {
   window.once('closed', declineQuestions);
   window.on('resize', () => browsers.entries.get(browsers.display.visible ?? '')?.render());
   window.on('leave-full-screen', () => {
-    for (const tab of browsers.tabs.values()) tab.leaveFullscreen();
+    for (const tab of browsers.tabs.values()) if (tab.window === window) tab.leaveFullscreen();
     browsers.entries.get(browsers.display.visible ?? '')?.render();
   });
   const applicationOwner = (id: string) => {
@@ -141,7 +146,7 @@ async function openWindow() {
   }));
   handle('retry-application', (id: unknown) => applicationOwner(z.string().parse(id)).retry());
   handle('respond-application', (id: unknown, consentId: unknown, accepted: unknown) => applicationOwner(z.string().parse(id)).respond(z.string().parse(consentId), z.boolean().parse(accepted)));
-  const menus = new Menus(window, overlays, send);
+  const menus = new Menus(window, overlays, send, focusedPopout);
   // Input in the application decides where the keyboard goes ahead of a tab whose selection is still on its way.
   const forgetFocus = () => { for (const entry of browsers.entries.values()) entry.focusing = undefined; };
   window.webContents.on('before-input-event', (_event, input) => { if (input.type === 'keyDown') forgetFocus(); });
@@ -155,7 +160,7 @@ async function openWindow() {
   };
   const setFullscreen = (mode: FullscreenMode) => {
     fullscreen = mode;
-    if (fullscreen === 'window') for (const tab of browsers.tabs.values()) tab.leaveFullscreen();
+    if (fullscreen === 'window') for (const tab of browsers.tabs.values()) if (tab.window === window) tab.leaveFullscreen();
     window.setFullScreen(fullscreen !== false);
     fullscreenChanged();
     if (fullscreen === 'content') {
@@ -163,21 +168,27 @@ async function openWindow() {
       if (tab?.view.getVisible()) tab.view.webContents.focus();
     }
   };
-  const toggleFullscreen = () => setFullscreen(window.isFullScreen() ? false : 'content');
+  const toggleFullscreen = (host = BrowserWindow.getFocusedWindow() ?? window) => {
+    if (host === window) setFullscreen(window.isFullScreen() ? false : 'content');
+    else host.setFullScreen(!host.isFullScreen());
+  };
   const observeFullscreenKey = (contents: Electron.WebContents) => {
-    const owns = () => contents === window.webContents || window.contentView.children.some(view => view instanceof WebContentsView && view.webContents === contents);
+    const owner = () => BrowserWindow.fromWebContents(contents) ?? [window, ...Array.from(popouts.windows.values(), child => child.window)]
+      .find(host => host.contentView.children.some(view => view instanceof WebContentsView && view.webContents === contents));
     const matches = (input: Electron.Input) => input.key === 'F11' && !input.control && !input.alt && !input.meta && !input.shift;
     contents.on('before-input-event', (event, input) => {
-      if (!owns() || !matches(input)) return;
+      if (!matches(input)) return;
+      const host = owner();
+      if (!host) return;
       event.preventDefault();
-      if (input.type === 'keyDown' && !input.isAutoRepeat) toggleFullscreen();
+      if (input.type === 'keyDown' && !input.isAutoRepeat) toggleFullscreen(host);
     });
     // Keyboard capture can bypass before-input-event and deliver keys directly to the page.
     contents.on('input-event', (_event, event) => {
       if (event.type !== 'rawKeyDown' && event.type !== 'keyDown') return;
       // Electron supplies keyboard fields here, but types this event as InputEvent.
       const input = event as Electron.InputEvent & Omit<Electron.Input, 'type'>;
-      if (owns() && matches(input) && !input.isAutoRepeat) toggleFullscreen();
+      if (matches(input) && !input.isAutoRepeat) { const host = owner(); if (host) toggleFullscreen(host); }
     });
   };
   const created = (_event: Electron.Event, contents: Electron.WebContents) => { observeFullscreenKey(contents); menus.observe(contents); };
@@ -187,25 +198,26 @@ async function openWindow() {
   window.once('closed', () => app.off('web-contents-created', created));
   Menu.setApplicationMenu(Menu.buildFromTemplate(applicationMenu(process.platform === 'darwin', pageShortcut, () => {
     if (!overlays.holdsModal() && !overlays.visible('popup')) send({ type: 'open-settings' });
-  }, toggleFullscreen)));
-  const linkMenus = new LinkMenus(menus, connections, browsers, serialize, id => send({ type: 'select-browser', id }), (message, id, label) => reportError('link', message, id, label));
+  }, () => toggleFullscreen())));
+  const linkMenus = new LinkMenus(menus, connections, browsers, serialize, id => { if (focusedPopout()) reveal(); send({ type: 'select-browser', id }); }, (message, id, label) => reportError('link', message, id, label));
   // Text fields of the application and its dialogs have a menu of their own; the address field's names the page it shows.
   // A terminal's input is a text field too, but the terminal has its own handling of the mouse.
   const fieldMenu = (contents: Electron.WebContents) => contents.on('context-menu', (_event, params) => {
     if (!params.isEditable) return;
-    const field: Promise<unknown> = contents === window.webContents
+    const field: Promise<unknown> = contents === window.webContents || BrowserWindow.fromWebContents(contents)?.webContents === contents
       ? contents.executeJavaScript('(() => { const field = document.activeElement; return field?.closest(".xterm") ? "terminal" : field?.matches("input.address") ? { url: field.dataset.url ?? "" } : "field"; })()')
       : Promise.resolve('field');
     void field.then(kind => {
       if (kind === 'terminal') return;
       const address = typeof kind === 'object' && kind && 'url' in kind && typeof kind.url === 'string' ? kind.url : undefined;
-      return linkMenus.field(contents, params, address === undefined ? undefined : { url: address, go: text => send({ type: 'paste-and-go', text }) });
+      const tabId = [...popouts.windows.values()].find(child => child.window.webContents === contents)?.tab?.info.id;
+      return linkMenus.field(contents, params, address === undefined ? undefined : { url: address, go: text => send({ type: 'paste-and-go', text, tabId }) });
     }).catch(() => {});
   });
   overlays.created = fieldMenu;
   fieldMenu(window.webContents);
   const point = z.strictObject({ x: z.number().finite(), y: z.number().finite() });
-  handle('link-menu', (id: unknown, url: unknown, at: unknown) => linkMenus.show(window.webContents, terminalConnection(id), z.union([z.string(), z.array(z.string()).max(64)]).parse(url), point.parse(at)));
+  handle('link-menu', (id: unknown, url: unknown, at: unknown) => linkMenus.show((BrowserWindow.getFocusedWindow() ?? window).webContents, terminalConnection(id), z.union([z.string(), z.array(z.string()).max(64)]).parse(url), point.parse(at)));
   handle('menu-chosen', (id: unknown, item: unknown) => menus.choose(z.number().int().parse(id), z.number().int().nullable().parse(item)));
   handle('open-link', (id: unknown, url: unknown) => linkMenus.open(terminalConnection(id), linkURL(z.string().parse(url)), undefined, `terminal:${id}`));
   handle('order-items', (id, keys) => {
@@ -256,24 +268,67 @@ async function openWindow() {
   const dimension = z.number().int().nonnegative();
   const boundsSchema = z.object({ x: dimension, y: dimension, width: dimension, height: dimension }).refine(bounds =>
     Object.values(bounds).every(value => Math.round(value * window.webContents.getZoomFactor()) <= 0x7fffffff));
-  handle('show-browser', (id, bounds, tools) => {
-    const parsed = boundsSchema.optional().safeParse(bounds), parsedTools = boundsSchema.optional().safeParse(tools);
-    if (parsed.success && parsedTools.success && (id === null || typeof id === 'string')) browsers.show(id, parsed.data, parsedTools.data);
+  handle('popout', (key, action, tabId) => {
+    if (typeof key !== 'string') return;
+    const child = popouts.windows.get(key);
+    if (!child) return;
+    const host = child.window;
+    switch (action) {
+      case 'show':
+        if (typeof tabId === 'string') {
+          child.tab = browsers.tabs.get(tabId);
+          child.tab?.moveTo(host);
+        }
+        host.show();
+        break;
+      case 'focus-main': reveal(); break;
+      case 'focus':
+        if (host.isMinimized()) host.restore();
+        host.focus();
+        break;
+      case 'fullscreen': host.setFullScreen(!host.isFullScreen()); break;
+      case 'return':
+        if (host.isFocused()) reveal();
+        popouts.close(key);
+        break;
+    }
   });
-  handle('overlay', (name, bounds) => {
+  handle('show-browser', (id, bounds, tools, key) => {
+    const parsed = boundsSchema.optional().safeParse(bounds), parsedTools = boundsSchema.optional().safeParse(tools);
+    if (!parsed.success || !parsedTools.success || (id !== null && typeof id !== 'string')) return;
+    if (typeof key === 'string') popouts.windows.get(key)?.tab?.place(id ? parsed.data : undefined, parsedTools.data);
+    else browsers.show(id, parsed.data, parsedTools.data);
+  });
+  handle('overlay', (name, bounds, key) => {
     const parsedName = z.enum(overlayNames).safeParse(name), parsed = boundsSchema.nullable().safeParse(bounds);
-    if (parsedName.success && parsed.success) overlays.show(parsedName.data, parsed.data);
+    if (!parsedName.success || !parsed.success) return;
+    const child = typeof key === 'string' ? popouts.windows.get(key) : undefined;
+    if (name === 'popup' || name === 'tooltip') {
+      const host = child?.window ?? window;
+      overlays.show(name, parsed.data, host);
+    } else if (typeof key === 'string') child?.overlays.show(parsedName.data, parsed.data);
+    else {
+      if (name === 'modal' && parsed.data && !overlays.holdsModal() && focusedPopout()) reveal();
+      overlays.show(parsedName.data, parsed.data);
+    }
   });
   window.webContents.on('will-navigate', event => { if (!developmentURL || event.url !== origin) event.preventDefault(); });
-  window.webContents.setWindowOpenHandler(overlays.open);
+  window.webContents.setWindowOpenHandler(details => {
+    const { features, url, frameName } = details;
+    if (url === 'about:blank' && !frameName && /^popout-[a-f0-9-]+$/.test(features) && !popouts.windows.has(features))
+      return popouts.open(features);
+    const match = /^(popout-[a-f0-9-]+)-(overlay-(?:suggestions|status))$/.exec(features);
+    if (match) return popouts.windows.get(match[1])?.overlays.open({ ...details, features: match[2] }) ?? { action: 'deny' };
+    return overlays.open(details);
+  });
   const recoveries: number[] = [];
   let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
-  window.webContents.on('did-navigate', () => { browsers.show(null); overlays.close(); declineQuestions(); });
+  window.webContents.on('did-navigate', () => { browsers.show(null); popouts.closeAll(); overlays.close(); declineQuestions(); });
   window.webContents.on('render-process-gone', (_event, details) => {
     graphicsLog('renderer-process-gone', { reason: details.reason, exitCode: details.exitCode });
     declineQuestions();
     if (window.isDestroyed()) return;
-    browsers.show(null); overlays.close(); browsers.forgetFavicons();
+    browsers.show(null); popouts.closeAll(); overlays.close(); browsers.forgetFavicons();
     if (!['crashed', 'killed', 'oom', 'abnormal-exit'].includes(details.reason)) return;
     const now = Date.now();
     while (recoveries.length && now - recoveries[0]! >= 30000) recoveries.shift();
@@ -298,11 +353,12 @@ async function openWindow() {
       send({ type: 'confirm-quit' });
       return;
     }
+    popouts.closeAll();
     clearTimeout(recoveryTimer); closing = starting.then(backend => backend.close());
   });
   return {
     create(info, request, changed) {
-      const owned = new Browsers(info, request, changed, browsers, window, (id, action) => send({ type: 'browser-shortcut', id, action }), send);
+      const owned = new Browsers(info, request, changed, browsers, window, (id, action, tabId) => send({ type: 'browser-shortcut', id, action, tabId }), send);
       owned.added = () => overlays.raise();
       owned.openPopup = (id, url, from) => linkMenus.open(id, url, undefined, `session:${from}`);
       owned.openExternal = (id, url) => linkMenus.external(id, url);
@@ -336,7 +392,6 @@ async function openWindow() {
         graphicsLog(`terminal-${value.event}`, value.backend ? { renderer: value.backend } : {});
         return undefined;
       }
-      if (method === 'monitor' && (!window.isVisible() || window.isMinimized())) return backend.request(method, [null]);
       return backend.request(method, args);
     });
   });

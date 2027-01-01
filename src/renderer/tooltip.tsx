@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { Popup, popupOpen, windowRect } from './popup';
-import { watchOverlays } from './overlay';
+import { watchChildDocuments } from './overlay';
 import { useStore } from './store';
 
 /**
@@ -150,7 +150,7 @@ function watch(target: Document) {
   target.defaultView?.addEventListener('resize', () => { if (mine()) hide(); });
 }
 watch(document);
-watchOverlays(watch);
+watchChildDocuments(watch);
 
 /** Room between a tooltip and its control, more than the tooltip layer leaves around it, so the layer stays off the control. */
 const gap = 6;
@@ -200,7 +200,7 @@ export function Tooltip() {
     ? { ...box, x: box.x - gap, width: box.width + 2 * gap }
     : { ...box, y: box.y - gap, height: box.height + 2 * gap };
   return (
-    <Popup anchor={around} side={side} tooltip className="tooltip" role="tooltip">
+    <Popup anchor={{ ...around, ownerDocument: tip.anchor.ownerDocument }} side={side} tooltip className="tooltip" role="tooltip">
       {tip.text && <span className="tooltip-text">{tip.text}</span>}
       {tip.shortcut && <kbd className="tooltip-shortcut">{tip.shortcut}</kbd>}
     </Popup>

@@ -1,8 +1,9 @@
+import { createPortal } from 'react-dom';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type RFB from '@novnc/novnc';
 import type { Credentials } from '@novnc/novnc';
 import { normalizeHost, type VncSession } from '../shared';
-import { api, store, render, run, report, connectionOf, describeError, dialogOpen, onViewActivated, openVnc, vncName } from './store';
+import { mainSelection, popouts, type Popout, api, store, render, run, report, connectionOf, describeError, dialogOpen, onViewActivated, openVnc, vncName } from './store';
 import { Button, Icon, IconButton, NumberField, wholeNumber, SecretInput, useUnsavedNotice } from './ui';
 import { openModal } from './dialogs';
 import { openMenu } from './menu';
@@ -109,7 +110,7 @@ export function closeVnc(vnc: VncSession) {
   void run('vnc', api.closeVnc(vnc.connectionId, vnc.id), vnc.connectionId);
 }
 const current = () => {
-  const s = store.selection;
+  const s = mainSelection();
   return s?.kind === 'vnc' ? store.state.vncs.find((v) => v.id === s.id) : undefined;
 };
 
@@ -145,7 +146,7 @@ function create(RFBViewer: typeof RFB, vnc: VncSession): Viewer {
   // listeners run before noVNC's on its canvas and keep the pointer and touches from reaching it, so the desktop sees no
   // presses or moves.
   let drag: { x: number; y: number } | undefined;
-  const panning = () => current()?.id === vnc.id && controlsOf(vnc.id).pan;
+  const panning = () => !element.hidden && controlsOf(vnc.id).pan;
   const block = (event: Event) => {
     if (drag || panning()) event.stopPropagation();
   };
@@ -159,7 +160,7 @@ function create(RFBViewer: typeof RFB, vnc: VncSession): Viewer {
   });
   element.addEventListener('pointermove', (event) => {
     if (!drag) return;
-    host.scrollBy(drag.x - event.clientX, drag.y - event.clientY);
+    element.parentElement!.scrollBy(drag.x - event.clientX, drag.y - event.clientY);
     drag = { x: event.clientX, y: event.clientY };
   });
   element.addEventListener('lostpointercapture', () => {
@@ -199,8 +200,9 @@ function create(RFBViewer: typeof RFB, vnc: VncSession): Viewer {
     clearVncCredentials(viewer);
     viewer.state = 'connected';
     render();
+    const document = element.ownerDocument;
     const focused = document.activeElement;
-    if (current()?.id === vnc.id && !dialogOpen() && (focused === document.body || element.closest('.vnc-view')?.contains(focused)))
+    if (!element.hidden && !dialogOpen() && (focused === document.body || element.closest('.vnc-view')?.contains(focused)))
       requestAnimationFrame(() => rfb.focus({ preventScroll: true }));
   });
   rfb.addEventListener('disconnect', ({ detail }) => {
@@ -272,7 +274,17 @@ function update() {
   }
   for (const id of controls.keys()) if (!store.state.vncs.some((v) => v.id === id)) controls.delete(id);
   const shown = current()?.id;
-  for (const [id, viewer] of viewers) apply(viewer, controlsOf(id), id === shown);
+  for (const [id, viewer] of viewers) {
+    const child = popouts.get('vnc:' + id);
+    const target = child?.content.querySelector<HTMLElement>('.vnc-host') ?? host;
+    const moved = viewer.element.parentElement !== target;
+    if (moved) target.append(viewer.element);
+    apply(viewer, controlsOf(id), !!child || id === shown, child?.fullscreen ?? (store.fullscreen === 'content'));
+    if (moved && !viewer.element.hidden) {
+      target.scrollTo(...(viewer.scroll ?? [0, 0]));
+      viewer.rfb.focus({ preventScroll: true });
+    }
+  }
   // The view is shared, so each desktop scrolls back to where it was as it shows again.
   if (shown !== shownBefore) {
     shownBefore = shown;
@@ -284,11 +296,11 @@ function update() {
  * which noVNC would ask for. noVNC drops requests while the desktop is view-only, so it asks again as input returns. A
  * hidden desktop, like one that turns view-only or shows without the toolbar, releases the modifiers it holds.
  */
-function apply(viewer: Viewer, settings: Controls, shown: boolean) {
+function apply(viewer: Viewer, settings: Controls, shown: boolean, fullscreen: boolean) {
   const { rfb, element } = viewer;
   const resize = shown && settings.scaling === 'remote' && !settings.viewOnly;
   if (!resize) rfb.resizeSession = false;
-  if (!shown || settings.viewOnly || store.fullscreen === 'content') release(viewer);
+  if (!shown || settings.viewOnly || fullscreen) release(viewer);
   element.hidden = !shown;
   if (rfb.viewOnly !== settings.viewOnly) rfb.viewOnly = settings.viewOnly;
   if (rfb.showDotCursor !== settings.dotCursor) rfb.showDotCursor = settings.dotCursor;
@@ -326,6 +338,7 @@ function setControls(vnc: VncSession, change: Partial<Controls>) {
 }
 /** Zooms the desktop in view, keeping the point at the centre of the view in place. */
 function zoomTo(vnc: VncSession, percent: number) {
+  const host = viewerOf(vnc)!.element.parentElement!;
   const x = (host.scrollLeft + host.clientWidth / 2) / host.scrollWidth,
     y = (host.scrollTop + host.clientHeight / 2) / host.scrollHeight;
   Object.assign(controlsOf(vnc.id), { scaling: 'zoom', zoom: Math.min(zoomRange.max, Math.max(zoomRange.min, percent)) });
@@ -359,20 +372,49 @@ onViewActivated(() => {
   else host.closest<HTMLElement>('.vnc-view')?.focus();
 });
 export function Vncs() {
+  useLayoutEffect(update);
+  return <>
+    <Desktop />
+    {[...popouts.values()].filter(child => child.row.kind === 'vnc').map(child =>
+      createPortal(<Desktop child={child} />, child.content, child.key))}
+  </>;
+}
+function Desktop({ child }: { child?: Popout }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    if (child) {
+      // noVNC captures drags on the window that loaded it. Send it the physical events
+      // from the detached desktop and let its proxy dispatch them to the canvas.
+      const view = child.content.ownerDocument.defaultView!;
+      const forward = (event: MouseEvent) => {
+        const capture = (document as Document & { captureElement?: Element }).captureElement;
+        if (!event.isTrusted || capture?.ownerDocument !== view.document) return;
+        event.stopPropagation();
+        window.dispatchEvent(new MouseEvent(event.type, event));
+      };
+      view.addEventListener('mousemove', forward, true);
+      view.addEventListener('mouseup', forward, true);
+      return () => {
+        view.removeEventListener('mousemove', forward, true);
+        view.removeEventListener('mouseup', forward, true);
+      };
+    }
     ref.current!.append(host);
     return () => host.remove();
-  }, []);
-  useLayoutEffect(update);
-  const vnc = current(),
+  }, [child]);
+  const vnc = child ? store.state.vncs.find(v => v.id === child.row.id) : current(),
     status = vnc && vncStatus(vnc),
     error = vnc && status === 'closed' ? vncError(vnc) : undefined;
   return (
     <section className="view vnc-view" tabIndex={-1} aria-labelledby="view-title" hidden={!vnc}>
       {vnc && status === 'connected' && <Toolbar key={vnc.id} vnc={vnc} viewer={viewerOf(vnc)!} />}
       <div className="vnc-body">
-        <div ref={ref} className="vnc-frame" />
+        <div ref={ref} className="vnc-frame">
+          {child && <div className="vnc-host" onScroll={({ currentTarget }) => {
+            const viewer = viewers.get(child.row.id);
+            if (viewer) viewer.scroll = [currentTarget.scrollLeft, currentTarget.scrollTop];
+          }} />}
+        </div>
         {vnc && status !== 'connected' && (
           <div className="vnc-status empty-state empty-view">
             <span className="empty-mark">
@@ -415,6 +457,19 @@ function Toolbar({ vnc, viewer }: { vnc: VncSession; viewer: Viewer }) {
     input = settings.viewOnly ? undefined : viewer,
     percent = settings.scaling === 'zoom' ? settings.zoom : shownScale(viewer);
   const [draft, setDraft] = useState<string>();
+  const child = popouts.get('vnc:' + vnc.id);
+  useLayoutEffect(() => {
+    if (!child) return;
+    // noVNC's observer belongs to the original window. Refit the live canvas in its new document.
+    const view = child.content.ownerDocument.defaultView!;
+    const observer = new view.ResizeObserver(() => {
+      viewer.rfb.scaleViewport = true;
+      if (viewer.rfb.resizeSession) viewer.rfb.resizeSession = true;
+      render();
+    });
+    observer.observe(viewer.element);
+    return () => observer.disconnect();
+  }, [child, viewer]);
   useEffect(
     () => () => {
       if (clipboardShown === vnc.id) clipboardShown = undefined;
@@ -434,7 +489,7 @@ function Toolbar({ vnc, viewer }: { vnc: VncSession; viewer: Viewer }) {
     render();
   };
   return (
-    <div className="vnc-toolbar" hidden={store.fullscreen === 'content'}>
+    <div className="vnc-toolbar" hidden={popouts.get('vnc:' + vnc.id)?.fullscreen ?? (store.fullscreen === 'content')}>
       <Select
         className="vnc-scaling"
         aria-label="Scaling"
@@ -521,14 +576,12 @@ function Toolbar({ vnc, viewer }: { vnc: VncSession; viewer: Viewer }) {
           }}
         />
         <IconButton
-          ref={(node) => {
-            clipboardButton = node;
-          }}
           icon="clipboard"
           label="Clipboard"
           aria-haspopup="dialog"
           aria-expanded={clipboardShown === vnc.id}
-          onClick={() => {
+          onClick={event => {
+            clipboardButton = event.currentTarget;
             if (clipboardShown === vnc.id) closeClipboard();
             else {
               clipboardShown = vnc.id;
@@ -574,8 +627,9 @@ function ClipboardPanel({ vnc, settings, input }: { vnc: VncSession; settings: C
     const press = (event: PointerEvent) => {
       if (!panel.current?.contains(event.target as Node)) closeClipboard();
     };
-    addEventListener('pointerdown', press, true);
-    return () => removeEventListener('pointerdown', press, true);
+    const root = panel.current!.ownerDocument;
+    root.addEventListener('pointerdown', press, true);
+    return () => root.removeEventListener('pointerdown', press, true);
   }, []);
   return (
     <>

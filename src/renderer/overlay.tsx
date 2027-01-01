@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import type { Popout } from './store';
+import { useContext, createContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Bounds, OverlayName } from '../shared';
 import { api, store, render, dialogOpen, dialogHost } from './store';
@@ -7,10 +8,11 @@ import { holdPage } from './dialogs';
 /** Where each overlay's document is in this window while it shows. */
 export const documentOrigins = new WeakMap<Document, { x: number; y: number }>();
 /** Each overlay's document once its styles have loaded, or nothing when the overlay could not open. */
-const documents = new Map<OverlayName, Promise<Document | undefined>>();
+export const OverlayOwner = createContext<Popout | undefined>(undefined);
+const documents = new Map<string, Promise<Document | undefined>>();
 const watchers = new Set<(target: Document) => void>();
-/** Calls `watch` with each overlay's document as it becomes ready, and with those already open. */
-export function watchOverlays(watch: (target: Document) => void) {
+/** Calls `watch` with each child document as it becomes ready, and with already open overlays. */
+export function watchChildDocuments(watch: (target: Document) => void) {
   watchers.add(watch);
   for (const ready of documents.values()) void ready.then((target) => target && watch(target));
 }
@@ -18,31 +20,34 @@ export function watchOverlays(watch: (target: Document) => void) {
  * An overlay is a blank child window that the main process shows as a transparent view above the pages. It shares this
  * window's process, so this window styles it and renders into it.
  */
-function open(name: OverlayName) {
-  let ready = documents.get(name);
+function open(name: OverlayName, owner?: Popout) {
+  const key = owner ? `${owner.key}-overlay-${name}` : `overlay-${name}`;
+  let ready = documents.get(key);
   if (!ready) {
     // A reloaded page opens a fresh overlay even if the previous one is still closing.
-    const child = window.open('about:blank', '_blank', `overlay-${name}`);
+    const child = window.open('about:blank', '_blank', key);
     ready = child
-      ? prepare(child.document, name).then((target) => {
-          for (const watch of watchers) watch(target);
-          return target;
-        })
+      ? prepare(child.document, ['overlay', `overlay-${name}`], owner?.styles.signal)
       : Promise.resolve(undefined);
-    documents.set(name, ready);
+    documents.set(key, ready);
+    owner?.styles.signal.addEventListener('abort', () => documents.delete(key));
   }
   return ready;
 }
-async function prepare(target: Document, name: OverlayName) {
+export async function prepare(target: Document, classes: string[], popped?: AbortSignal) {
   const root = target.documentElement;
   // The application sets its fonts and appearance on its root element.
   const mirror = () => {
     for (const { name } of [...root.attributes]) root.removeAttribute(name);
     for (const { name, value } of document.documentElement.attributes) root.setAttribute(name, value);
-    root.classList.add('overlay', `overlay-${name}`);
+    root.classList.add(...classes);
+    if (popped) delete root.dataset.fullscreen;
   };
   mirror();
-  new MutationObserver(mirror).observe(document.documentElement, { attributes: true });
+  const attributes = new MutationObserver(mirror);
+  attributes.observe(document.documentElement, { attributes: true });
+  const styles = new MutationObserver(() => void copy());
+  popped?.addEventListener('abort', () => { attributes.disconnect(); styles.disconnect(); });
   // The overlay keeps its own copy of each of this window's stylesheets, in the same order.
   const copies = new Map<Element, Element>(),
     loads = new WeakMap<Element, Promise<unknown>>();
@@ -68,9 +73,10 @@ async function prepare(target: Document, name: OverlayName) {
     return loaded.then(() => { for (const [, node] of removed) node.remove(); });
   };
   await copy();
+  for (const watch of watchers) watch(target);
   // Vite updates styles in this window as their sources change.
-  if (process.env.NODE_ENV === 'development')
-    new MutationObserver(() => void copy()).observe(document.head, { childList: true, subtree: true, characterData: true });
+  if (process.env.NODE_ENV === 'development' && !popped?.aborted)
+    styles.observe(document.head, { childList: true, subtree: true, characterData: true });
   return target;
 }
 
@@ -85,14 +91,19 @@ export function Overlay({
   place,
   onLeave,
   overDialogs = false,
+  host,
   children,
 }: {
   name: OverlayName;
   place: (size: { width: number; height: number }) => Bounds | undefined;
   onLeave?: () => void;
   overDialogs?: boolean;
+  host?: Popout;
   children: ReactNode;
 }) {
+  const owner = useContext(OverlayOwner);
+  const parent = host ?? owner;
+  const root = parent?.content.ownerDocument ?? document;
   const [target, setTarget] = useState<Document>();
   const surface = useRef<HTMLDivElement>(null),
     shown = useRef('null');
@@ -103,10 +114,10 @@ export function Overlay({
       ? { x: Math.max(0, Math.round(bounds.x)), y: Math.max(0, Math.round(bounds.y)), width: Math.ceil(bounds.width), height: Math.ceil(bounds.height) }
       : null;
     if (rounded && target) documentOrigins.set(target, rounded);
-    const key = JSON.stringify(rounded);
+    const key = rounded ? JSON.stringify([parent?.key, rounded]) : 'null';
     if (key === shown.current) return;
     shown.current = key;
-    api.overlay(name, rounded);
+    api.overlay(name, rounded, parent?.key);
   };
   const latest = useRef(sync),
     leave = useRef(onLeave);
@@ -116,11 +127,11 @@ export function Overlay({
   const wanted = Boolean(children) || Boolean(target);
   useLayoutEffect(() => {
     if (!wanted) return;
-    void open(name).then(setTarget);
+    void open(name, owner).then(setTarget);
   }, [name, wanted]);
   useLayoutEffect(
     () => () => {
-      if (shown.current !== 'null') api.overlay(name, null);
+      if (shown.current !== 'null') api.overlay(name, null, owner?.key);
     },
     [name],
   );
@@ -132,17 +143,17 @@ export function Overlay({
     const observer = new view.ResizeObserver(resync);
     observer.observe(surface.current);
     // Focus moves between this window and the overlay with a blur in one and, a little later, the focus in the other.
-    const left = () => setTimeout(() => { if (!document.hasFocus() && !target.hasFocus()) leave.current?.(); }, 150);
-    addEventListener('resize', resync);
-    addEventListener('blur', left);
+    const left = () => setTimeout(() => { if (!root.hasFocus() && !target.hasFocus()) leave.current?.(); }, 150);
+    root.defaultView!.addEventListener('resize', resync);
+    root.defaultView!.addEventListener('blur', left);
     view.addEventListener('blur', left);
     return () => {
       observer.disconnect();
-      removeEventListener('resize', resync);
-      removeEventListener('blur', left);
+      root.defaultView?.removeEventListener('resize', resync);
+      root.defaultView?.removeEventListener('blur', left);
       view.removeEventListener('blur', left);
     };
-  }, [target]);
+  }, [target, root]);
   return target ? createPortal(<div ref={surface} className="overlay-surface">{children}</div>, target.body) : null;
 }
 

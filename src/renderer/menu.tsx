@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Event, MenuEntry } from '../shared';
-import { api, render, sessionColor, store, useStore } from './store';
+import { api, popouts, render, sessionColor, store, useStore } from './store';
 import { Icon, colorStyle, type IconName } from './ui';
 import { Popup, closedByPress, windowRect, type Point } from './popup';
 
@@ -52,7 +52,7 @@ export function connectionChanges(connectionId: string) {
   return () => status() !== opened;
 }
 /** Shows the menu of a `menu` event, which the main process or the web client acts on. */
-export function showMenu({ id, items, x, y, connectionId }: Extract<Event, { type: 'menu' }>) {
+export function showMenu({ id, key, items, x, y, connectionId }: Extract<Event, { type: 'menu' }>) {
   let reported = false;
   const report = (item: number | null) => {
     if (reported) return;
@@ -74,7 +74,8 @@ export function showMenu({ id, items, x, y, connectionId }: Extract<Event, { typ
             action: entry.disabled || entry.submenu ? undefined : () => report(entry.id),
           },
     );
-  openMenu({ x, y }, convert(items), { closed: () => report(null), stale: connectionId === undefined ? undefined : connectionChanges(connectionId) });
+  const ownerDocument = key ? [...popouts.values()].find(child => child.key === key)?.content.ownerDocument : document;
+  openMenu({ x, y, ownerDocument }, convert(items), { closed: () => report(null), stale: connectionId === undefined ? undefined : connectionChanges(connectionId) });
 }
 
 /** The open menu, drawn in the popup layer. */

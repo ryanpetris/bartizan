@@ -21,9 +21,9 @@ export const interfaceFontFamily = (name: string) =>
       ? `${quoteFont(name)}, system-ui, sans-serif`
       : 'system-ui, sans-serif';
 /** Waits for the regular, bold, italic and bold italic faces of a font list at a size; a failed load leaves the fallbacks. */
-export const loadFontStyles = (family: string, size: number) =>
+export const loadFontStyles = (family: string, size: number, fonts = document.fonts) =>
   Promise.all(
-    ['', 'bold ', 'italic ', 'italic bold '].map((style) => document.fonts.load(`${style}${size}px ${family}`)),
+    ['', 'bold ', 'italic ', 'italic bold '].map((style) => fonts.load(`${style}${size}px ${family}`)),
   ).then(
     () => {},
     () => {},

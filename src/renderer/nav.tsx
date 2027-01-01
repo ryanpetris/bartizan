@@ -1,4 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useRef, type CSSProperties, type HTMLAttributes, type ReactNode, type SyntheticEvent } from 'react';
+import { windowAction } from './windows';
+import { popouts, rows } from './store';
 import { applications, browserSessionName, pageAddress, type BrowserAction, type Connection, type Workspace, type BrowserTab, type TerminalSession, type VncSession } from '../shared';
 import { Icon, IconButton, colorStyle, distinctLabels, moveFocus, keyHint, pageHint, type IconName } from './ui';
 import {
@@ -196,12 +198,18 @@ export function orderable(scope: string, key: string, { actions = [], closing = 
       event.preventDefault();
       const keys = scopeKeys(scope),
         index = keys.indexOf(key);
-      openMenu(handle, menuGroups(actions, [
+      const action = rowAction(handle);
+      openMenu(handle, menuGroups(actions, action ? [action] : [], [
         { label: horizontal() ? 'Move Left' : 'Move Up', disabled: index <= 0, action: () => moveBy(-1) },
         { label: horizontal() ? 'Move Right' : 'Move Down', disabled: index < 0 || index >= keys.length - 1, action: () => moveBy(1) },
       ], closing), { stale: connectionId === undefined ? undefined : connectionChanges(connectionId) });
     },
   } as HTMLAttributes<HTMLElement>;
+}
+function rowAction(handle: HTMLElement) {
+  const { kind, id } = handle.dataset;
+  const row = rows().find(r => r.tab ? kind === 'tab' && r.tab === id : r.kind === kind && r.id === id);
+  return row && windowAction(row);
 }
 function Row({
   kind,
@@ -249,6 +257,7 @@ function Row({
   'data-workspace'?: string;
 }) {
   const titled = useContext(LabelTitles);
+  const popped = popouts.has(`${kind}:${id}`);
   const ordinal = useContext(ConsoleOrdinals)?.get(`${kind}:${id}`);
   return (
     <Tag
@@ -260,6 +269,14 @@ function Row({
         type="button"
         className="nav-item"
         data-kind={kind}
+        data-popped={popped ? '' : undefined}
+        onContextMenu={event => {
+          if (event.currentTarget.closest('[data-order-key]')) return;
+          const action = rowAction(event.currentTarget);
+          if (!action) return;
+          event.preventDefault();
+          openMenu(event.currentTarget, [action]);
+        }}
         data-id={id}
         aria-current={current}
         aria-keyshortcuts={ordinal === undefined ? undefined : `Control+Alt+${ordinal}`}
@@ -275,7 +292,7 @@ function Row({
         data-tooltip={titled ? iconTooltip : tooltip}
         {...props}
       >
-        <span className="nav-icon">{icon}</span>
+        <span className="nav-icon">{popped ? <Icon name="external" /> : icon}</span>
         <span className="nav-label" data-number={ordinal}>{label}</span>
         <span className="nav-meta">{meta}</span>
         {attention && bell}

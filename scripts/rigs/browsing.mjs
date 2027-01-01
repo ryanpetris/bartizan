@@ -251,7 +251,7 @@ await withDirectory('browsing', async (directory, cleanup) => {
   assert.equal(await inPage(contents => contents.isAudioMuted()), true);
   await row.click({ button: 'right' });
   const external = (await app.state()).capabilities.externalBrowser;
-  await expect.poll(menuLabels).toEqual(['Reload', 'Duplicate Tab', 'Copy Address', ...external ? ['Open in External Browser'] : [], '-', 'Unmute Tab', '-', 'Reopen Closed Tab', '-', 'Move Up (disabled)', 'Move Down (disabled)', '-', 'Close Tab', 'Close Other Tabs (disabled)', 'Close Tabs Below (disabled)']);
+  await expect.poll(menuLabels).toEqual(['Reload', 'Duplicate Tab', 'Copy Address', ...external ? ['Open in External Browser'] : [], '-', 'Unmute Tab', '-', 'Reopen Closed Tab', '-', 'Pop Out', '-', 'Move Up (disabled)', 'Move Down (disabled)', '-', 'Close Tab', 'Close Other Tabs (disabled)', 'Close Tabs Below (disabled)']);
   await choose('Unmute Tab');
   await waitState(s => !tabOf(s).muted, 'unmuted tab');
   console.log(`A tab playing sound${audible ? '' : ' (reported by the rig)'} shows a control that mutes it.`);

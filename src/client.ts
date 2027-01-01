@@ -31,7 +31,8 @@ return {
   answerQuestion: (id, proceed) => notify('answer-question', id, proceed),
   setFullscreen: mode => call('set-fullscreen', mode),
   settings: patch => call('settings', patch),
-  monitor: id => call('monitor', id),
+  popout: (key, action, tab) => notify('popout', key, action, tab),
+  monitor: (id, scope) => call('monitor', id, scope),
   details: id => call('details', id),
   connect: target => call('connect', target),
   disconnect: id => call('disconnect', id),
@@ -80,8 +81,8 @@ return {
   browser: (id, action, tab, url) => call('browser', id, action, tab, url),
   find: (id, tab, request) => call('find', id, tab, request),
   saveDownload: (workspace, id, destination) => call('save-download', workspace, id, destination),
-  showBrowser: (id, bounds, tools) => notify('show-browser', id, bounds, tools),
-  overlay: (name, bounds) => notify('overlay', name, bounds),
+  showBrowser: (id, bounds, tools, key) => notify('show-browser', id, bounds, tools, key),
+  overlay: (name, bounds, key) => notify('overlay', name, bounds, key),
   onEvent: transport.onEvent,
 };
 }

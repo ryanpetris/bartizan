@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, useLayoutEffect, type RefObject } from 'react';
 import { cut, errorMessageLimit } from './error-log';
 import {
   type State,
@@ -70,6 +70,11 @@ const activations = new Set<() => void>();
 export function onViewActivated(callback: () => void) {
   activations.add(callback);
   return () => { activations.delete(callback); };
+}
+export function useViewFocus(target: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => onViewActivated(() => {
+    if (target.current?.ownerDocument === document) target.current.focus();
+  }), [target]);
 }
 /** Moves focus into the rendered view if `when` still holds and focus has not moved elsewhere. */
 export function focusView(when = () => true) {
@@ -361,6 +366,21 @@ export const activeConnection = (profileId?: string) =>
 
 /** A visible navigation row: a connection, a terminal, a VNC tab, or a browser tab. */
 export type Row = { kind: 'connection' | 'terminal' | 'files' | 'vnc' | 'browser' | 'remote' | 'transfers' | 'monitor' | 'details'; id: string; tab?: string; connectionId: string };
+export type Popout = {
+  key: string;
+  row: Row;
+  content: HTMLElement;
+  styles: AbortController;
+  visible: boolean;
+  fullscreen: boolean;
+};
+export const popouts = new Map<string, Popout>();
+export const rowKey = (row: Row) => row.tab ? 'tab:' + row.tab : row.kind + ':' + row.id;
+export const selectedWindowRow = () => store.selection && selectedRow(store.selection);
+export const detached = (row = selectedWindowRow()) => row && popouts.get(rowKey(row));
+export const mainSelection = () => detached() ? undefined : store.selection;
+
+
 export const sameRow = (a: Row, b: Row) => a.kind === b.kind && a.id === b.id && a.tab === b.tab;
 /** Visible rows in navigation order, each connection first; a browser session contributes its tabs in session order. */
 function groupRows({ connection, entries }: Group): Row[] {

@@ -7,6 +7,7 @@ import { overlayNames, type Bounds, type OverlayName } from '../shared';
  * shares its process, and draws into that document itself; an overlay has no preload and takes no part in IPC.
  */
 export class Overlays {
+  private hosts = new Map<OverlayName, BrowserWindow>();
   private views = new Map<OverlayName, WebContentsView>();
   /** `created` is told of each overlay's document as it opens. */
   created?: (contents: Electron.WebContents) => void;
@@ -60,17 +61,21 @@ export class Overlays {
     };
   };
   /** Shows an overlay at a place in the application page, above every other view, or hides it; focus inside a hidden overlay returns to the application. */
-  show(name: OverlayName, bounds: Bounds | null) {
+  show(name: OverlayName, bounds: Bounds | null, host = this.window) {
     const view = this.views.get(name);
     if (!view || view.webContents.isDestroyed()) return;
     if (!bounds || !bounds.width || !bounds.height) {
-      if (view.webContents.isFocused()) this.window.webContents.focus();
+      if (view.webContents.isFocused()) (this.hosts.get(name) ?? this.window).webContents.focus();
       view.setVisible(false);
       if (name === 'modal') this.modalChanged();
       return;
     }
+    if (host !== (this.hosts.get(name) ?? this.window)) {
+      (this.hosts.get(name) ?? this.window).contentView.removeChildView(view);
+      this.hosts.set(name, host);
+    }
     // An overlay's document takes the application page's zoom, so its sizes mean what the page's do.
-    const zoom = this.window.webContents.getZoomFactor(), appearing = !view.getVisible();
+    const zoom = host.webContents.getZoomFactor(), appearing = !view.getVisible();
     if (view.webContents.getZoomFactor() !== zoom) view.webContents.setZoomFactor(zoom);
     view.setBounds({ x: Math.round(bounds.x * zoom), y: Math.round(bounds.y * zoom), width: Math.round(bounds.width * zoom), height: Math.round(bounds.height * zoom) });
     view.setVisible(true);
@@ -78,13 +83,24 @@ export class Overlays {
     this.raise();
     // The modal overlay holds a modal dialog, which takes the keyboard as it appears in the active window; in another, it
     // takes the keyboard once the window is activated. A popup, such as a menu, takes it as it appears.
-    if ((name === 'modal' || name === 'popup') && appearing && this.window.isFocused()) view.webContents.focus();
+    if ((name === 'modal' || name === 'popup') && appearing && host.isFocused()) view.webContents.focus();
   }
   /** Keeps the visible overlays above a view added after them, in the order of `overlayNames`. */
   raise() {
     for (const name of overlayNames) {
       const view = this.views.get(name);
-      if (view?.getVisible()) this.window.contentView.addChildView(view);
+      if (view?.getVisible()) (this.hosts.get(name) ?? this.window).contentView.addChildView(view);
+    }
+  }
+  /** Shared menus and tooltips outlive the window that showed them. */
+  release(window: BrowserWindow) {
+    for (const [name, host] of this.hosts) {
+      if (host !== window) continue;
+      const view = this.views.get(name)!;
+      view.setVisible(false);
+      host.contentView.removeChildView(view);
+      this.window.contentView.addChildView(view);
+      this.hosts.delete(name);
     }
   }
   /** Closes every overlay, handing focus back to the application page; a reloaded application page opens its own. */
@@ -96,6 +112,7 @@ export class Overlays {
       if (!view.webContents.isDestroyed()) view.webContents.close({ waitForBeforeUnload: false });
     }
     this.views.clear();
+    this.hosts.clear();
     this.modalChanged();
   }
 }

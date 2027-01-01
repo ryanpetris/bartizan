@@ -35,9 +35,13 @@ export class BrowserWindowController {
   answerAuthentication(id: string, value: unknown) { return this.authentication.get(id)?.answerAuthentication(id, value) ?? false; }
   target() {
     const contents = webContents.getFocusedWebContents();
+    for (const tab of this.tabs.values()) {
+      if (tab.window !== tab.owner.window && tab.window.isFocused())
+        return { id: tab.owner.info.id, tabId: tab.info.id, connectionId: tab.owner.info.connectionId };
+    }
     const visible = this.entries.get(this.display.visible ?? '');
     const tab = contents && visible?.contents.get(contents.id) || visible?.tabs.get(visible.info.activeTab ?? '');
-    return tab ? { id: tab.owner.info.id, tabId: tab.info.id, connectionId: tab.owner.info.connectionId } : undefined;
+    return tab && tab.window === tab.owner.window && tab.window.isFocused() ? { id: tab.owner.info.id, tabId: tab.info.id, connectionId: tab.owner.info.connectionId } : undefined;
   }
   pageShortcut(name: PageShortcut, target: { id: string; tabId: string }) { return this.owner(target.id).pageShortcut(name, target.tabId); }
   show(id: string | null, bounds?: Bounds, tools?: Bounds) {

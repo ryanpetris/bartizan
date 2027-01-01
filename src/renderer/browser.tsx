@@ -1,10 +1,11 @@
+import { OverlayOwner } from './overlay';
 import { ApplicationStatus } from './application-status';
 import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import { applicationShowsPage, shortcutLabel, type BrowserAction, type BrowserShortcut, type Bounds, type PageShortcut } from '../shared';
 import { Icon, IconButton, Button, colorStyle, keyHint, macKeys } from './ui';
-import { api, store, run, render, describeError, dialogOpen, onViewActivated, focusView, sessionColor, activeManifest } from './store';
+import { detached, type Popout, api, store, run, render, describeError, dialogOpen, onViewActivated, focusView, sessionColor, activeManifest } from './store';
 import type { BrowserTab, CertificateChallenge } from '../shared';
-import { currentTab as current, findText, setFindText, targetOf } from './tab-state';
+import { addressDrafts, currentTab, findText, setFindText, targetOf } from './tab-state';
 import { openMenu } from './menu';
 import { FindBar, focusFind } from './browser-find';
 import { LinkStatus } from './browser-status';
@@ -26,52 +27,6 @@ function act(workspaceId: string, action: BrowserAction, tabId?: string, url?: s
     },
   );
 }
-let view: HTMLElement | null = null,
-  body: HTMLDivElement | null = null,
-  slot: HTMLDivElement | null = null,
-  toolsSlot: HTMLDivElement | null = null,
-  address: HTMLInputElement | null = null;
-/** Acts on the tab the selected session shows. */
-function actOnTab(action: BrowserAction) {
-  const { workspace, tab } = current();
-  if (workspace && tab) void act(workspace.id, action, tab.id);
-}
-export function focusAddress() {
-  if (!view?.hidden && !dialogOpen()) {
-    if (current().workspace?.application) return;
-    const focus = () => { address?.focus(); address?.select(); };
-    if (store.fullscreen === 'content' && current().tab?.url) void run('window', api.setFullscreen('window')).then(() => requestAnimationFrame(focus));
-    else focus();
-  }
-}
-function openFind() {
-  const { tab } = current();
-  if (!tab?.url || view?.hidden || dialogOpen()) return;
-  if (findText(tab.id) === undefined) setFindText(tab.id, '');
-  focusFind();
-}
-/** Gives the keyboard to the selected tab's page, once the main process has it selected too. */
-function focusPage() {
-  const { workspace, tab } = current();
-  if (!workspace || !tab?.url) return;
-  // Focus left in a view that is no longer shown would come back to it with the window.
-  const focused = document.activeElement;
-  if (focused instanceof HTMLElement && focused.closest('[hidden]')) focused.blur();
-  syncNativeView();
-  void act(workspace.id, 'focus', tab.id);
-}
-/** Runs a shortcut on the selected session: one the application takes itself, or the find bar, which the main process asks for once a page has left its key alone. */
-export function shortcut(name: BrowserShortcut | 'find') {
-  const { workspace, tab } = current();
-  if (name === 'focus-address') focusAddress();
-  else if (name === 'find') openFind();
-  else if (name === 'devtools') { if (tab?.url) actOnTab(name); }
-  // Tabs of an application's session are the application's own.
-  else if (!workspace || workspace.application) return;
-  else if (name === 'new-tab') void act(workspace.id, 'new');
-  else if (name === 'close-tab') { if (tab) void act(workspace.id, 'close', tab.id); }
-  else if (name === 'reopen-tab') void act(workspace.id, 'reopen');
-}
 /** The address the main process makes of what was entered in the address field, or nothing for one it would refuse. */
 function typedAddress(value: string) {
   const text = value.trim();
@@ -81,8 +36,6 @@ function typedAddress(value: string) {
     return '';
   }
 }
-/** Sends the selected tab to an address, as Paste and Go does. */
-export let go: (value: string) => void = () => {};
 
 /** Where developer tools dock beside the page and how much room they take; this lasts for the application launch. */
 const dock: { side: 'bottom' | 'right'; size: number } = (() => {
@@ -94,7 +47,7 @@ const dock: { side: 'bottom' | 'right'; size: number } = (() => {
   }
 })();
 const minimumPane = 120;
-function setDock(change: Partial<typeof dock>) {
+function setDock(body: HTMLElement | null, change: Partial<typeof dock>) {
   Object.assign(dock, change);
   const room = body ? (dock.side === 'bottom' ? body.clientHeight : body.clientWidth) : Infinity;
   dock.size = Math.round(Math.max(minimumPane, Math.min(dock.size, room - minimumPane)));
@@ -116,9 +69,130 @@ const certificateTitle = (challenge?: CertificateChallenge) => certificateTitles
 let reviewing: string | undefined;
 /** The warning a tab shows: the blocked resource certificate opened from its notice until it is answered, or its page's own. */
 const shownChallenge = (tab?: BrowserTab) => (tab?.blockedCertificate && tab.blockedCertificate.id === reviewing ? tab.blockedCertificate : tab?.certificate);
-export function Browser() {
+const boundsOf = (element: HTMLElement): Bounds => {
+  const rect = element.getBoundingClientRect();
+  return {
+    x: Math.max(0, Math.round(rect.x)),
+    y: Math.max(0, Math.round(rect.y)),
+    width: Math.max(0, Math.floor(rect.width)),
+    height: Math.max(0, Math.floor(rect.height)),
+  };
+};
+function browserWindow(child?: Popout) {
+  const document = child?.content.ownerDocument ?? window.document;
+  function current(): ReturnType<typeof currentTab> {
+    if (!child) return detached() ? {} : currentTab();
+    const workspace = store.state.workspaces.find(w => w.id === child.row.id);
+    return { workspace, tab: workspace?.tabs.find(t => t.id === child.row.tab) };
+  }
+  const elements = {
+    view: null as HTMLElement | null,
+    body: null as HTMLDivElement | null,
+    slot: null as HTMLDivElement | null,
+    toolsSlot: null as HTMLDivElement | null,
+    address: null as HTMLInputElement | null,
+  };
+  /** Acts on the tab the selected session shows. */
+  function actOnTab(action: BrowserAction) {
+    const { workspace, tab } = current();
+    if (workspace && tab) void act(workspace.id, action, tab.id);
+  }
+  function focusAddress() {
+    const { view, address } = elements;
+    if (!view?.hidden && !dialogOpen()) {
+      if (current().workspace?.application) return;
+      const focus = () => { address?.focus(); address?.select(); };
+      if ((child ? child.fullscreen : store.fullscreen === 'content') && current().tab?.url) {
+        if (child) api.popout(child.key, 'fullscreen');
+        else void run('window', api.setFullscreen('window'));
+        requestAnimationFrame(focus);
+      }
+      else focus();
+    }
+  }
+  function openFind() {
+    const { view } = elements;
+    const { tab } = current();
+    if (!tab?.url || view?.hidden || dialogOpen()) return;
+    if (findText(tab.id) === undefined) setFindText(tab.id, '');
+    focusFind(document);
+  }
+  /** Gives the keyboard to the selected tab's page, once the main process has it selected too. */
+  function focusPage() {
+    const { workspace, tab } = current();
+    if (!workspace || !tab?.url) return;
+    // Focus left in a view that is no longer shown would come back to it with the window.
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.closest('[hidden]')) focused.blur();
+    syncNativeView();
+    void act(workspace.id, 'focus', tab.id);
+  }
+  /** Runs a shortcut on the selected session: one the application takes itself, or the find bar, which the main process asks for once a page has left its key alone. */
+  function shortcut(name: BrowserShortcut | 'find') {
+    const { workspace, tab } = current();
+    if (name === 'focus-address') focusAddress();
+    else if (name === 'find') openFind();
+    else if (name === 'devtools') { if (tab?.url) actOnTab(name); }
+    // Tabs of an application's session are the application's own.
+    else if (!workspace || workspace.application) return;
+    else if (name === 'new-tab') void act(workspace.id, 'new');
+    else if (name === 'close-tab') { if (tab) void act(workspace.id, 'close', tab.id); }
+    else if (name === 'reopen-tab') void act(workspace.id, 'reopen');
+  }
+  /** Whether the selected tab's page can be shown: its view is on show, and the tab has a page to show rather than a certificate warning. */
+  function pageVisible() {
+    const { slot, view } = elements;
+    const { workspace, tab } = current();
+    return Boolean(
+      slot &&
+        view &&
+        workspace &&
+        tab &&
+        (!workspace.application?.event || applicationShowsPage(workspace.application, tab)) &&
+        (tab.url || tab.loading) &&
+        !shownChallenge(tab) &&
+        !view.hidden,
+    );
+  }
+  let shown: string | null = null;
+  function syncNativeView() {
+    const { slot, view, toolsSlot } = elements;
+    if (!slot || !view) return;
+    if (!pageVisible()) {
+      if (shown !== null) {
+        api.showBrowser(null, undefined, undefined, child?.key);
+        shown = null;
+      }
+      return;
+    }
+    const { workspace, tab } = current();
+    const bounds = boundsOf(slot),
+      tools = tab!.devtools && toolsSlot && !toolsSlot.hidden ? boundsOf(toolsSlot) : undefined;
+    const key = JSON.stringify([workspace!.id, tab!.id, bounds, tools]);
+    if (key !== shown) {
+      shown = key;
+      api.showBrowser(workspace!.id, bounds, tools, child?.key);
+    }
+  }
+  return { elements, document, current, go: (_value: string) => {}, focusAddress, focusPage, openFind, actOnTab, shortcut, pageVisible, syncNativeView };
+}
+const main = browserWindow();
+export const { pageVisible } = main;
+const windows = new Map<string, typeof main>();
+export function pageWindow(tabId?: string) { return tabId ? windows.get(tabId) : main; }
+
+export function Browser({ child }: { child?: Popout }) {
+  const [surface] = useState(() => child ? browserWindow(child) : main);
+  const { elements, document, current, focusAddress, focusPage, openFind, actOnTab, pageVisible, syncNativeView } = surface;
+  const fullscreen = child ? child.fullscreen : store.fullscreen === 'content';
   const { workspace, tab } = current();
-  const [draft, setDraft] = useState<{ id: string | undefined; value: string }>();
+  const [draft, updateDraft] = useState<string>();
+  const setDraft = (value: string | undefined) => {
+    updateDraft(value);
+    if (!tab) return;
+    if (value === undefined) addressDrafts.delete(tab.id);
+    else addressDrafts.set(tab.id, { url: tab.url, value });
+  };
   const [answered, setAnswered] = useState<string>();
   // The suggestions under the address field, and the one Up and Down have chosen.
   const [suggesting, setSuggesting] = useState(false),
@@ -128,31 +202,33 @@ export function Browser() {
     // While an address chosen from the suggestions is sent, focus that returns to the field leaves them closed.
     settling = useRef(false),
     cancel = useRef<HTMLButtonElement>(null);
-  const editing = draft?.id === tab?.id && draft !== undefined;
+  const editing = draft !== undefined;
   const challenge = shownChallenge(tab),
     blocked = challenge ? undefined : tab?.blockedCertificate;
   const cancelSelection = () => {
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);
     frame.current = undefined;
   };
+  // A draft follows its tab between windows until that page navigates.
   useLayoutEffect(() => {
-    setDraft(undefined);
+    const saved = tab && addressDrafts.get(tab.id);
+    updateDraft(saved && saved.url === tab?.url ? saved.value : undefined);
     setSuggesting(false);
   }, [tab?.id]);
-  // An address left in the field gives way to the page's own once the page moves on.
   useLayoutEffect(() => {
-    if (document.activeElement !== address || !document.hasFocus()) setDraft(undefined);
-  }, [tab?.url]);
+    const saved = tab && addressDrafts.get(tab.id);
+    if (saved && saved.url !== tab?.url && (document.activeElement !== elements.address || !document.hasFocus())) setDraft(undefined);
+  }, [tab?.url, tab?.id]);
   // An action's error stays while the address is typed, and gives way once the tab shown changes, moves on or loads.
   useLayoutEffect(() => {
     if (workspace && actionErrors.delete(workspace.id)) render();
   }, [tab?.id, tab?.url, tab?.loading]);
   useLayoutEffect(
-    () =>
+    () => child ? undefined :
       onViewActivated(() => {
         const { workspace, tab } = current();
         if (!workspace) return;
-        const status = view?.querySelector<HTMLElement>('.application-status');
+        const status = elements.view?.querySelector<HTMLElement>('.application-status');
         if (shownChallenge(tab)) cancel.current?.focus();
         else if (status) status.focus();
         else if (tab && !tab.url) focusAddress();
@@ -160,10 +236,10 @@ export function Browser() {
       }),
     [],
   );
-  const query = editing ? draft.value : '';
+  const query = editing ? draft : '';
   const offered = suggesting && workspace && !workspace.application ? suggestions(workspace.connectionId, query) : [];
   // A dialog over the window, or a view out of sight, keeps the list from showing.
-  const listed = view?.hidden || dialogOpen() ? [] : offered;
+  const listed = elements.view?.hidden || dialogOpen() ? [] : offered;
   const chosen = highlighted < listed.length ? highlighted : -1;
   /**
    * Sends the tab to an address, keeping it in the field until the tab takes it. The page takes the keyboard after, from
@@ -181,14 +257,14 @@ export function Browser() {
       requestAnimationFrame(() => {
         const selected = current();
         if (selected.workspace?.id !== workspace.id || tab && selected.tab?.id !== tab.id || dialogOpen()) return;
-        if (!page && (!document.hasFocus() || document.activeElement !== address)) return;
+        if (!page && (!document.hasFocus() || document.activeElement !== elements.address)) return;
         syncNativeView();
         void act(workspace.id, 'focus', selected.tab?.id);
       });
     });
   };
   useLayoutEffect(() => {
-    go = (value) => navigate(value, true);
+    surface.go = (value) => navigate(value, true);
   });
   useLayoutEffect(() => {
     if (!challenge) {
@@ -198,7 +274,7 @@ export function Browser() {
     const focused = document.activeElement;
     if (
       !dialogOpen() &&
-      (!focused || focused === document.body || (view?.contains(focused) && !(focused === address && editing)))
+      (!focused || focused === document.body || (elements.view?.contains(focused) && !(focused === elements.address && editing)))
     ) {
       const request = requestAnimationFrame(() => {
         if (shownChallenge(current().tab)?.id === challenge.id && !dialogOpen()) cancel.current?.focus();
@@ -207,16 +283,19 @@ export function Browser() {
     }
   }, [challenge?.id]);
   useLayoutEffect(() => {
+    if (child?.row.tab) windows.set(child.row.tab, surface);
     const observer = new ResizeObserver(syncNativeView);
-    observer.observe(slot!);
-    observer.observe(toolsSlot!);
-    addEventListener('resize', syncNativeView);
+    observer.observe(elements.slot!);
+    observer.observe(elements.toolsSlot!);
+    document.defaultView!.addEventListener('resize', syncNativeView);
     return () => {
       observer.disconnect();
-      removeEventListener('resize', syncNativeView);
+      if (child?.row.tab) windows.delete(child.row.tab);
+      document.defaultView?.removeEventListener('resize', syncNativeView);
       cancelSelection();
     };
   }, []);
+  useLayoutEffect(syncNativeView);
   function answer(allow: boolean, target = challenge) {
     if (!workspace || !target || pending.current === target.id || answered === target.id) return;
     const id = target.id,
@@ -231,7 +310,7 @@ export function Browser() {
           if (!result) setAnswered((previous) => (previous === id ? undefined : previous));
           // The page comes back in place of the warning or notice, and takes the keyboard they held.
           const focused = document.activeElement;
-          if (resource && result && (!focused || focused === document.body || view?.contains(focused))) focusView();
+          if (resource && result && (!focused || focused === document.body || elements.view?.contains(focused))) focusView();
         },
         (error) => {
           actionErrors.set(workspace.id, describeError(error).message);
@@ -262,13 +341,14 @@ export function Browser() {
   const horizontal = dock.side === 'right';
   /** The room the developer tools take once the pointer, or a key, has moved their edge. */
   const resize = (event: { clientX: number; clientY: number }) => {
-    const box = body!.getBoundingClientRect();
-    setDock({ size: horizontal ? box.right - event.clientX : box.bottom - event.clientY });
+    const box = elements.body!.getBoundingClientRect();
+    setDock(elements.body, { size: horizontal ? box.right - event.clientX : box.bottom - event.clientY });
   };
   return (
+    <OverlayOwner.Provider value={child}>
     <section
       ref={(node) => {
-        view = node;
+        elements.view = node;
       }}
       className="view browser-view"
       hidden={!workspace}
@@ -276,11 +356,11 @@ export function Browser() {
       style={colorStyle(workspace && sessionColor(workspace))}
     >
       <form
-        hidden={!!workspace?.application || store.fullscreen === 'content' && !!tab?.url}
+        hidden={!!workspace?.application || fullscreen && !!tab?.url}
         className="browser-toolbar"
         onSubmit={(event) => {
           event.preventDefault();
-          navigate(listed[chosen] ?? address?.value ?? '', false);
+          navigate(listed[chosen] ?? elements.address?.value ?? '', false);
         }}
       >
         <IconButton icon="back" label="Back" shortcut={shortcutHint('back')} disabled={!tab?.canBack} onClick={() => actOnTab('back')} />
@@ -297,7 +377,7 @@ export function Browser() {
           <Icon name="globe" className="icon address-icon" />
           <input
             ref={(node) => {
-              address = node;
+              elements.address = node;
             }}
             className="address mono"
             type="text"
@@ -314,16 +394,16 @@ export function Browser() {
             data-url={tab?.url ?? ''}
             spellCheck={false}
             autoComplete="off"
-            value={editing ? draft.value : (tab?.url ?? '')}
+            value={editing ? draft : (tab?.url ?? '')}
             onInput={cancelSelection}
             onChange={(event) => {
-              setDraft({ id: tab?.id, value: event.target.value });
+              setDraft(event.target.value);
               setSuggesting(true);
               setHighlighted(-1);
             }}
             onBlur={() => {
               cancelSelection();
-              if (editing && draft.value === (tab?.url ?? '')) setDraft(undefined);
+              if (editing && draft === (tab?.url ?? '')) setDraft(undefined);
               // Focus that leaves for the suggestions' own view returns, or the suggestions close as it leaves both.
               if (document.hasFocus() || !listed.length) setSuggesting(false);
             }}
@@ -335,7 +415,7 @@ export function Browser() {
               }
               frame.current = requestAnimationFrame(() => {
                 frame.current = undefined;
-                if (document.activeElement === address) address?.select();
+                if (document.activeElement === elements.address) elements.address?.select();
               });
             }}
             onKeyDown={(event) => {
@@ -349,10 +429,10 @@ export function Browser() {
               } else if (event.key === 'Escape' && listed.length) {
                 event.preventDefault();
                 setSuggesting(false);
-              } else if (event.key === 'Escape' && (editing || address?.value !== (tab?.url ?? ''))) {
+              } else if (event.key === 'Escape' && (editing || elements.address?.value !== (tab?.url ?? ''))) {
                 event.preventDefault();
                 setDraft(undefined);
-                requestAnimationFrame(() => address?.select());
+                requestAnimationFrame(() => elements.address?.select());
               }
             }}
           />
@@ -406,7 +486,7 @@ export function Browser() {
               {
                 label: horizontal ? 'Dock Developer Tools at Bottom' : 'Dock Developer Tools at Right',
                 icon: 'code',
-                action: () => setDock({ side: horizontal ? 'bottom' : 'right' }),
+                action: () => setDock(elements.body, { side: horizontal ? 'bottom' : 'right' }),
               },
             ], {
               stale: () => {
@@ -431,7 +511,7 @@ export function Browser() {
           label="Close Tab"
           shortcut={keyHint('CmdOrCtrl+W')}
           disabled={!tab}
-          onClick={() => shortcut('close-tab')}
+          onClick={() => surface.shortcut('close-tab')}
         />
         <div className="progress" hidden={!tab?.loading} aria-hidden="true" />
       </form>
@@ -466,14 +546,14 @@ export function Browser() {
       </div>
       <div
         ref={(node) => {
-          body = node;
+          elements.body = node;
         }}
         className="browser-body"
         data-dock={dock.side}
       >
         <div
           ref={(node) => {
-            slot = node;
+            elements.slot = node;
           }}
           className="browser-slot"
         >
@@ -549,14 +629,14 @@ export function Browser() {
             const step = { ArrowUp: 16, ArrowLeft: 16, ArrowDown: -16, ArrowRight: -16 }[event.key];
             if (!step) return;
             event.preventDefault();
-            setDock({ size: dock.size + step });
+            setDock(elements.body, { size: dock.size + step });
           }}
         />
         <div className="tools-dock" hidden={!tools} style={horizontal ? { width: dock.size } : { height: dock.size }}>
           <div className="tools-toolbar">
             <IconButton icon="close" label="Close Developer Tools" onClick={() => actOnTab('devtools')} />
           </div>
-          <div ref={(node) => { toolsSlot = node; }} className="tools-slot" />
+          <div ref={(node) => { elements.toolsSlot = node; }} className="tools-slot" />
         </div>
       </div>
       {/*
@@ -570,63 +650,22 @@ export function Browser() {
         ))}
       </ul>
       <AddressSuggestions
-        field={() => address}
+        field={() => elements.address}
         items={listed}
         query={query}
         highlighted={chosen}
         onChoose={(url) => navigate(url, true)}
         onLeave={() => setSuggesting(false)}
       />
-      {tab && (activeManifest().linkStatus !== 'inline' || store.fullscreen === 'content') && (
-        <LinkStatus tab={tab} visible={pageVisible()} area={() => slot?.getBoundingClientRect()} />
+      {tab && (child || activeManifest().linkStatus !== 'inline' || fullscreen) && (
+        <LinkStatus tab={tab} visible={pageVisible()} area={() => elements.slot?.getBoundingClientRect()} />
       )}
     </section>
+    </OverlayOwner.Provider>
   );
 }
 /** The address of the link under the pointer in the page on show, for a theme that shows it itself. */
 export function hoveredLink() {
-  const { tab } = current();
+  const { tab } = main.current();
   return tab && pageVisible() ? targetOf(tab.id) : '';
-}
-/** Whether the selected tab's page can be shown: its view is on show, and the tab has a page to show rather than a certificate warning. */
-export function pageVisible() {
-  const { workspace, tab } = current();
-  return Boolean(
-    slot &&
-      view &&
-      workspace &&
-      tab &&
-      (!workspace.application?.event || applicationShowsPage(workspace.application, tab)) &&
-      (tab.url || tab.loading) &&
-      !shownChallenge(tab) &&
-      !view.hidden,
-  );
-}
-const boundsOf = (element: HTMLElement): Bounds => {
-  const rect = element.getBoundingClientRect();
-  return {
-    x: Math.max(0, Math.round(rect.x)),
-    y: Math.max(0, Math.round(rect.y)),
-    width: Math.max(0, Math.floor(rect.width)),
-    height: Math.max(0, Math.floor(rect.height)),
-  };
-};
-let shown: string | null = null;
-export function syncNativeView() {
-  if (!slot || !view) return;
-  if (!pageVisible()) {
-    if (shown !== null) {
-      api.showBrowser(null);
-      shown = null;
-    }
-    return;
-  }
-  const { workspace, tab } = current();
-  const bounds = boundsOf(slot),
-    tools = tab!.devtools && toolsSlot && !toolsSlot.hidden ? boundsOf(toolsSlot) : undefined;
-  const key = JSON.stringify([workspace!.id, bounds, tools]);
-  if (key !== shown) {
-    shown = key;
-    api.showBrowser(workspace!.id, bounds, tools);
-  }
 }

@@ -13,7 +13,7 @@ const bartizan = createClient({
     return { id: request.id };
   },
 });
-Object.assign(globalThis, { window: { bartizan }, document: {}, addEventListener() {} });
+Object.assign(globalThis, { window: { bartizan }, document: { addEventListener() {} }, addEventListener() {} });
 
 const summary = { bytes: 0, total: 0, up: 0, down: 0 };
 

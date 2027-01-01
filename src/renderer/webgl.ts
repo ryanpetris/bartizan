@@ -27,6 +27,7 @@ interface WebglRenderer extends Renderer {
 
 type Color = { rgba: number };
 interface Core {
+  _document: Document;
   screenElement: HTMLElement;
   buffer: unknown;
   buffers: unknown;
@@ -51,6 +52,12 @@ interface Core {
   };
 }
 const coreOf = (terminal: Terminal) => (terminal as Terminal & { _core: Core })._core;
+
+/** Reopening updates xterm's window, but its mouse reporting still listens on the original document. */
+export function moveTerminal(terminal: Terminal, element: HTMLElement) {
+  terminal.open(element);
+  coreOf(terminal)._document = element.ownerDocument;
+}
 
 // xterm owns and disposes this binding. A hidden terminal keeps its cell metrics for
 // scrolling, but even a selection refresh during output must never draw hidden rows.
@@ -113,6 +120,7 @@ function surface(terminal: Terminal) {
 /** The addon owns one screen. Its services read the selected terminal, including
  * the buffer, cursor, selection colors, decorations, and ligature joiners. */
 export function createWebgl(initial: Terminal) {
+  const document = initial.element!.ownerDocument;
   const addon = new WebglAddon();
   const screen: HTMLElement = document.createElement('div');
   const colors = channel(), options = channel(), show = channel(), hide = channel();
@@ -147,7 +155,7 @@ export function createWebgl(initial: Terminal) {
         get height() { return core()._charSizeService.height; },
       },
       _coreBrowserService: {
-        window, mainDocument: document, onWindowChange: () => ({ dispose() {} }),
+        window: document.defaultView!, mainDocument: document, onWindowChange: () => ({ dispose() {} }),
         get dpr() { return core()._coreBrowserService.dpr; },
         get isFocused() { return core()._coreBrowserService.isFocused; },
       },

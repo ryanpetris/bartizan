@@ -60,7 +60,7 @@ export class BrowserTabController {
     this.requested = url || undefined;
     this.pending = contents ? undefined : this.requested;
     view.setVisible(false);
-    this.owner.window.contentView.addChildView(view); this.owner.added?.();
+    this.window.contentView.addChildView(view); this.owner.added?.();
     view.webContents.on('enter-html-full-screen', () => { this.fullscreen = true; this.renderOwner(); });
     view.webContents.on('leave-html-full-screen', () => { this.leaveFullscreen(); this.fullscreenWindow = undefined; this.renderOwner(); });
     view.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
@@ -69,7 +69,7 @@ export class BrowserTabController {
     // Electron emits close after beforeunload succeeds. Dispose of DevTools before page teardown can focus them.
     view.webContents.prependOnceListener('close', () => this.closeTools(true));
     view.webContents.on('destroyed', () => {
-      if (this.owner.display.visible === id && entry.info.activeTab === tab.id && !this.owner.window.isDestroyed()) this.owner.window.webContents.focus();
+      if (this.selected && !this.window.isDestroyed()) this.window.webContents.focus();
       void this.close();
       clearAuthentication();
       if (entry.closed) return;
@@ -79,9 +79,9 @@ export class BrowserTabController {
     // A page's new window takes the keyboard as it starts, even in a tab out of view, which hands it back to the tab on
     // show, or else to the application page, once that focus change has finished.
     view.webContents.on('focus', () => setImmediate(() => {
-      if (!view.webContents || view.webContents.isDestroyed() || !view.webContents.isFocused() || view.getVisible() || this.owner.window.isDestroyed()) return;
+      if (!view.webContents || view.webContents.isDestroyed() || !view.webContents.isFocused() || view.getVisible() || this.window.isDestroyed()) return;
       const shown = entry.tabs.get(entry.info.activeTab ?? '');
-      if (shown?.view.getVisible()) shown.view.webContents.focus(); else this.owner.window.webContents.focus();
+      if (shown?.view.getVisible()) shown.view.webContents.focus(); else this.window.webContents.focus();
     }));
     view.webContents.on('render-process-gone', (_event, details) => {
       const restarting = this.restarting;
@@ -130,8 +130,8 @@ export class BrowserTabController {
       else {
         // Navigation hands off focus only when it selects another item.
         if (typeof shortcut !== 'number' && shortcut !== 'next-tab' && shortcut !== 'previous-tab' && shortcut !== 'settings')
-          this.owner.window.webContents.focus();
-        this.owner.shortcut(id, shortcut);
+          this.window.webContents.focus();
+        this.owner.shortcut(id, shortcut, tab.id);
       }
     });
     view.webContents.on('audio-state-changed', event => { tab.audible = event.audible; this.changed(); });
@@ -235,7 +235,7 @@ export class BrowserTabController {
     switch (action) {
       case 'focus':
         // A tab whose selection is still on its way takes the keyboard once it is selected.
-        if (entry.info.activeTab !== key) entry.focusing = key;
+        if (!this.popout && entry.info.activeTab !== key) entry.focusing = key;
         else this.focus();
         return;
       case 'devtools':
@@ -318,9 +318,9 @@ export class BrowserTabController {
    * window one question at a time, and a tab asks none once the user has said no, until they act in it again.
    */
   handOff(url: string) {
-    const target = systemLink(url), entry = this.owner, window = entry.window;
+    const target = systemLink(url), entry = this.owner, window = this.window;
     if (!target || this.closed || entry.closed || entry.muted.has(this.info.id) || window.isDestroyed() || asking.has(window)) return;
-    if (!window.isFocused() || !this.view.getVisible() || entry.display.visible !== entry.info.id || entry.info.activeTab !== this.info.id) return;
+    if (!window.isFocused() || !this.view.getVisible() || !this.selected) return;
     // Every recipient shows; a long subject or body is cut short.
     const detail = target.replace(/[\u202a-\u202e\u2066-\u2069]/g, ''), cut = detail.search(/[?&](?:subject|body)=/);
     const recipients = cut < 0 ? detail : detail.slice(0, cut);
@@ -331,7 +331,7 @@ export class BrowserTabController {
     }).finally(() => asking.delete(window));
   }
   focus() {
-    if (this.owner.window.isFocused() && this.view.getVisible() && this.owner.display.visible === this.owner.info.id && this.owner.info.activeTab === this.info.id) this.view.webContents.focus();
+    if (this.window.isFocused() && this.view.getVisible() && this.selected) this.view.webContents.focus();
   }
   private setFavicon(icon?: { data: string; origin: string }) {
     if (!icon && !this.favicon) return;
@@ -390,7 +390,7 @@ export class BrowserTabController {
     const tools = new WebContentsView({ webPreferences: { session: entry.session, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false } });
     tools.setVisible(false);
     tools.webContents.once('destroyed', () => { if (this.tools === tools) this.closeTools(); });
-    this.owner.window.contentView.addChildView(tools); this.owner.added?.();
+    this.window.contentView.addChildView(tools); this.owner.added?.();
     tools.webContents.setWindowOpenHandler(({ url }) => {
       if (/^https?:\/\//i.test(url)) void entry.action('new', undefined, url).catch(() => {});
       return { action: 'deny' };
@@ -420,7 +420,7 @@ export class BrowserTabController {
         contents.closeDevTools();
       }
     }
-    this.toolsClosing = this.owner.disposeView(tools);
+    this.toolsClosing = this.owner.disposeView(tools, this.window);
     if (!closingTab && !entry.closed) { this.renderOwner(); this.changed(); }
   }
   /** Opens a tab's developer tools on the element at a point of its page. */
@@ -440,8 +440,32 @@ export class BrowserTabController {
     this.view.webContents.reload();
   }
   allowPrompts() { this.owner.muted.delete(this.info.id); }
+  private popout?: { window: BrowserWindow; bounds?: Bounds; tools?: Bounds };
+  get window() { return this.popout?.window ?? this.owner.window; }
+  get selected() {
+    return this.popout ? !!this.popout.bounds : this.owner.display.visible === this.owner.info.id && this.owner.info.activeTab === this.info.id;
+  }
+  moveTo(window?: BrowserWindow) {
+    if (this.closed) return;
+    this.leaveFullscreen();
+    const from = this.window;
+    this.popout = window && { window };
+    for (const view of [this.view, this.tools]) {
+      if (!view || view.webContents.isDestroyed()) continue;
+      from.contentView.removeChildView(view);
+      this.window.contentView.addChildView(view);
+    }
+    if (!window) this.owner.added?.();
+    this.owner.render();
+  }
+  place(bounds?: Bounds, tools?: Bounds) {
+    if (!this.popout) return;
+    Object.assign(this.popout, { bounds, tools });
+    this.render();
+  }
   render(bounds?: Bounds, toolsBounds?: Bounds) {
-    const window = this.owner.window;
+    if (this.popout) ({ bounds, tools: toolsBounds } = this.popout);
+    const window = this.window;
     if (window.isDestroyed()) return;
     const zoom = window.webContents.getZoomFactor();
     const place = (view: WebContentsView, bounds?: Bounds) => {
@@ -467,7 +491,7 @@ export class BrowserTabController {
     }
   }
   prepareFullscreen() {
-    if (!this.fullscreen) this.fullscreenWindow = this.owner.window.isFullScreen();
+    if (!this.fullscreen) this.fullscreenWindow = this.window.isFullScreen();
   }
   leaveFullscreen() {
     if (!this.fullscreen) return;
@@ -495,7 +519,7 @@ export class BrowserTabController {
     if (entry.info.activeTab === this.info.id) entry.info.activeTab = (entry.info.tabs[index] ?? entry.info.tabs[index - 1])?.id;
     // A destroyed page cannot finish its asynchronous fullscreen exit. The window shows the session without this tab as
     // it leaves fullscreen.
-    if (this.fullscreenWindow !== undefined && !this.owner.window.isDestroyed()) this.owner.window.setFullScreen(this.fullscreenWindow);
+    if (this.fullscreenWindow !== undefined && !this.window.isDestroyed()) this.window.setFullScreen(this.fullscreenWindow);
   }
   /** Waits for the page to close or the user's decision when the page objects or stops responding. */
   leave() {
@@ -540,7 +564,7 @@ export class BrowserTabController {
     if (this.closing) return this.closing;
     this.owner.certificates.cancel(this.info);
     this.forget();
-    return this.closing = Promise.all([this.owner.disposeView(this.view), this.toolsClosing]).then(() => {});
+    return this.closing = Promise.all([this.owner.disposeView(this.view, this.window), this.toolsClosing]).then(() => {});
   }
   find(request: { text: string; forward: boolean; next: boolean } | null) {
     const contents = this.view.webContents;
@@ -548,6 +572,6 @@ export class BrowserTabController {
     if (request?.text) { contents.findInPage(request.text, { forward: request.forward, findNext: !request.next }); return; }
     contents.stopFindInPage('clearSelection');
     this.owner.send({ type: 'found', tabId: this.info.id, active: 0, matches: 0 });
-    if (!request && this.owner.display.visible === this.owner.info.id && this.owner.info.activeTab === this.info.id) contents.focus();
+    if (!request && this.selected) contents.focus();
   }
 }

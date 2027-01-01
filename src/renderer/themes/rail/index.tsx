@@ -50,6 +50,10 @@ function Chrome() {
   useTerminalAttention();
   const current = shownGroup();
   const connection = current?.connection;
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute('data-thin-panel', current ? narrow(current) : thin);
+    return () => document.documentElement.removeAttribute('data-thin-panel');
+  }, [current ? narrow(current) : thin]);
   const rail = useReveal('.rail-connections [aria-current="true"]'),
     panel = useReveal('.rail-panel-scroll [aria-current="page"]');
   return (

@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { GPU, Pair, Readings, Sample, Sensor } from '../monitor';
 import { formatBytes } from '../shared';
-import { api, connectionOf, describeError, onViewActivated, statusText } from './store';
+import { api, connectionOf, describeError, useViewFocus, store, statusText } from './store';
 import { Icon } from './ui';
 import { pageName } from './chrome';
 import './monitor.css';
@@ -160,26 +160,23 @@ function Dashboard({ sample, name }: { sample: Sample; name: string }) {
   </div>;
 }
 
-export function SystemMonitor({ connectionId }: { connectionId: string }) {
+export function SystemMonitor({ connectionId, visible }: { connectionId: string; visible: boolean }) {
   const page = useRef<HTMLElement>(null);
   const connection = connectionOf(connectionId)!;
   const [sample, setSample] = useState<Sample>();
   const [error, setError] = useState<string>();
-  useLayoutEffect(() => onViewActivated(() => page.current?.focus()), []);
+  useViewFocus(page);
   useEffect(() => {
     if (connection.status !== 'connected') return;
-    let visible = true;
+    const scope = store.state.capabilities.embeddedBrowser ? connectionId : undefined;
+    const active = () => visible && (scope !== undefined || !document.hidden);
     const visibility = () => {
       setSample(undefined);
       setError(undefined);
-      void api.monitor(visible && !document.hidden ? connectionId : null).catch(e => setError(describeError(e).message));
+      void api.monitor(active() ? connectionId : null, scope).catch(e => setError(describeError(e).message));
     };
     const unsubscribe = api.onEvent(event => {
-      if (event.type === 'monitor-visibility') {
-        visible = event.visible;
-        visibility();
-      }
-      if (event.type === 'monitor' && event.connectionId === connectionId && visible && !document.hidden) {
+      if (event.type === 'monitor' && event.connectionId === connectionId && active()) {
         setSample(event.sample);
         setError(event.error);
       }
@@ -189,13 +186,13 @@ export function SystemMonitor({ connectionId }: { connectionId: string }) {
       }
     });
     visibility();
-    document.addEventListener('visibilitychange', visibility);
+    if (!scope) document.addEventListener('visibilitychange', visibility);
     return () => {
-      document.removeEventListener('visibilitychange', visibility);
+      if (!scope) document.removeEventListener('visibilitychange', visibility);
       unsubscribe();
-      void api.monitor(null).catch(() => {});
+      void api.monitor(null, scope).catch(() => {});
     };
-  }, [connectionId, connection.status, connection.fileSession]);
+  }, [connectionId, connection.status, connection.fileSession, visible]);
   return <section ref={page} tabIndex={-1} className="view page system-monitor" aria-label={pageName.monitor}>
     {connection.status === 'connected' && sample ? <Dashboard sample={sample} name={connection.label} /> :
       <div className="empty-state"><Icon name="monitor" />{connection.status !== 'connected' ? statusText(connection) : error || 'Reading system metrics…'}</div>}

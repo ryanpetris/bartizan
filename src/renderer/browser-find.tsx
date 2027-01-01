@@ -3,10 +3,10 @@ import { Icon, IconButton } from './ui';
 import { api, run } from './store';
 import { findText, setFindText, foundIn } from './tab-state';
 
-let field: HTMLInputElement | null = null;
 /** Focuses the find bar once it has rendered. */
-export function focusFind() {
+export function focusFind(document: Document) {
   requestAnimationFrame(() => {
+    const field = document.querySelector<HTMLInputElement>('.browser-view .find-input');
     field?.focus();
     field?.select();
   });
@@ -40,9 +40,6 @@ export function FindBar({ workspace, tab }: { workspace: Workspace; tab: Browser
       <label className="find-field">
         <Icon name="search" />
         <input
-          ref={(node) => {
-            field = node;
-          }}
           className="input find-input"
           type="text"
           aria-label="Find in Page"

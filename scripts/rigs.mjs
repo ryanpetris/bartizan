@@ -25,6 +25,7 @@ const rigs = {
   'saved-tabs': ['sshd'],
   details: ['sshd'],
   monitor: ['sshd', 'python3'],
+  popouts: ['sshd', 'python3'],
   errors: ['xdotool'],
   fonts: ['sshd'],
   graphics: ['sshd'],

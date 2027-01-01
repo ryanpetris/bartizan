@@ -145,7 +145,7 @@ await withDirectory('order', async (directory, cleanup) => {
   await menu(shiftF10(item(session)), sessionMenu('Move Up (disabled)', 'Move Down'));
   await choose('Move Down');
   await expect.poll(() => itemOrder(one)).toEqual([t1, session, t2]);
-  await menu(rightClick(item(t1)), ['Move Up (disabled)', 'Move Down', '-', 'Close', 'Close Other Terminals']);
+  await menu(rightClick(item(t1)), ['Pop Out', '-', 'Move Up (disabled)', 'Move Down', '-', 'Close', 'Close Other Terminals']);
   await choose('Move Down');
   await expect.poll(() => itemOrder(one)).toEqual([session, t1, t2]);
   console.log('Terminals and a browser session reorder within their connection by dragging and from the menu.');
@@ -158,7 +158,7 @@ await withDirectory('order', async (directory, cleanup) => {
   await drag(tab(c), tab(a));
   await expect.poll(() => tabOrder(sessionId)).toEqual([c, a, b]);
   const external = (await app.state()).capabilities.externalBrowser ? ['Open in External Browser (disabled)'] : [];
-  await menu(rightClick(tab(c)), ['Reload (disabled)', 'Duplicate Tab (disabled)', 'Copy Address (disabled)', ...external, '-', 'Mute Tab', '-', 'Reopen Closed Tab (disabled)', '-', 'Move Up (disabled)', 'Move Down', '-', 'Close Tab', 'Close Other Tabs', 'Close Tabs Below']);
+  await menu(rightClick(tab(c)), ['Reload (disabled)', 'Duplicate Tab (disabled)', 'Copy Address (disabled)', ...external, '-', 'Mute Tab', '-', 'Reopen Closed Tab (disabled)', '-', 'Pop Out', '-', 'Move Up (disabled)', 'Move Down', '-', 'Close Tab', 'Close Other Tabs', 'Close Tabs Below']);
   await choose('Move Down');
   await expect.poll(() => tabOrder(sessionId)).toEqual([a, c, b]);
   const before = await savedOrder();
@@ -281,7 +281,7 @@ await withDirectory('order', async (directory, cleanup) => {
   assert.equal((await app.state()).workspaces[0].tabs.length, 3, 'a middle click leaves a browser session open');
   await expect(item(t1)).toHaveAttribute('aria-current', 'page');
   // Close Other Terminals keeps the one it was chosen on and the connection's other items.
-  await menu(rightClick(item(t1)), ['Move Up', 'Move Down', '-', 'Close', 'Close Other Terminals']);
+  await menu(rightClick(item(t1)), ['Pop Out', '-', 'Move Up', 'Move Down', '-', 'Close', 'Close Other Terminals']);
   await choose('Close Other Terminals');
   await waitState(s => s.terminals.filter(t => t.connectionId === one).map(t => `terminal:${t.id}`).join() === t1 && s.workspaces[0].tabs.length === 3, 'other terminals closed');
   console.log('A middle click closes a terminal or tab but not a browser session, and Close Other Terminals keeps the rest.');

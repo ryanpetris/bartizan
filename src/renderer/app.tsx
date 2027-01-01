@@ -5,10 +5,15 @@ import { RemoteSessions } from './remote-sessions';
 import '@xterm/xterm/css/xterm.css';
 import { Component, useInsertionEffect, useLayoutEffect, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { flushSync } from 'react-dom';
+import { Movable, pruneWindows, windowEvent, mainVisible } from './windows';
+import { createPortal, flushSync } from 'react-dom';
 import { browserShortcut, shortcutKey, type State } from '../shared';
 import {
   api,
+  mainSelection,
+  detached,
+  type Popout,
+  popouts,
   groups,
   updateNavigation,
   currentConnection,
@@ -46,10 +51,10 @@ import * as browser from './browser';
 import * as tabState from './tab-state';
 import * as errors from './errors';
 import { activeTheme } from './themes';
-import { windowTitle, FullscreenHint } from './chrome';
+import { WindowFrames, windowTitle, FullscreenHint } from './chrome';
 import { Challenges } from './challenges';
 import { Settings, openSettings } from './settings';
-import { ModalLayer, Modal, watchOverlays } from './overlay';
+import { ModalLayer, Modal, watchChildDocuments } from './overlay';
 import { Connect } from './connect';
 import { SystemMonitor } from './monitor';
 import { Details } from './details';
@@ -68,36 +73,51 @@ let loaded = false;
 let startupError: string | undefined;
 
 function isEditing(target: EventTarget | null) {
-  return target instanceof HTMLElement && !target.closest('.xterm') &&
-    (target.isContentEditable || target.matches('input, textarea, select'));
+  const element = target as HTMLElement | null;
+  return !!element?.matches && !element.closest('.xterm') &&
+    (element.isContentEditable || element.matches('input, textarea, select'));
 }
 
-function pressShortcut(shortcut: NonNullable<ReturnType<typeof browserShortcut>> | 'find', repeat = false) {
-  const selection = store.selection;
+function pressShortcut(shortcut: NonNullable<ReturnType<typeof browserShortcut>> | 'find', repeat = false, child?: Popout) {
+  const selection = child?.row ?? store.selection;
   if (typeof shortcut === 'number' || shortcut === 'next-tab' || shortcut === 'previous-tab') {
-    const connectionId = currentConnection();
+    const connectionId = child?.row.connectionId ?? currentConnection();
     if (!connectionId || !selection) return false;
     const items = itemRows(connectionId);
     if (!items.length || typeof shortcut === 'number' && repeat) return true;
-    const shown = selectedRow(selection);
+    const shown = child?.row ?? selectedRow(selection);
     const current = shown ? items.findIndex(row => sameRow(row, shown)) : -1;
     const next = typeof shortcut === 'number' ? shortcut - 1 :
       shortcut === 'next-tab' ? (current + 1) % items.length :
         (current < 0 ? items.length - 1 : (current + items.length - 1) % items.length);
     const row = items[next];
     if (row && next !== current) {
+      const target = detached(row);
+      if (target) api.popout(target.key, 'focus');
+      else if (child) api.popout(child.key, 'focus-main');
       if (row.kind === 'browser') selectTab(row.id, row.tab);
       else select({ kind: row.kind, id: row.id });
     }
   } else if (shortcut === 'settings') {
     if (!repeat) openSettings();
   } else if (shortcut === 'new-connection') {
-    if (!repeat) showConnect();
+    if (!repeat) {
+      if (child) api.popout(child.key, 'focus-main');
+      showConnect();
+    }
   } else {
-    if (selection?.kind !== 'browser') return false;
-    if ((shortcut === 'new-tab' || shortcut === 'close-tab' || shortcut === 'reopen-tab') &&
-        store.state.workspaces.find(w => w.id === selection.id)?.application) return false;
-    if (!repeat) browser.shortcut(shortcut);
+    if (child && child.row.kind !== 'browser') return false;
+    const surface = browser.pageWindow(child?.row.tab);
+    const workspace = surface?.current().workspace;
+    if (!surface || !workspace) return false;
+    if ((shortcut === 'new-tab' || shortcut === 'close-tab' || shortcut === 'reopen-tab') && workspace.application) return false;
+    if (!repeat) {
+      if (child && (shortcut === 'new-tab' || shortcut === 'reopen-tab')) {
+        select({ kind: 'browser', id: workspace.id });
+        api.popout(child.key, 'focus-main');
+      }
+      surface.shortcut(shortcut);
+    }
   }
   return true;
 }
@@ -126,6 +146,7 @@ function applyState(state: State) {
     if (!current || !state.capabilities.localFiles && previous.fileSession && previous.fileSession !== current.fileSession) endTransfers(previous.id, !current);
   }
   updateNavigation();
+  pruneWindows();
   renumber();
   terminals.syncSessions(earlier.terminals);
   tabState.prune(state);
@@ -243,7 +264,6 @@ class FocusRecovery extends Component<{ children: ReactNode }> {
       if (target) target.focus();
       else focusView();
     }
-    browser.syncNativeView();
   }
   render() {
     return this.props.children;
@@ -281,7 +301,31 @@ function updateFocusOutlines() {
   else if (tabNavigation) root.dataset.focusOutlines = 'tab';
   else delete root.dataset.focusOutlines;
 }
+const keydown = (event: KeyboardEvent) => {
+  if (dialogOpen() || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.getModifierState('AltGraph')) return;
+  const { key, code, ctrlKey: control, metaKey: meta, altKey: alt, shiftKey: shift } = event;
+  const child = [...popouts.values()].find(item => item.content.ownerDocument.defaultView === event.currentTarget);
+  const selection = child?.row ?? store.selection;
+  const shortcut = browserShortcut({ key, code, control, meta, alt, shift });
+  const terminalKey = control && shift && !alt && !meta && shortcutKey({ key, code });
+  if ((terminalKey === 't' || terminalKey === 'w') && !isEditing(event.target) && (selection?.kind === 'terminal' || selection?.kind === 'connection')) {
+    const connectionId = child?.row.connectionId ?? currentConnection();
+    if (terminalKey === 't' && connectionId && connectionOf(connectionId)?.status === 'connected') {
+      if (!event.repeat) {
+        if (child) api.popout(child.key, 'focus-main');
+        void openTerminal(connectionId);
+      }
+    } else if (terminalKey === 'w' && selection.kind === 'terminal') {
+      if (!event.repeat) void run('session', api.closeTerminal(selection.id), connectionId);
+    } else return;
+  } else if (shortcut === undefined || !pressShortcut(shortcut, event.repeat, child)) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+};
 function watchNavigation(target: Document) {
+  if (target.documentElement.classList.contains('popout')) target.defaultView!.addEventListener('keydown', keydown, true);
   // A terminal or remote desktop stops Tab before it bubbles here when it takes the key itself.
   target.addEventListener('keydown', (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -296,7 +340,7 @@ function watchNavigation(target: Document) {
   }, true);
 }
 watchNavigation(document);
-watchOverlays(watchNavigation);
+watchChildDocuments(watchNavigation);
 
 function App() {
   useStore();
@@ -326,6 +370,11 @@ function App() {
   useLayoutEffect(() => {
     const unsubscribe = api.onEvent((event) => {
       switch (event.type) {
+        case 'window-visibility':
+        case 'popout-return':
+        case 'popout-fullscreen':
+          windowEvent(event);
+          break;
         case 'fullscreen':
           if (store.fullscreen === event.mode) break;
           store.fullscreen = event.mode;
@@ -369,14 +418,18 @@ function App() {
           if (!dialogOpen() && exists(store.state, { kind: 'browser', id: event.id }))
             select({ kind: 'browser', id: event.id });
           break;
-        case 'browser-shortcut':
-          if (store.selection?.kind === 'browser' && store.selection.id === event.id && !dialogOpen()) pressShortcut(event.action);
+        case 'browser-shortcut': {
+          if (dialogOpen()) break;
+          const child = event.tabId && popouts.get('tab:' + event.tabId);
+          if (child) pressShortcut(event.action, false, child);
+          else if (store.selection?.kind === 'browser' && store.selection.id === event.id) pressShortcut(event.action);
           break;
+        }
         case 'open-settings':
           if (!dialogOpen()) openSettings();
           break;
         case 'paste-and-go':
-          if (store.selection?.kind === 'browser' && !dialogOpen()) browser.go(event.text);
+          if (!dialogOpen()) browser.pageWindow(event.tabId)?.go(event.text);
           break;
         case 'confirm-quit':
           openQuit();
@@ -395,24 +448,6 @@ function App() {
       }
     });
 
-    const keydown = (event: KeyboardEvent) => {
-      if (dialogOpen() || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.getModifierState('AltGraph')) return;
-      const { key, code, ctrlKey: control, metaKey: meta, altKey: alt, shiftKey: shift } = event;
-      const shortcut = browserShortcut({ key, code, control, meta, alt, shift }), selection = store.selection;
-      const terminalKey = control && shift && !alt && !meta && shortcutKey({ key, code });
-      if ((terminalKey === 't' || terminalKey === 'w') && !isEditing(event.target) && (selection?.kind === 'terminal' || selection?.kind === 'connection')) {
-        const connectionId = currentConnection();
-        if (terminalKey === 't' && connectionId && connectionOf(connectionId)?.status === 'connected') {
-          if (!event.repeat) void openTerminal(connectionId);
-        } else if (terminalKey === 'w' && selection.kind === 'terminal') {
-          if (!event.repeat) void run('session', api.closeTerminal(selection.id), connectionId);
-        } else return;
-      } else if (shortcut === undefined || !pressShortcut(shortcut, event.repeat)) {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-    };
     window.addEventListener('keydown', keydown, true);
     return () => {
       unsubscribe();
@@ -422,6 +457,17 @@ function App() {
   if (!loaded && startupError) return <main className="startup-error" role="alert">{startupError}</main>;
   if (!loaded) return null;
   const { Chrome } = activeTheme();
+  const selection = mainSelection();
+  const pages = rows().map(row => {
+    const child = popouts.get(row.kind + ':' + row.id);
+    if (!child && (row.kind !== selection?.kind || row.id !== selection.id)) return;
+    const page = row.kind === 'remote' ? <RemoteSessions connectionId={row.id} />
+      : row.kind === 'details' ? <Details connectionId={row.id} />
+      : row.kind === 'transfers' ? <Transfers connectionId={row.id} />
+      : row.kind === 'monitor' ? <SystemMonitor connectionId={row.id} visible={child?.visible ?? mainVisible} />
+      : null;
+    return page && <Movable key={row.kind + ':' + row.id} target={child?.content}>{page}</Movable>;
+  });
   return (
     <ModalLayer>
       <FocusRecovery>
@@ -432,10 +478,10 @@ function App() {
           <Vncs />
           <Files />
           <browser.Browser />
-          <RemoteSessions />
-          {store.selection?.kind === 'transfers' && <Transfers key={store.selection.id} connectionId={store.selection.id} />}
-          {store.selection?.kind === 'monitor' && <SystemMonitor key={store.selection.id} connectionId={store.selection.id} />}
-          <Details />
+          {pages}
+          {[...popouts.values()].filter(child => child.row.kind === 'browser').map(child =>
+            createPortal(<browser.Browser child={child} />, child.content, child.key))}
+          <WindowFrames />
           <Connect />
           <NothingOpen />
           {!store.selection && <Home />}

@@ -1,9 +1,10 @@
+import { createPortal } from 'react-dom';
 import { useLayoutEffect, useRef } from 'react';
 import type { ITheme } from '@xterm/xterm';
 import type { ISearchOptions } from '@xterm/addon-search';
 import type { LinkedTerminal, FitAddon, SearchAddon } from './xterm';
 import { shortcutKey, terminalInputInterrupted, type TerminalSession } from '../shared';
-import { api, store, run, render, connectionOf, dialogOpen, onViewActivated, setTerminalTitle, terminalName } from './store';
+import { mainSelection, popouts, type Popout, api, store, run, render, connectionOf, dialogOpen, onViewActivated, setTerminalTitle, terminalName } from './store';
 import { Icon, IconButton } from './ui';
 import { terminalFontFamily, loadFontStyles } from './fonts';
 import { operatorJoiner } from './ligatures';
@@ -179,10 +180,8 @@ function keyboardLinks(entry: Entry): string[] {
   for (const url of [...entry.recentLinks].reverse()) add(url);
   return found;
 }
-let webglFailed = false;
 const graphicsErrorKey = (entry: Entry) => `webgl:${entry.session.id}`;
 function reportGraphicsLoss(entry: Entry) {
-  if (webglFailed) return;
   localErrors.setCurrent(graphicsErrorKey(entry), {
     source: 'webgl', connectionId: entry.session.connectionId, terminalId: entry.session.id,
     label: connectionOf(entry.session.connectionId)?.label ?? 'Connection',
@@ -200,81 +199,103 @@ function backendOf(context: WebGL2RenderingContext | undefined): string | undefi
     return undefined;
   }
 }
-let graphics: ReturnType<typeof xterm.createWebgl> | undefined;
-let drawing: { entry: Entry; mode: 'webgl' | 'dom' | 'fallback' } | undefined;
+// Chromium evicts a context at 17 on the shared renderer thread. The main window keeps one slot.
+const popoutSlots = 15;
+const screens = new Map<string, ReturnType<typeof createScreen>>();
+const waiting = new Set<string>();
 
-function releaseGraphics() {
-  graphics?.dispose();
-  graphics = undefined;
-}
+function createScreen(host: HTMLElement, child?: Popout) {
+  let webglFailed = false;
+  let graphics: ReturnType<typeof xterm.createWebgl> | undefined;
+  let drawing: { entry: Entry; mode: 'webgl' | 'dom' | 'fallback' } | undefined;
 
-function detachGraphics() {
-  graphics!.detach();
-  if (graphics!.context.isContextLost()) releaseGraphics();
-}
-
-function pauseDrawing() {
-  if (!drawing) return;
-  if (drawing.mode === 'webgl') detachGraphics();
-  xterm.pauseRendering(drawing.entry.terminal);
-  drawing = undefined;
-}
-
-function startGraphics(entry: Entry) {
-  try {
-    graphics = xterm.createWebgl(entry.terminal);
-  } catch {
-    webglFailed = true;
-    for (const terminal of entries.values()) localErrors.setCurrent(graphicsErrorKey(terminal));
-    localErrors.setCurrent('webgl', { source: 'webgl', label: 'App', message: 'WebGL rendering is disabled.' });
-    api.graphics({ event: 'fallback' });
-    return;
+  function releaseGraphics() {
+    graphics?.dispose();
+    graphics = undefined;
   }
-  const { canvas, context } = graphics;
-  canvas.addEventListener('webglcontextlost', () => {
-    if (graphics?.canvas !== canvas) return;
-    api.graphics({ event: 'lost' });
-    if (drawing?.mode === 'webgl') reportGraphicsLoss(drawing.entry);
-    else releaseGraphics();
-  });
-  canvas.addEventListener('webglcontextrestored', () => {
-    if (graphics?.canvas !== canvas) return;
-    if (drawing?.mode === 'webgl') localErrors.setCurrent(graphicsErrorKey(drawing.entry));
-    api.graphics({ event: 'restored' });
-  });
-  // The addon gives the browser a chance to restore the context before reporting a permanent loss.
-  graphics.onContextLoss(() => {
-    if (drawing?.mode !== 'webgl') return;
-    const { entry } = drawing;
-    detachGraphics();
-    xterm.drawWithDom(entry.terminal);
-    drawing = { entry, mode: 'fallback' };
-    reportGraphicsLoss(entry);
-    api.graphics({ event: 'fallback' });
-    fitVisible();
-  });
-  api.graphics({ event: 'started', backend: backendOf(context) });
-}
 
-function draw(entry: Entry) {
-  if (effectiveWebgl(entry.session) && !webglFailed) {
-    if (drawing?.mode === 'webgl' || drawing?.mode === 'fallback') return;
-    if (!graphics) startGraphics(entry);
-    if (graphics) {
-      graphics.attach(entry.terminal);
-      localErrors.setCurrent(graphicsErrorKey(entry));
-      drawing = { entry, mode: 'webgl' };
+  function detachGraphics() {
+    graphics!.detach();
+    if (graphics!.context.isContextLost()) releaseGraphics();
+  }
+
+  function pauseDrawing() {
+    if (!drawing) return;
+    if (drawing.mode === 'webgl') detachGraphics();
+    xterm.pauseRendering(drawing.entry.terminal);
+    drawing = undefined;
+  }
+
+  function startGraphics(entry: Entry) {
+    try {
+      graphics = xterm.createWebgl(entry.terminal);
+    } catch {
+      webglFailed = true;
+      if (child) reportGraphicsLoss(entry);
+      else {
+        for (const [id, terminal] of entries) if (!screens.has(id)) localErrors.setCurrent(graphicsErrorKey(terminal));
+        localErrors.setCurrent('webgl', { source: 'webgl', label: 'App', message: 'WebGL rendering is disabled.' });
+      }
+      api.graphics({ event: 'fallback' });
       return;
     }
+    const { canvas, context } = graphics;
+    canvas.addEventListener('webglcontextlost', () => {
+      if (graphics?.canvas !== canvas) return;
+      api.graphics({ event: 'lost' });
+      if (drawing?.mode === 'webgl') reportGraphicsLoss(drawing.entry);
+      else releaseGraphics();
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      if (graphics?.canvas !== canvas) return;
+      if (drawing?.mode === 'webgl') localErrors.setCurrent(graphicsErrorKey(drawing.entry));
+      api.graphics({ event: 'restored' });
+    });
+    // The addon gives the browser a chance to restore the context before reporting a permanent loss.
+    graphics.onContextLoss(() => {
+      if (drawing?.mode !== 'webgl') return;
+      const { entry } = drawing;
+      detachGraphics();
+      xterm.drawWithDom(entry.terminal);
+      drawing = { entry, mode: 'fallback' };
+      reportGraphicsLoss(entry);
+      api.graphics({ event: 'fallback' });
+      render();
+    });
+    api.graphics({ event: 'started', backend: backendOf(context) });
   }
-  if (drawing?.mode === 'dom') return;
-  if (drawing?.mode === 'webgl') detachGraphics();
-  if (drawing?.mode !== 'fallback') xterm.drawWithDom(entry.terminal);
-  drawing = { entry, mode: 'dom' };
+
+  function draw(entry: Entry, allowed: boolean) {
+    if (allowed) {
+      if (drawing?.mode === 'webgl' || drawing?.mode === 'fallback') return;
+      if (!graphics) startGraphics(entry);
+      if (graphics) {
+        graphics.attach(entry.terminal);
+        localErrors.setCurrent(graphicsErrorKey(entry));
+        drawing = { entry, mode: 'webgl' };
+        return;
+      }
+    }
+    if (drawing?.mode === 'dom') return;
+    if (drawing?.mode === 'webgl') detachGraphics();
+    if (drawing?.mode !== 'fallback') xterm.drawWithDom(entry.terminal);
+    drawing = { entry, mode: 'dom' };
+  }
+
+  return {
+    host, child, draw, pauseDrawing, releaseGraphics,
+    get drawing() { return drawing; },
+    get allocated() { return !!graphics; },
+    get failed() { return webglFailed; },
+  };
 }
 
 let palette: ITheme;
 export function applyTheme(app: 'light' | 'dark', mode: 'light' | 'dark') {
+  for (const screen of screens.values()) {
+    screen.host.classList.toggle('contrasting', mode !== app);
+    screen.host.style.colorScheme = mode;
+  }
   host.classList.toggle('contrasting', mode !== app);
   host.style.colorScheme = mode;
   const colors = activeTheme().terminal[mode];
@@ -326,7 +347,7 @@ function syncFont(entry: Entry) {
   if (font === entry.font) return;
   entry.font = font;
   const request = ++entry.fontRequest;
-  void loadFontStyles(family, size).then(() => {
+  void loadFontStyles(family, size, entry.element.ownerDocument.fonts).then(() => {
     if (request !== entry.fontRequest || entries.get(entry.session.id) !== entry) return;
     entry.terminal.options.fontFamily = family;
     entry.terminal.options.fontSize = size;
@@ -476,7 +497,7 @@ function create(session: TerminalSession): Entry {
           } else terminal.paste(text);
         }), session.connectionId);
       };
-      openMenu({ x: event.clientX, y: event.clientY }, [
+      openMenu({ x: event.clientX, y: event.clientY, ownerDocument: element.ownerDocument }, [
         { label: 'Copy', shortcut: menuShortcuts.copy, disabled: !terminal.hasSelection(), action: copySelection },
         { label: 'Paste', shortcut: menuShortcuts.paste, disabled: entry.session.status !== 'connected', action: () => void paste() },
         { label: 'Select All', shortcut: menuShortcuts.selectAll, action: () => terminal.selectAll() },
@@ -574,20 +595,46 @@ const effectiveWebgl = (session: TerminalSession) =>
   connectionOf(session.connectionId)?.terminal.webgl ?? store.state.settings.terminal.webgl;
 
 function fitVisible() {
-  const entry = visibleEntry();
+  if (!xterm) return;
+  const children = [...screens.values()].filter(screen => screen.child);
+  for (const screen of screens.values()) {
+    const id = screen.child?.row.id ?? current()?.id;
+    const entry = id && entries.get(id);
+    if (!entry || !entry.fontReady || screen.child && !screen.child.visible) continue;
+    if (screen.drawing?.mode === 'fallback' && effectiveWebgl(entry.session)) {
+      fit(screen, entry, true);
+      continue;
+    }
+    const wants = effectiveWebgl(entry.session) && !screen.failed;
+    fit(screen, entry, wants && (!screen.child || screen.allocated));
+    if (screen.child && wants && !screen.allocated) waiting.add(entry.session.id);
+  }
+  for (const id of waiting) {
+    const screen = screens.get(id)!;
+    if (children.filter(s => s.allocated).length >= popoutSlots) {
+      const idle = children.find(s => s.allocated && !s.child!.visible);
+      if (!idle) break;
+      idle.releaseGraphics();
+    }
+    waiting.delete(id);
+    fit(screen, entries.get(id)!, true);
+  }
+}
+
+function fit(screen: ReturnType<typeof createScreen>, entry: Entry, allowed: boolean) {
+  const { host } = screen;
   // Cell metrics come from the font, so a terminal opens only once its font has loaded.
   if (!entry || entry.element.hidden || !entry.fontReady || host.clientWidth === 0 || host.clientHeight === 0) return;
   if (!entry.opened) {
     entry.terminal.open(entry.element);
     entry.opened = true;
-    drawing = { entry, mode: 'dom' };
     syncLigatures(entry);
-    if (focusPending?.id === entry.session.id && focusPending.from === document.activeElement && !dialogOpen())
+    if (screen.child || focusPending?.id === entry.session.id && focusPending.from === document.activeElement && !dialogOpen())
       entry.terminal.focus();
-    focusPending = undefined;
+    if (!screen.child) focusPending = undefined;
   }
   const before = [entry.terminal.cols, entry.terminal.rows];
-  draw(entry);
+  screen.draw(entry, allowed);
   entry.fit.fit();
   if (!entry.element.dataset.sized || before[0] !== entry.terminal.cols || before[1] !== entry.terminal.rows) {
     entry.element.dataset.sized = 'true';
@@ -596,13 +643,14 @@ function fitVisible() {
   }
 }
 function visibleEntry() {
-  return store.selection?.kind === 'terminal' ? entries.get(store.selection.id) : undefined;
+  const session = current();
+  return session && entries.get(session.id);
 }
 export const findOpen = () => !!visibleEntry()?.find;
 
 const host = document.createElement('div');
 host.className = 'terminal-host';
-let findField: HTMLInputElement | null = null;
+
 /**
  * The most matches the find bar counts. The search addon tracks one more, from the top of the scrollback, so that a
  * count above the limit shows as more, and the active match's position only while it is among those counted.
@@ -629,16 +677,17 @@ function findOptions(): ISearchOptions {
   };
 }
 /** Whether the find bar's field takes the keyboard as it mounts, which follows a keypress before the next one. */
-let focusFind = false;
+let focusFind: Entry | undefined;
 /** Opens a terminal's find bar, or returns to it, with its text selected. */
 function openFind(entry: Entry) {
+  const findField = entry.element.closest('.terminal-view')?.querySelector<HTMLInputElement>('.find-input');
   if (entry.find && findField) {
     findField.focus();
     findField.select();
     return;
   }
   entry.find ??= { text: '', index: -1, count: 0 };
-  focusFind = true;
+  focusFind = entry;
   render();
 }
 /** Searches a terminal's scrollback upwards, towards older output, or downwards, wrapping at either end. */
@@ -672,7 +721,7 @@ function FindBar({ entry }: { entry: Entry | undefined }) {
           closeFind(entry);
         } else if (terminalCommand(event.nativeEvent) === 'find') {
           event.preventDefault();
-          findField?.select();
+          event.currentTarget.querySelector<HTMLInputElement>('.find-input')?.select();
         }
       }}
     >
@@ -680,9 +729,8 @@ function FindBar({ entry }: { entry: Entry | undefined }) {
         <Icon name="search" />
         <input
           ref={(node) => {
-            findField = node;
-            if (node && focusFind) {
-              focusFind = false;
+            if (node && focusFind === entry) {
+              focusFind = undefined;
               node.focus();
               node.select();
             }
@@ -713,33 +761,51 @@ function FindBar({ entry }: { entry: Entry | undefined }) {
 }
 
 export function Terminals() {
-  const ref = useRef<HTMLElement>(null),
-    frame = useRef<HTMLDivElement>(null);
+  useLayoutEffect(update);
+  return <>
+    <TerminalView />
+    {[...popouts.values()].filter(child => child.row.kind === 'terminal').map(child =>
+      createPortal(<TerminalView child={child} />, child.content, child.key))}
+  </>;
+}
+
+function TerminalView({ child }: { child?: Popout }) {
+  const frame = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    frame.current!.append(host);
+    const id = child?.row.id ?? '';
+    const target = child ? host.cloneNode(false) as HTMLElement : host;
+    const screen = createScreen(target, child);
+    screens.set(id, screen);
+    frame.current!.append(target);
+    const view = target.ownerDocument.defaultView!;
+    const observer = new view.ResizeObserver(() => view.requestAnimationFrame(fitVisible));
+    observer.observe(target);
+    const events = new AbortController();
+    observeSelection(view, events.signal);
     return () => {
-      host.remove();
+      events.abort();
+      observer.disconnect();
+      screen.pauseDrawing();
+      screen.releaseGraphics();
+      screens.delete(id);
+      waiting.delete(id);
+      target.remove();
     };
-  }, []);
-  const session = current();
-  useLayoutEffect(() => {
-    update();
-    ref.current!.hidden = !session;
-  });
+  }, [child]);
+  const id = child?.row.id ?? current()?.id;
   return (
-    <section ref={ref} className="view terminal-view" aria-labelledby="view-title">
-      <FindBar entry={session && entries.get(session.id)} />
+    <section className="view terminal-view" aria-labelledby="view-title" hidden={!id}>
+      <FindBar entry={id ? entries.get(id) : undefined} />
       <div ref={frame} className="terminal-frame" />
     </section>
   );
 }
 
 const current = () => {
-  const s = store.selection;
+  const s = mainSelection();
   return s?.kind === 'terminal' ? store.state.terminals.find((t) => t.id === s.id) : undefined;
 };
 
-new ResizeObserver(() => requestAnimationFrame(fitVisible)).observe(host);
 onViewActivated(() => {
   const session = current();
   if (!session) return;
@@ -756,20 +822,22 @@ onViewActivated(() => {
 let press: { entry: Entry; selecting: boolean } | undefined;
 // Text a press selects is copied, unless it is blank, and stays selected. xterm finishes a selection in its document
 // mouseup listener, which runs before this one. A press outside the terminals, as in a menu, leaves a selection alone.
-window.addEventListener('mousedown', (event) => {
-  if (!event.isTrusted) return;
-  const entry = event.button === 0 ? [...entries.values()].find(({ element }) => element.contains(event.target as Node)) : undefined;
-  press = entry && { entry, selecting: event.shiftKey || entry.terminal.modes.mouseTrackingMode === 'none' };
-}, true);
-window.addEventListener('mouseup', (event) => {
-  const pressed = press;
-  if (event.button !== 0 || !pressed) return;
-  press = undefined;
-  const { terminal, session } = pressed.entry;
-  if (!pressed.selecting || !terminal.hasSelection()) return;
-  const text = terminal.getSelection();
-  if (text.trim()) void run('clipboard', api.copy(text), session.connectionId);
-});
+function observeSelection(window: Window, signal: AbortSignal) {
+  window.addEventListener('mousedown', (event) => {
+    if (!event.isTrusted) return;
+    const entry = event.button === 0 ? [...entries.values()].find(({ element }) => element.contains(event.target as Node)) : undefined;
+    press = entry && { entry, selecting: event.shiftKey || entry.terminal.modes.mouseTrackingMode === 'none' };
+  }, { capture: true, signal });
+  window.addEventListener('mouseup', (event) => {
+    const pressed = press;
+    if (event.button !== 0 || !pressed) return;
+    press = undefined;
+    const { terminal, session } = pressed.entry;
+    if (!pressed.selecting || !terminal.hasSelection()) return;
+    const text = terminal.getSelection();
+    if (text.trim()) void run('clipboard', api.copy(text), session.connectionId);
+  }, { signal });
+}
 
 export function syncSessions(previous: TerminalSession[]) {
   // A tab can close while xterm loads, before its buffered output has an entry.
@@ -792,7 +860,16 @@ function update() {
   const session = current();
   if (focusPending?.id !== session?.id) focusPending = undefined;
   if (!xterm) return;
-  if (drawing && drawing.entry.session.id !== session?.id) pauseDrawing();
+  for (const [id, screen] of screens) {
+    const entry = entries.get(id || session?.id || '');
+    if (screen.drawing && (screen.drawing.entry !== entry || screen.child?.visible === false)) screen.pauseDrawing();
+    if (!screen.child) continue;
+    if (screen.allocated && (!entry || !effectiveWebgl(entry.session))) {
+      screen.pauseDrawing();
+      screen.releaseGraphics();
+    }
+    if (!screen.child.visible || !entry || !effectiveWebgl(entry.session)) waiting.delete(id);
+  }
   for (const [id, entry] of entries)
     if (retired.has(id)) {
       localErrors.setCurrent(graphicsErrorKey(entry));
@@ -814,16 +891,28 @@ function update() {
     if (!effectiveWebgl(session)) localErrors.setCurrent(graphicsErrorKey(entry));
   }
   const enabled = [...entries.values()].some(entry => effectiveWebgl(entry.session));
-  if (!enabled && graphics) {
-    if (drawing?.mode === 'webgl') pauseDrawing();
-    releaseGraphics();
+  const main = screens.get('')!;
+  if (!enabled && main.allocated) {
+    main.pauseDrawing();
+    main.releaseGraphics();
   }
-  if (webglFailed) localErrors.setCurrent('webgl', enabled
+  if (main.failed) localErrors.setCurrent('webgl', enabled
     ? { source: 'webgl', label: 'App', message: 'WebGL rendering is disabled.' } : undefined);
   for (const [id, entry] of entries) {
-    const shown = id === session?.id;
+    const child = screens.get(id);
+    const shown = !!child || id === session?.id;
+    const target = child?.host ?? host;
     if (!shown) entry.link = undefined;
     entry.element.hidden = !shown;
+    if (entry.element.parentElement !== target) {
+      target.append(entry.element);
+      entry.font = undefined;
+      syncFont(entry);
+      if (entry.opened) {
+        xterm.moveTerminal(entry.terminal, entry.element);
+        if (shown) entry.terminal.focus();
+      }
+    }
   }
-  if (session) requestAnimationFrame(fitVisible);
+  if (session || screens.size > 1) requestAnimationFrame(fitVisible);
 }

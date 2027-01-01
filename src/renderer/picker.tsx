@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
-import { onViewActivated } from './store';
+import { useViewFocus } from './store';
 import { Icon } from './ui';
 import { activeResultTooltip } from './tooltip';
 
@@ -79,7 +79,7 @@ export function Picker({
   const [current, setCurrent] = useState<{ key: string; action: boolean } | undefined>(position?.key ? { key: position.key, action: false } : undefined),
     [pointing, setPointing] = useState(false);
   // The page is in view while its picker stands, so the search takes the focus the view is given.
-  useLayoutEffect(() => onViewActivated(() => search.current?.focus()), []);
+  useViewFocus(search);
   // The result made current, while it remains; otherwise the first once the search has text.
   const found = current ? rows.findIndex((row) => row.key === current.key) : -1;
   const chosen = found >= 0 ? found : query.trim() ? rows.findIndex(row => !row.context) : -1;
@@ -123,7 +123,7 @@ export function Picker({
       : editing && row.expand && right ? index + 1 : -1;
     if (next < 0) return false;
     setCurrent({ key: rows[next].key, action: false });
-    const cell = document.getElementById(cellId(next));
+    const cell = list.current!.ownerDocument.getElementById(cellId(next));
     cell?.scrollIntoView({ block: 'nearest' });
     if (!editing) cell?.querySelector('button')?.focus();
     return true;
@@ -161,7 +161,7 @@ export function Picker({
             onChange={(event) => changeQuery(event.target.value)}
             // Let a drag set its own selection before deciding whether to select the whole query.
             onMouseDown={(event) => {
-              selectOnClick.current = selectOnFocus && document.activeElement !== event.currentTarget;
+              selectOnClick.current = selectOnFocus && event.currentTarget.ownerDocument.activeElement !== event.currentTarget;
             }}
             onClick={(event) => {
               const field = event.currentTarget;
@@ -169,7 +169,7 @@ export function Picker({
             }}
             // Switching windows leaves the field active. Keep the user's selection when they switch back.
             onBlur={(event) => {
-              keptFocus.current = document.activeElement === event.currentTarget;
+              keptFocus.current = event.currentTarget.ownerDocument.activeElement === event.currentTarget;
               selectOnClick.current = false;
             }}
             onFocus={(event) => {
@@ -216,8 +216,8 @@ export function Picker({
           // The pointer hides the focus ring until a key is pressed.
           data-pointing={pointing || undefined}
           onPointerDown={() => setPointing(true)}
-          onPointerLeave={() => {
-            if (pointing && !query.trim() && !list.current!.contains(document.activeElement)) setCurrent(undefined);
+          onPointerLeave={(event) => {
+            if (pointing && !query.trim() && !list.current!.contains(event.currentTarget.ownerDocument.activeElement)) setCurrent(undefined);
           }}
           onPointerMove={(event) => {
             // Rows that appear under a still pointer get a move with no movement; only a moving pointer chooses.
@@ -225,10 +225,10 @@ export function Picker({
             const row = (event.target as Element).closest<HTMLElement>('[role="row"]');
             if (!row) return;
             setPointing(true);
-            if (row.dataset.key !== chosenKey && search.current === document.activeElement) activeResultTooltip(null);
+            if (row.dataset.key !== chosenKey && search.current === event.currentTarget.ownerDocument.activeElement) activeResultTooltip(null);
             if (current?.key !== row.dataset.key) setCurrent({ key: row.dataset.key!, action: false });
             // Focus in the results follows the pointer to the result or action under it, so keys act on what it chose.
-            const focused = document.activeElement,
+            const focused = event.currentTarget.ownerDocument.activeElement,
               target = button(row, !!(event.target as Element).closest('.row-actions'));
             if (list.current!.contains(focused) && target !== focused) target?.focus({ preventScroll: true });
           }}

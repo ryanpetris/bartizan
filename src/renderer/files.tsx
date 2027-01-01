@@ -1,7 +1,8 @@
+import { Movable } from './windows';
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { childPath, parentPath, type FileEntry, type Listing } from '../file-operations';
 import { formatBytes, type FilesTab, type FileTransfer, type Connection } from '../shared';
-import { api, connectionOf, remotePaths, render, store, useStore } from './store';
+import { popouts, api, connectionOf, remotePaths, render, store, useStore } from './store';
 import { Button, Icon, IconButton } from './ui';
 import { openMenu, type MenuItem } from './menu';
 import { askFile, FileDialog } from './file-dialogs';
@@ -153,7 +154,7 @@ function Pane({ fs, start, target, location, transfer, picker, choose }: {
       select([]); refresh(fs, path);
     } catch (error) { setError(message(error)); }
   }
-  function menu(at: Element | { x: number; y: number }, entries: FileEntry[]) {
+  function menu(at: Element | { x: number; y: number; ownerDocument: Document }, entries: FileEntry[]) {
     const options: MenuItem[] = [];
     if (entries.length === 1 && isFolder(entries[0])) options.push({ label: 'Open', action: () => open(entries[0]) });
     if (entries.length && transfer) options.push({ label: send, disabled: !target, action: () => transfer({ ...side, entries }, target!) });
@@ -213,7 +214,7 @@ function Pane({ fs, start, target, location, transfer, picker, choose }: {
     {error && <div className="file-error" role="alert">{error}<IconButton label="Dismiss" icon="close" onClick={() => setError('')} /></div>}
     <div className="file-list" ref={scroll} role="listbox" aria-label={fs.label} aria-multiselectable={!picker} aria-busy={busy}
       onClick={event => { if (event.target === event.currentTarget) select([]); }}
-      onContextMenu={event => { if (!picker && !disabled) { event.preventDefault(); menu({ x: event.clientX, y: event.clientY }, []); } }}
+      onContextMenu={event => { if (!picker && !disabled) { event.preventDefault(); menu({ x: event.clientX, y: event.clientY, ownerDocument: event.currentTarget.ownerDocument }, []); } }}
       onKeyDown={event => {
         if (event.key === 'Backspace') go(parentPath(path));
         if (!picker && (event.metaKey || event.ctrlKey) && event.key === 'a') { event.preventDefault(); select(items.map(file => file.name)); }
@@ -240,7 +241,7 @@ function Pane({ fs, start, target, location, transfer, picker, choose }: {
           event.preventDefault(); event.stopPropagation();
           if (picker || disabled) return;
           if (!selected.includes(file.name)) select([file.name]);
-          menu({ x: event.clientX, y: event.clientY }, selected.includes(file.name) ? chosen : [file]);
+          menu({ x: event.clientX, y: event.clientY, ownerDocument: event.currentTarget.ownerDocument }, selected.includes(file.name) ? chosen : [file]);
         }}>
         <span>
           <span className="file-icon">
@@ -283,14 +284,15 @@ function Explorer({ tab }: { tab: FilesTab }) {
     } catch (error) { if ((error as Error).name !== 'AbortError') setError(message(error)); }
   };
   const transfer = (source: Side, target: Side) => queue(tab.connectionId, source, target);
-  return <div className="files-view" hidden={store.selection?.kind !== 'files' || store.selection.id !== tab.id}>
+  const child = popouts.get('files:' + tab.id);
+  return <Movable target={child?.content}><div className="files-view" hidden={!child && (store.selection?.kind !== 'files' || store.selection.id !== tab.id)}>
     <div className="file-panes">
       {local ? <Pane fs={local} start={tab.localDirectory ?? "."} location={setLeft} target={right?.fs === remote ? right : undefined}
         transfer={transfer} choose={store.state.capabilities.localFiles ? undefined : choose} /> :
         <section className="file-pane file-empty"><Button icon="folder" onClick={choose}>Choose Local Folder</Button>{error && <p role="alert">{error}</p>}</section>}
       <Pane fs={remote} start={tab.directory ?? '.'} location={setRight} target={left} transfer={transfer} />
     </div>
-  </div>;
+  </div></Movable>;
 }
 export function Files() {
   useStore();
