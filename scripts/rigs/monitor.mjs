@@ -28,10 +28,21 @@ await withDirectory('monitor', async (directory, cleanup) => {
   });
   await tab.click();
   await expect(view).toBeFocused();
-  await expect(view.locator('[data-metric="cpu"]')).toBeVisible();
+  const cpu = view.locator('[data-metric="cpu"] strong');
+  const layout = () => view.locator('.monitor-graph, .monitor-cores').evaluateAll(charts => charts.map(chart => {
+    const { x, y, width, height } = chart.getBoundingClientRect();
+    return { x, y, width, height };
+  }));
+  await expect(cpu).toHaveText('—');
+  const initial = await layout();
   await expect(view.locator('[data-metric="memory"]')).toBeVisible();
   await expect(view.locator('.monitor-cores meter').first()).toBeVisible();
   await expect(page).toHaveTitle('fixture · System Monitor — Bartizan');
+  await expect(cpu).toHaveText(/%$/);
+  assert.deepEqual(await layout(), initial);
+  const memory = view.locator('[data-metric="memory"] polyline');
+  const points = await memory.evaluate(line => [...line.points].map(point => point.x));
+  assert.ok(points[0] > 0 && points[0] < points.at(-1));
   await expect.poll(() => page.evaluate(() => window.samples.at(-1))).toBeGreaterThan(2);
   await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
   await expect(view.locator('.monitor-content')).toHaveCount(0);

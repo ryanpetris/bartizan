@@ -6,7 +6,7 @@ import { Icon } from './ui';
 import { pageName } from './chrome';
 import './monitor.css';
 
-const percent = (value: number) => `${Number(value.toFixed(1))}%`;
+const percent = (value: number | null | undefined) => value == null ? '—' : `${Number(value.toFixed(1))}%`;
 function capacity(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   const power = Math.min(4, Math.floor(Math.log2(bytes) / 10));
@@ -19,15 +19,14 @@ function uptime(seconds: number) {
 }
 
 type Series = (point: Readings) => number | null | undefined;
-function Graph({ history, read, max = 100 }: { history: Sample['history']; read: Series; max?: number }) {
-  const span = history[0].age || 1;
+function Graph({ sample, read, max = 100 }: { sample: Sample; read: Series; max?: number }) {
   const lines: Pair[][] = [];
   let line: Pair[] | undefined;
-  for (const { age, values } of history) {
+  for (const { age, values } of sample.history) {
     const value = read(values);
     if (value == null) { line = undefined; continue; }
     if (!line) lines.push(line = []);
-    line.push([300 * (1 - age / span), 59 - 58 * value / max]);
+    line.push([300 * (1 - age / sample.historySeconds), 59 - 58 * value / max]);
   }
   return <svg className="monitor-graph" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true">
     {lines.map((points, i) => <g key={i}>
@@ -53,7 +52,7 @@ function Sensors({ items }: { items: Sensor[] }) {
   )}</dl>;
 }
 
-function Graphics({ card, history }: { card: GPU; history: Sample['history'] }) {
+function Graphics({ card, sample }: { card: GPU; sample: Sample }) {
   const busy = card.suspended ? null : card.busy;
   const extra = card.sensors.length > 0 || card.link || card.memoryBusy != null || (card.gttUsed != null && !!card.gttTotal);
   return <article className="monitor-gpu">
@@ -62,7 +61,7 @@ function Graphics({ card, history }: { card: GPU; history: Sample['history'] }) 
       {card.suspended ? <span>Suspended</span> : busy != null &&
         <strong aria-label={`GPU utilization ${percent(busy)}`}>{percent(busy)}</strong>}
     </header>
-    {busy != null && <Graph history={history} read={p => p.gpu[card.id]} />}
+    {busy != null && <Graph sample={sample} read={p => p.gpu[card.id]} />}
     {card.used != null && !!card.total && <Meter label="VRAM" pair={[card.used, card.total]} />}
     {extra && <details>
       <summary>Device metrics</summary>
@@ -76,20 +75,20 @@ function Graphics({ card, history }: { card: GPU; history: Sample['history'] }) 
   </article>;
 }
 
-function Throughput({ history, kind }: { history: Sample['history']; kind: 'network' | 'disks' }) {
-  const devices = Object.entries(history.at(-1)!.values[kind]);
+function Throughput({ sample, kind }: { sample: Sample; kind: 'network' | 'disks' }) {
+  const devices = Object.entries(sample.history.at(-1)!.values[kind]);
   if (!devices.length) return null;
   const network = kind === 'network';
   return <section>
     <h3>{network ? 'Network' : 'Disk activity'}</h3>
     {devices.map(([name, rates]) => {
-      const max = Math.max(1, ...history.map(p => Math.max(...(p.values[kind][name] ?? []))));
+      const max = Math.max(1, ...sample.history.map(p => Math.max(...(p.values[kind][name] ?? []))));
       return <article key={name} className="monitor-throughput">
         <h4 className="mono">{name}</h4>
-        {rates.map((value, i) => <div key={i}>
-          <span>{(network ? ['Receive', 'Send'] : ['Read', 'Write'])[i]}</span>
-          <Graph history={history} max={max} read={p => p[kind][name]?.[i]} />
-          <b>{formatBytes(value)}/s</b>
+        {(network ? ['Receive', 'Send'] : ['Read', 'Write']).map((label, i) => <div key={label}>
+          <span>{label}</span>
+          <Graph sample={sample} max={max} read={p => p[kind][name]?.[i]} />
+          <b>{rates ? `${formatBytes(rates[i])}/s` : '—'}</b>
         </div>)}
       </article>;
     })}
@@ -106,7 +105,7 @@ function Dashboard({ sample, name }: { sample: Sample; name: string }) {
     ['swap', 'Swap', swap && usage(swap)],
   ] as const;
   const io = Object.keys(current.network).length + Object.keys(current.disks).length;
-  if (!model && !cpu.length && current.cpu == null && !memory && !swap && !gpus.length && !io && !load && sample.uptime == null &&
+  if (!model && !cpu.length && current.cpu === undefined && !memory && !swap && !gpus.length && !io && !load && sample.uptime == null &&
       !frequency && !Object.keys(pressure).length && !Object.keys(sensors).length && !Object.keys(filesystems).length) {
     return <div className="empty-state"><Icon name="monitor" />No system metrics available</div>;
   }
@@ -114,13 +113,13 @@ function Dashboard({ sample, name }: { sample: Sample; name: string }) {
     <header className="monitor-header">
       <h2>{name}</h2>
       {sample.uptime != null && <span>Up {uptime(sample.uptime)}</span>}
-      <span><i className="status-dot" data-status="connected" />Live{history.length > 1 && ` · ${Math.ceil(history[0].age)}s history`}</span>
+      <span><i className="status-dot" data-status="connected" />Live · {sample.historySeconds}s window</span>
     </header>
     <div className="monitor-charts">
-      {charts.map(([key, label, detail]) => current[key] != null && <section key={key} data-metric={key}>
+      {charts.map(([key, label, detail]) => (key === 'cpu' ? current.cpu !== undefined : current[key] != null) && <section key={key} data-metric={key}>
         <h3>{label}<strong>{percent(current[key])}</strong></h3>
         <span>{detail}</span>
-        <Graph history={history} read={p => p[key]} />
+        <Graph sample={sample} read={p => p[key]} />
       </section>)}
     </div>
     {(model || load || frequency || cpu.length > 0) && <section className="monitor-processor">
@@ -130,16 +129,16 @@ function Dashboard({ sample, name }: { sample: Sample; name: string }) {
         {load && <span>Load average {load.map((value, i) => <span key={i}>{[1, 5, 15][i]}m <b>{value.toFixed(2)}</b></span>)}</span>}
       </div>
       {cpu.length > 0 && <div className="monitor-cores">
-        {cpu.map(([id, value]) => <meter key={id} aria-label={id} data-tooltip={`CPU ${id.slice(3)} · ${percent(value)}`} value={value} max={100} />)}
+        {cpu.map(([id, value]) => <meter key={id} aria-label={id} aria-hidden={value === null} data-tooltip={`CPU ${id.slice(3)} · ${percent(value)}`} value={value ?? 0} max={100} />)}
       </div>}
     </section>}
     {gpus.length > 0 && <section>
       <h3>Graphics</h3>
-      {gpus.map(card => <Graphics key={card.id} card={card} history={history} />)}
+      {gpus.map(card => <Graphics key={card.id} card={card} sample={sample} />)}
     </section>}
     {io > 0 && <div className="monitor-io">
-      <Throughput kind="network" history={history} />
-      <Throughput kind="disks" history={history} />
+      <Throughput kind="network" sample={sample} />
+      <Throughput kind="disks" sample={sample} />
     </div>}
     {Object.keys(filesystems).length > 0 && <section>
       <h3>Filesystems</h3>
