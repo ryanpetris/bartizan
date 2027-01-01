@@ -37,7 +37,7 @@ const chart = (() => {
 const page = (title, icon, active, body) => `<!doctype html><meta charset="utf-8"><title>${title}</title><link rel="icon" href="/${icon}.png"><style>${style}</style>
 <header><span class="logo"><img src="/${icon}.png" alt="">${icon === 'app' ? 'Atlas' : 'Atlas Docs'}</span><nav>${(icon === 'app' ? ['Dashboard', 'Search', 'Reports', 'Settings'] : ['API reference', 'Changelog', 'Runbook']).map(name => `<a class="${name === active ? 'on' : ''}">${name}</a>`).join('')}</nav><span class="me"></span></header><main>${body}</main>`;
 const pages = {
-  '/': page('Dashboard · Atlas', 'app', 'Dashboard', `<h1>Dashboard</h1>
+  '/': page('Dashboard', 'app', 'Dashboard', `<h1>Dashboard</h1>
 <div class="cards">
 <div class="card"><div class="label">Requests today</div><div class="value">48,213</div><div class="delta">+12.4%</div></div>
 <div class="card"><div class="label">p95 latency</div><div class="value">182 ms</div><div class="delta">−9 ms</div></div>
@@ -50,10 +50,8 @@ const pages = {
 <tr><td>2.4.0-rc.1</td><td>Yesterday</td><td><span class="pill">Healthy</span></td></tr>
 <tr><td>2.3.0</td><td>Mon</td><td><span class="pill">Healthy</span></td></tr>
 <tr><td>2.2.4</td><td>Last week</td><td><span class="pill">Healthy</span></td></tr></table></div></div>`),
-  '/settings': page('Settings · Atlas', 'app', 'Settings', '<h1>Settings</h1>'),
-  '/docs/api': page('API reference · Atlas Docs', 'docs', 'API reference', '<div class="doc"><h1>API reference</h1></div>'),
-  '/docs/changelog': page('Changelog · Atlas Docs', 'docs', 'Changelog', '<div class="doc"><h1>Changelog</h1></div>'),
-  '/docs/runbook': page('Runbook · Atlas Docs', 'docs', 'Runbook', '<div class="doc"><h1>Runbook</h1></div>'),
+  '/settings': page('Settings', 'app', 'Settings', '<h1>Settings</h1>'),
+  '/docs/api': page('API', 'docs', 'API reference', '<div class="doc"><h1>API reference</h1></div>'),
 };
 const files = {
   '/inter.woff2': [new URL('../../assets/fonts/inter.woff2', import.meta.url), 'font/woff2'],

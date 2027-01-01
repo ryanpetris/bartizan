@@ -74,7 +74,7 @@ The runner uses software WebGL by default. Set `BARTIZAN_RIG_SOFTWARE_GL=0` to u
 npm run screenshots
 ```
 
-This regenerates `docs/images/bartizan.png`, the animated screenshot in the README, which shows the Rail, Tabs, and Console themes in turn. Docker installs dependencies, builds the app, and captures inside the rig image. The workspace is synthetic: an SSH server in the container whose shell prints canned output, and a small web app served there for the browser sessions. Nothing of the machine running the script appears in the image. `npm run screenshots -- --no-build` uses the existing rig image.
+This regenerates the README animation and the Files, Transfers, System Monitor, and Connection Details screenshots in `docs/images/`. Docker builds the app in the rig image and captures a synthetic workspace with its own SSH server, project files, and web app. The animation cycles through the Rail, Tabs, and Console themes, while System Monitor and Transfers use sample data. Nothing from the host appears in the images. Run `npm run screenshots -- --no-build` to reuse the existing rig image.
 
 ## Build and Package
 

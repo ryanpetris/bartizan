@@ -1,4 +1,4 @@
-// Makes docs/images/bartizan.png, an animated PNG of the Rail, Tabs and Console themes over one synthetic workspace:
+// Captures the README animation and feature screenshots in docs/images.
 // `node scripts/screenshots.mjs [--no-build]`. The capture runs in the rig image as a `demo` user, so nothing of the
 // machine running it appears in the image.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -16,8 +16,8 @@ try {
   const result = spawnSync('docker', ['run', '--init', '--shm-size=512m', '--name', container, '--hostname', 'workstation', '--security-opt', 'seccomp=unconfined', '--cap-add', 'SYS_ADMIN',
     '-e', 'BARTIZAN_RIG_SOFTWARE_GL=1', image, 'sh', '-c', capture], { stdio: 'inherit' });
   if (result.status !== 0) throw new Error('The capture failed');
-  execFileSync('docker', ['cp', `${container}:/out/bartizan.png`, 'docs/images/bartizan.png'], { stdio: 'inherit' });
-  console.log('Wrote docs/images/bartizan.png.');
+  execFileSync('docker', ['cp', `${container}:/out/.`, 'docs/images/'], { stdio: 'inherit' });
+  console.log('Wrote screenshots to docs/images/.');
 } finally {
   spawnSync('docker', ['rm', '--force', container], { stdio: 'ignore' });
 }

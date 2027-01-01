@@ -30,6 +30,8 @@ A terminal row's context menu offers **Reconnect** when its shell has closed and
 
 **Connection Details** shows the connection state, duration, network endpoints, SSH server, sign-in method, negotiated algorithms, and remote processes. You can copy the destination address and the SHA-256 fingerprint of the server host key.
 
+![Connection Details with SSH endpoints, server identity, negotiated algorithms, and remote processes](images/connection-details.png)
+
 ### Pop-out windows
 
 In the desktop app, choose **Pop Out** beside fullscreen in the title bar or in a connection tab's context menu to move that tab into its own window. Any terminal, **Files**, VNC, browser tab, remote application tab, **Remote Sessions**, **Transfers**, **System Monitor**, or **Connection Details** can occupy its own window.
@@ -62,6 +64,8 @@ Ctrl+click an HTTP or HTTPS link (Cmd+click on macOS) to open it in the nearest 
 
 Choose **Files** in the connection's add menu, or **New Files** in its context menu, to view the local folder on the left and the remote folder on the right. The host must offer SFTP, and a saved Files tab can open on an SFTP-only account.
 
+![Files with a local release archive selected beside the remote deployment folder](images/files.png)
+
 Double-click a folder to open it, or a file to copy it into the folder shown in the other pane. Enter does the same for the focused item. Click the last part of a path to type a location. Right-click an item for **Rename**, **Move**, **Delete**, and **Properties**. Deleting a folder permanently removes its contents.
 
 A small link badge marks symbolic links to files and folders, while a link with an unavailable target shows just the link icon. Folder links sort with folders and accept drops, and opening one takes you to its target. **Rename**, **Move**, and **Delete** act on the link itself. Transfers fail on directly selected symbolic links and skip symbolic links inside transferred folders.
@@ -70,6 +74,8 @@ To copy selected files or folders, drag them into the other pane or onto a folde
 
 Open **Transfers** beside **System Monitor** and **Connection Details** to see the connection's file transfers and downloads. The badge counts running and queued transfers. The ring shows combined progress and spins when the total size is unknown. The red dot clears when you see the latest failure in **Failed**, unless a filter hides other failures.
 
+![Transfers with an upload in progress, two queued files, and two completed downloads](images/transfers.png)
+
 Each **Files** transfer row shows the local folder on the left and the remote folder on the right, with both item names when they differ. Search by name, path, or application, filter by status, or collapse a group by clicking its heading. **Completed** includes skipped items. **Clear Finished** removes all finished entries, including those hidden by a filter. You can cancel active transfers and retry failed or cancelled **Files** transfers during the same SSH session. Cancelling a folder transfer leaves completed files in place. On desktop and SFTP destinations, new folders give the owner full access and grant group and other users at most the source permissions. Existing folders keep their permissions.
 
 In the web app, select **Choose Local Folder** to grant access to a folder on your computer. Available local actions depend on the permissions and operations your browser supports. Browsers do not supply Unix permissions, so new uploads are private to your SSH account. To grant access to other users, open **Properties** and edit **Permissions (octal)**.
@@ -77,6 +83,8 @@ In the web app, select **Choose Local Folder** to grant access to a folder on yo
 ## System monitor
 
 Open **System Monitor** between **Transfers** and **Connection Details** on desktop or web to inspect a connected Linux host. It collects whole-machine and device metrics readable by your SSH account over the existing Python 3.9+ remote helper, with no process inspection, extra permissions, extra network ports, or required packages.
+
+![System Monitor with CPU, memory, swap, GPU, network, and disk activity over the last minute](images/system-monitor.png)
 
 While at least one viewer has **System Monitor** open on a connection, Bartizan samples once per second and shares that stream across viewers. On desktop, each visible **System Monitor** view subscribes independently across the main window and pop-out windows. Monitoring works independently of **Remote Sessions**. When the last viewer leaves, collection stops and Bartizan discards the rolling one-minute chart history, leaving any running helper available.
 

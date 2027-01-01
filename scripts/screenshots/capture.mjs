@@ -1,9 +1,10 @@
 // Runs inside the rig image, from scripts/screenshots.mjs, with the output directory, width and height as arguments:
-// builds a synthetic workspace, shows it in each theme and writes the animated screenshot to the output directory.
+// builds a synthetic workspace and captures its themes and connection pages.
 import { mkdir, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { withDirectory, startSshd, sshProfile, launch, waitFor, writeConfig } from '../rigs/lib/harness.mjs';
-import { writeWorkspace } from './workspace.mjs';
+import { monitorSample, transfers, writeProjects, writeWorkspace } from './workspace.mjs';
 import { startSite } from './site.mjs';
 import { encodeAnimatedPng } from './apng.mjs';
 
@@ -15,12 +16,12 @@ await withDirectory('screenshots', async (directory, cleanup) => {
   const demo = join(directory, 'demo');
   await mkdir(demo);
   const rc = await writeWorkspace(demo);
-  const sshd = await startSshd(directory, { config: `ForceCommand /bin/bash --rcfile ${rc} -i\n` });
+  const sshd = await startSshd(directory, { config: 'Subsystem sftp internal-sftp\n' });
   cleanup(sshd.stop);
   const server = await startSite(3000);
   cleanup(() => server.close());
   const profile = (name, tag) => ({ ...sshProfile(sshd), name, tags: [tag] });
-  const config = await writeConfig(directory, { development: profile('Development', 'demo'), staging: profile('Staging', 'staging'), builds: profile('Build Farm', 'ci') }, { ui: { color_mode: 'dark' } });
+  const config = await writeConfig(directory, { development: profile('Development', 'demo'), staging: profile('Staging', 'staging'), builds: profile('Build Farm', 'ci') }, { ui: { color_mode: 'dark' }, terminal: { font_size: 18 } });
   const app = await launch(directory, config);
   cleanup(app.close);
   const { application, page, api, waitState, recordOutput, output, chooseConnection, errors } = app;
@@ -31,6 +32,7 @@ await withDirectory('screenshots', async (directory, cleanup) => {
   const terminal = async (connection, name, command, done) => {
     const id = connection.first ?? (await api('newTerminal', connection.id));
     connection.first = undefined;
+    await api('input', id, `source ${rc}\n`);
     await waitFor(async () => (await output(id)).includes('❯'), `${name} prompt`);
     // Input sent while `clear` runs would be echoed after it, so the command waits for the prompt that follows.
     const cleared = (await output(id)).length;
@@ -48,10 +50,10 @@ await withDirectory('screenshots', async (directory, cleanup) => {
     return { id, first: state.terminals.find(t => t.connectionId === id).id };
   };
   const development = await connect('development');
-  await terminal(development, 'Workspace', 'git log --oneline --graph', 'Release 2.3.0');
-  const build = await terminal(development, 'Build & tests', 'npm run check', 'Watching for changes');
-  const logs = await terminal(development, 'Application logs', 'tail -f logs/app.log', 'GET /settings');
-  await terminal(development, 'Release checklist', 'cat RELEASE.md', 'release notes');
+  await terminal(development, 'Shell', 'git log --oneline --graph', 'Release 2.3.0');
+  const build = await terminal(development, 'Build', 'npm run check', 'Watching for changes');
+  const logs = await terminal(development, 'Logs', 'tail -f logs/app.log', 'GET /settings');
+  await terminal(development, 'Release', 'cat RELEASE.md', 'release notes');
   /** Opens a browser session with a tab for each path and gives it a name. */
   const session = async (name, paths) => {
     const id = await api('newBrowser', development.id);
@@ -64,7 +66,10 @@ await withDirectory('screenshots', async (directory, cleanup) => {
     return tabs(await app.state());
   };
   const [dashboard] = await session('Preview', ['/', '/settings']);
-  await session('Docs', ['/docs/api', '/docs/changelog', '/docs/runbook']);
+  await session('Docs', ['/docs/api']);
+  const local = join(homedir(), 'Projects', 'atlas'), remote = join(homedir(), 'Services', 'atlas');
+  await writeProjects(local, remote);
+  await api('newFiles', development.id, remote, local);
   for (const [profileId, name] of [['staging', 'Deploy'], ['builds', 'Runner']]) {
     const connection = await connect(profileId);
     await terminal(connection, name);
@@ -116,6 +121,41 @@ await withDirectory('screenshots', async (directory, cleanup) => {
     frames.push(await capture());
     console.log(`Captured ${theme}.`);
   }
-  if (errors.length) throw new Error(errors.join('\n'));
   await writeFile(join(out, 'bartizan.png'), encodeAnimatedPng(frames, width, height, seconds));
+
+  await api('settings', { ui: { theme: 'rail' } });
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'rail');
+  await chooseConnection(development.id);
+  const open = kind => page.locator(`.nav-item[data-kind="${kind}"]`).click();
+  const screenshot = async name => {
+    await page.mouse.move(width - 1, height - 1);
+    if (await page.locator('[data-sonner-toast]').count()) throw new Error(`${name}: a notification is showing`);
+    await page.screenshot({ path: join(out, name + '.png'), animations: 'disabled' });
+    console.log(`Captured ${name}.`);
+  };
+  await open('files');
+  await page.getByRole('option', { name: /atlas-2.3.0.tar.gz/ }).waitFor();
+  await page.getByRole('option', { name: /atlas-2.4.0.tar.gz/ }).click();
+  await screenshot('files');
+
+  // Only synthetic activity reaches the screenshots, regardless of the Docker host's devices.
+  await application.evaluate(({ BrowserWindow }, sample) => {
+    const contents = BrowserWindow.getAllWindows()[0].webContents;
+    const send = contents.send.bind(contents);
+    contents.send = (channel, event) => send(channel, event?.type === 'monitor' && event.sample ? { ...event, sample } : event);
+  }, monitorSample());
+  await open('monitor');
+  await page.locator('.monitor-gpu').waitFor();
+  await screenshot('system-monitor');
+  await open('details');
+  await page.locator('.details-settings').waitFor();
+  await screenshot('connection-details');
+
+  await application.evaluate(({ BrowserWindow }, event) => {
+    BrowserWindow.getAllWindows()[0].webContents.send('event', event);
+  }, transfers(development.id, local, remote));
+  await open('transfers');
+  await page.locator('.transfer-row progress').waitFor();
+  await screenshot('transfers');
+  if (errors.length) throw new Error(errors.join('\n'));
 });

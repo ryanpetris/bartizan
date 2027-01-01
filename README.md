@@ -23,6 +23,12 @@ Keep a shell, build output, logs, and browser tabs together for each remote conn
 
 Bartizan keeps its own SSH settings and host keys. It ignores system and user SSH configuration and known hosts.
 
+| System Monitor | Transfers |
+| --- | --- |
+| [![System Monitor with CPU, memory, swap, GPU, network, and disk activity over the last minute](docs/images/system-monitor.png)](docs/images/system-monitor.png) | [![Transfers with an upload in progress, two queued files, and two completed downloads](docs/images/transfers.png)](docs/images/transfers.png) |
+| **Files** | **Connection Details** |
+| [![Files with a local release archive selected beside the remote deployment folder](docs/images/files.png)](docs/images/files.png) | [![Connection Details with SSH endpoints, server identity, negotiated algorithms, and remote processes](docs/images/connection-details.png)](docs/images/connection-details.png) |
+
 ## Install
 
 Download the latest release for Linux x86-64 or macOS on Apple Silicon:
